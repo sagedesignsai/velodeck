@@ -1,6 +1,8 @@
 'use client';
 
-import { Sparkles, Save, Minus, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { Sparkles, Save, Minus, Plus, FolderKanban } from 'lucide-react';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { dawMappings, type TargetDaw } from '@velodeck/shared';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
@@ -122,6 +124,16 @@ export function StudioHeader({
         <Badge variant="secondary" className="hidden font-mono text-xs lg:inline-flex">
           {musicalKey} {scale}
         </Badge>
+
+        <ThemeToggle />
+
+        <Link
+          href="/projects"
+          className="hidden h-8 items-center gap-1.5 rounded-md border border-studio-border bg-studio-elevated px-2.5 text-xs font-medium text-studio-fg hover:bg-studio-bg md:inline-flex"
+        >
+          <FolderKanban className="size-3.5 text-studio-muted" />
+          <span>Projects</span>
+        </Link>
 
         <Button
           size="sm"

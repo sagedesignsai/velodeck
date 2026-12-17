@@ -5,12 +5,12 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --color-studio-bg: #12151B;
-  --color-studio-card: #1A1E26;
-  --color-studio-elevated: #232833;
-  --color-studio-border: #2E3442;
-  --color-studio-fg: oklch(0.984 0.003 247.86);
-  --color-studio-muted: oklch(0.704 0.022 261.32);
+  --color-studio-bg: var(--studio-bg);
+  --color-studio-card: var(--studio-card);
+  --color-studio-elevated: var(--studio-elevated);
+  --color-studio-border: var(--studio-border);
+  --color-studio-fg: var(--studio-fg);
+  --color-studio-muted: var(--studio-muted);
 
   --color-track-drums: #F59E0B;
   --color-track-bass: #22C55E;
@@ -20,7 +20,12 @@
 }
 
 :root {
-  color-scheme: dark;
+  --studio-bg: #F4F6F9;
+  --studio-card: #FFFFFF;
+  --studio-elevated: #ECEFF4;
+  --studio-border: #D8DEE9;
+  --studio-fg: #12151B;
+  --studio-muted: #5B6475;
   --background: oklch(1 0 0);
   --foreground: oklch(0.148 0.004 228.8);
   --card: oklch(1 0 0);
@@ -62,6 +67,13 @@ body {
 }
 
 .dark {
+  color-scheme: dark;
+  --studio-bg: #12151B;
+  --studio-card: #1A1E26;
+  --studio-elevated: #232833;
+  --studio-border: #2E3442;
+  --studio-fg: oklch(0.984 0.003 247.86);
+  --studio-muted: oklch(0.704 0.022 261.32);
   --background: oklch(0.148 0.004 228.8);
   --foreground: oklch(0.987 0.002 197.1);
   --card: oklch(0.218 0.008 223.9);

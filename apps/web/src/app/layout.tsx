@@ -1,16 +1,17 @@
 import type { Metadata } from 'next';
+import NextTopLoader from 'nextjs-toploader';
+import { ThemeProvider } from '@/components/ThemeProvider';
+import { TooltipProvider } from '@velodeck/ui/components/tooltip';
 import './globals.css';
-import { Inter, Nunito_Sans } from "next/font/google";
-import { cn } from "@velodeck/ui/lib/utils";
-
-const nunitoSansHeading = Nunito_Sans({subsets:['latin'],variable:'--font-heading'});
-
-const inter = Inter({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
   title: 'VeloDeck — Agentic AI MIDI Studio & DAW Co-Producer',
   description:
     'From vibe to DAW-ready MIDI in one flight. Built for FL Studio, FL Studio Mobile, and GarageBand.',
+  icons: {
+    icon: '/icon.svg',
+    apple: '/icon.svg',
+  },
 };
 
 export default function RootLayout({
@@ -19,8 +20,20 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={cn("dark", "font-sans", inter.variable, nunitoSansHeading.variable)}>
-      <body className="min-h-screen antialiased">{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <body className="min-h-screen antialiased">
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="dark"
+          enableSystem
+          disableTransitionOnChange
+        >
+          <TooltipProvider>
+            <NextTopLoader color="#22C55E" height={2} showSpinner={false} />
+            {children}
+          </TooltipProvider>
+        </ThemeProvider>
+      </body>
     </html>
   );
 }
