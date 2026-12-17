@@ -1,0 +1,28 @@
+{
+  "name": "@velodeck/ai-services",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "latest",
+    "@ai-sdk/openai-compatible": "latest",
+    "@cartesia/cartesia-js": "latest",
+    "@deepgram/sdk": "latest",
+    "@elevenlabs/elevenlabs-js": "latest",
+    "@mendable/firecrawl-js": "latest",
+    "@tavily/core": "latest",
+    "ai": "^7.0.101",
+    "exa-js": "latest",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

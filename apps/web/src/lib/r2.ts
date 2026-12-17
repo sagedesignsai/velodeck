@@ -7,22 +7,25 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 function getR2Client(): S3Client {
   const accountId = process.env.R2_ACCOUNT_ID;
+  const s3Endpoint =
+    process.env.R2_S3_API ||
+    (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
 
-  if (!accountId || !accessKeyId || !secretAccessKey) {
+  if (!s3Endpoint || !accessKeyId || !secretAccessKey) {
     throw new Error('Cloudflare R2 credentials are not configured');
   }
 
   return new S3Client({
     region: 'auto',
-    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    endpoint: s3Endpoint,
     credentials: { accessKeyId, secretAccessKey },
   });
 }
 
 function getBucketName(): string {
-  return process.env.R2_BUCKET_NAME ?? 'velodeck-artifacts';
+  return process.env.R2_BUCKET_NAME ?? 'sonic-genius';
 }
 
 export async function uploadBufferToR2(

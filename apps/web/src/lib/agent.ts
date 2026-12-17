@@ -3,7 +3,12 @@ import {
   isStepCount,
   tool,
 } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import {
+  createAudioFxTools,
+  createResearchTools,
+  getLanguageModel,
+  type ProviderModelId,
+} from '@velodeck/ai-services';
 import { z } from 'zod';
 import {
   BarSliceEditSchema,
@@ -15,7 +20,7 @@ import {
 } from '@velodeck/shared';
 import type { VeloDeckDb } from '@/db';
 import { midiArtifacts, studioGuides } from '@/db/schema';
-import { uploadBufferToR2 } from './r2';
+import { getPresignedDownloadUrl, uploadBufferToR2 } from './r2';
 import { eq } from 'drizzle-orm';
 
 export interface LocalToolsContext {
@@ -36,9 +41,10 @@ export function createProducerAgent(options: {
   projectContext: ProjectContext;
   mcpTools: Record<string, unknown>;
   toolsContext: LocalToolsContext;
+  modelId?: ProviderModelId;
   onEnd?: () => Promise<void> | void;
 }) {
-  const { projectContext, mcpTools, toolsContext, onEnd } = options;
+  const { projectContext, mcpTools, toolsContext, modelId, onEnd } = options;
 
   const saveMidiArtifacts = tool({
     description:
@@ -162,8 +168,18 @@ export function createProducerAgent(options: {
     }),
   });
 
+  const researchTools = createResearchTools();
+  const audioFxTools = createAudioFxTools({
+    onPersistSfx: async (fileName, bytes, contentType) => {
+      const key = `projects/${toolsContext.projectId}/sfx/${fileName}`;
+      await uploadBufferToR2(key, bytes, contentType);
+      const url = await getPresignedDownloadUrl(key);
+      return { key, url };
+    },
+  });
+
   return new ToolLoopAgent({
-    model: openai('gpt-5'),
+    model: getLanguageModel(modelId),
     instructions: [
       `You are VeloDeck, an encouraging AI music co-producer helping beginners build tracks in ${projectContext.targetDaw}.`,
       `Current session lock: ${projectContext.bpm} BPM, Key ${projectContext.musicalKey} ${projectContext.scale} (${projectContext.timeSignature}).`,
@@ -172,6 +188,8 @@ export function createProducerAgent(options: {
     ].join('\n'),
     tools: {
       ...(mcpTools as Record<string, never>),
+      ...researchTools,
+      ...audioFxTools,
       save_midi_artifacts: saveMidiArtifacts,
       save_studio_guide: saveStudioGuide,
       patch_synth_preset: patchSynthPreset,
