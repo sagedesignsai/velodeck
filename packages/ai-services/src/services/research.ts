@@ -4,6 +4,16 @@ import FirecrawlApp from '@mendable/firecrawl-js';
 import { tool } from 'ai';
 import { z } from 'zod';
 
+function researchFailure(toolName: string, error: unknown) {
+  console.warn(`Research tool ${toolName} failed.`, {
+    errorName: error instanceof Error ? error.name : 'UnknownError',
+  });
+  return {
+    success: false,
+    error: 'This research service is unavailable or not configured. Try another research tool or continue without research.',
+  };
+}
+
 export async function searchTavily(query: string, searchDepth: 'basic' | 'advanced' = 'basic') {
   const apiKey = process.env.TAVILY_API_KEY;
   if (!apiKey) throw new Error('TAVILY_API_KEY is not configured');
@@ -59,7 +69,7 @@ export function createResearchTools() {
           const data = await searchTavily(query, searchDepth);
           return { success: true, data };
         } catch (error) {
-          return { success: false, error: (error as Error).message };
+          return researchFailure('search_daw_guides', error);
         }
       },
     }),
@@ -76,7 +86,7 @@ export function createResearchTools() {
           const res = await searchExa(query, numResults);
           return { success: true, results: res.results };
         } catch (error) {
-          return { success: false, error: (error as Error).message };
+          return researchFailure('discover_music_references', error);
         }
       },
     }),
@@ -92,7 +102,7 @@ export function createResearchTools() {
           const res = await scrapeFirecrawl(url);
           return { success: true, markdown: (res as { markdown?: string }).markdown ?? '' };
         } catch (error) {
-          return { success: false, error: (error as Error).message };
+          return researchFailure('scrape_production_doc', error);
         }
       },
     }),
@@ -107,7 +117,7 @@ export function createResearchTools() {
           const data = await searchSerper(query);
           return { success: true, data };
         } catch (error) {
-          return { success: false, error: (error as Error).message };
+          return researchFailure('serper_web_search', error);
         }
       },
     }),

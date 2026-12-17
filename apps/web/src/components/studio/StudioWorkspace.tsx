@@ -270,16 +270,27 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           )}
         </div>
 
-        <div className="hidden lg:flex">
-          <RightStudioRack
-            isGuest={isGuest}
-            onAskAiAboutSound={(trackName) => {
-              setContextChip(`Sound: ${trackName}`);
-              setAiOpen(true);
-            }}
-            onRequestExportUpgrade={() => setAuthDialogOpen(true)}
-          />
-        </div>
+        {!aiOpen && (
+          <div className="hidden lg:flex">
+            <RightStudioRack
+              isGuest={isGuest}
+              onAskAiAboutSound={(trackName) => {
+                setContextChip(`Sound: ${trackName}`);
+                setAiOpen(true);
+              }}
+              onRequestExportUpgrade={() => setAuthDialogOpen(true)}
+            />
+          </div>
+        )}
+
+        <AiCoProducerPanel
+          open={aiOpen}
+          onClose={() => setAiOpen(false)}
+          contextChip={contextChip}
+          onClearContextChip={() => setContextChip(null)}
+          onRequireAuth={() => setAuthDialogOpen(true)}
+          isGuest={isGuest}
+        />
       </div>
 
       <TransportBar
@@ -311,15 +322,6 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           </SheetContent>
         </Sheet>
       </div>
-
-      <AiCoProducerPanel
-        open={aiOpen}
-        onClose={() => setAiOpen(false)}
-        contextChip={contextChip}
-        onClearContextChip={() => setContextChip(null)}
-        onRequireAuth={() => setAuthDialogOpen(true)}
-        isGuest={isGuest}
-      />
 
       <Dialog open={authDialogOpen} onOpenChange={setAuthDialogOpen}>
         <DialogContent className="border-studio-border bg-studio-card text-studio-fg">

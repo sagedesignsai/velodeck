@@ -1,0 +1,219 @@
+import { tool } from 'ai';
+import { TargetDawSchema, type PreviewNote, type TrackRole } from '@velodeck/shared';
+import dawMappings from '../../../shared/src/daw-mappings.json' with { type: 'json' };
+import { z } from 'zod';
+
+const noteToMidi = (notes: PreviewNote[], bpm: number, name: string) => {
+  const encoder = new TextEncoder();
+  const u16 = (value: number) => [(value >> 8) & 255, value & 255];
+  const u32 = (value: number) => [
+    (value >>> 24) & 255,
+    (value >>> 16) & 255,
+    (value >>> 8) & 255,
+    value & 255,
+  ];
+  const variableLength = (value: number) => {
+    let buffer = value & 0x7f;
+    const bytes: number[] = [];
+    while ((value >>= 7)) {
+      buffer <<= 8;
+      buffer |= (value & 0x7f) | 0x80;
+    }
+    while (true) {
+      bytes.push(buffer & 255);
+      if (buffer & 0x80) buffer >>= 8;
+      else break;
+    }
+    return bytes;
+  };
+
+  const events: Array<{ tick: number; order: number; bytes: number[] }> = [];
+  const ticksPerBeat = 480;
+  for (const note of notes) {
+    const start = Math.max(0, Math.round(note.startBeat * ticksPerBeat));
+    const end = start + Math.max(1, Math.round(note.durationBeats * ticksPerBeat));
+    events.push({ tick: start, order: 1, bytes: [0x90, note.pitch, note.velocity] });
+    events.push({ tick: end, order: 0, bytes: [0x80, note.pitch, 0] });
+  }
+  events.sort((a, b) => a.tick - b.tick || a.order - b.order);
+
+  const track: number[] = [];
+  const nameBytes = [...encoder.encode(name)];
+  track.push(0, 0xff, 0x03, ...variableLength(nameBytes.length), ...nameBytes);
+  const microsecondsPerBeat = Math.round(60_000_000 / bpm);
+  track.push(0, 0xff, 0x51, 3, ...[
+    (microsecondsPerBeat >> 16) & 255,
+    (microsecondsPerBeat >> 8) & 255,
+    microsecondsPerBeat & 255,
+  ]);
+
+  let previousTick = 0;
+  for (const event of events) {
+    track.push(...variableLength(event.tick - previousTick), ...event.bytes);
+    previousTick = event.tick;
+  }
+  track.push(0, 0xff, 0x2f, 0);
+  return Buffer.from([
+    ...encoder.encode('MThd'), ...u32(6), ...u16(0), ...u16(1), ...u16(ticksPerBeat),
+    ...encoder.encode('MTrk'), ...u32(track.length), ...track,
+  ]).toString('base64');
+};
+
+const createStem = (
+  role: TrackRole,
+  fileName: string,
+  notes: PreviewNote[],
+  bpm: number,
+  section = 'chorus',
+) => ({
+  trackRole: role,
+  section,
+  bars: Math.max(1, Math.ceil(Math.max(0, ...notes.map((note) => note.startBeat + note.durationBeats)) / 4)),
+  fileName,
+  midiBase64: noteToMidi(notes, bpm, fileName.replace(/\.mid$/i, '')),
+  previewNotes: notes,
+});
+
+const NOTE_NAMES: Record<string, number> = {
+  C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
+  'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
+};
+const SCALE_INTERVALS: Record<string, number[]> = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+  dorian: [0, 2, 3, 5, 7, 9, 10],
+  phrygian: [0, 1, 3, 5, 7, 8, 10],
+  lydian: [0, 2, 4, 6, 7, 9, 11],
+  mixolydian: [0, 2, 4, 5, 7, 9, 10],
+  pentatonic_minor: [0, 3, 5, 7, 10],
+};
+
+function chordPitches(symbol: string, octave = 3) {
+  const match = symbol.trim().match(/^([A-G](?:#|b)?)(.*)$/i);
+  const rootName = match?.[1] ?? 'C';
+  const quality = (match?.[2] ?? '').toLowerCase();
+  const root = 12 * (octave + 1) + (NOTE_NAMES[rootName] ?? 0);
+  const intervals =
+    ['m7', 'min7'].includes(quality) ? [0, 3, 7, 10]
+      : ['maj7', 'm7maj'].includes(quality) ? [0, 4, 7, 11]
+        : ['m', 'min'].includes(quality) ? [0, 3, 7]
+          : quality === '7' ? [0, 4, 7, 10]
+            : quality === '6' ? [0, 4, 7, 9] : [0, 4, 7];
+  return intervals.map((interval) => root + interval);
+}
+
+export function createMidiTools(context: {
+  targetDaw: z.infer<typeof TargetDawSchema>;
+  bpm: number;
+  musicalKey: string;
+  scale: string;
+}) {
+  const { targetDaw, bpm, musicalKey, scale } = context;
+  const mapping = dawMappings[targetDaw];
+
+  return {
+    lock_project_parameters: tool({
+      description: 'Validate and return the active project musical settings and canonical DAW mapping before creating MIDI.',
+      inputSchema: z.object({
+        structure: z.array(z.object({ section: z.string(), bars: z.number().int().min(1).max(64) })).optional(),
+      }),
+      execute: async ({ structure = [{ section: 'chorus', bars: 4 }] }) => ({
+        targetDaw,
+        dawLabel: mapping.label,
+        bpm,
+        key: musicalKey,
+        scale,
+        structure,
+        dawConfig: mapping,
+      }),
+    }),
+
+    generate_drum_midi: tool({
+      description: 'Generate deterministic drum MIDI notes and a playable base64 Standard MIDI file for the active DAW.',
+      inputSchema: z.object({
+        genre: z.string().min(1),
+        section: z.string().default('chorus'),
+        bars: z.number().int().min(1).max(32).default(4),
+        swing: z.number().min(0).max(0.5).default(0.08),
+      }),
+      execute: async ({ genre, section, bars, swing }) => {
+        const notes: PreviewNote[] = [];
+        const house = /house|amapiano/i.test(genre);
+        for (let bar = 0; bar < bars; bar++) {
+          const base = bar * 4;
+          for (const step of (house ? [0, 1, 2, 3] : [0, 1.5, 2.5])) {
+            notes.push({ pitch: 36, startBeat: base + step, durationBeats: 0.5, velocity: 110 });
+          }
+          for (const step of [1, 3]) {
+            notes.push({ pitch: 38, startBeat: base + step, durationBeats: 0.25, velocity: 100 });
+          }
+          for (let eighth = 0; eighth < 8; eighth++) {
+            const offset = eighth * 0.5 + (eighth % 2 ? swing * 0.25 : 0);
+            notes.push({ pitch: 42, startBeat: base + offset, durationBeats: 0.25, velocity: eighth % 2 ? 76 : 90 });
+          }
+        }
+
+        const stems =
+          targetDaw === 'fl_desktop'
+              ? ([['Kick', 36], ['Snare', 38], ['Hat', 42]] as const).map(([name, pitch]) =>
+                createStem('drums', `01_${name}_${section}_C5.mid`, notes.filter((n) => n.pitch === pitch).map((n) => ({ ...n, pitch: mapping.defaultRootMidi })), bpm, section),
+              )
+            : [createStem('drums', `01_Drums_${section}.mid`, notes, bpm, section)];
+        return { trackRole: 'drums', mode: mapping.drumMode, previewNotes: notes, stems };
+      },
+    }),
+
+    generate_harmonic_midi: tool({
+      description: 'Generate a chord progression MIDI stem and preview notes in the active key.',
+      inputSchema: z.object({
+        chordProgression: z.array(z.string()).min(1).max(16).default(['Fm7', 'Dbmaj7', 'Eb6', 'Cm7']),
+        rhythmStyle: z.enum(['sustained', 'chopped']).default('sustained'),
+        bars: z.number().int().min(1).max(32).default(4),
+      }),
+      execute: async ({ chordProgression, rhythmStyle, bars }) => {
+        const notes: PreviewNote[] = [];
+        for (let bar = 0; bar < bars; bar++) {
+          const pitches = chordPitches(chordProgression[bar % chordProgression.length]);
+          for (const hit of (rhythmStyle === 'chopped' ? [0, 1.5, 3] : [0])) {
+            for (const pitch of pitches) {
+              notes.push({ pitch, startBeat: bar * 4 + hit, durationBeats: rhythmStyle === 'chopped' ? 0.75 : 3.5, velocity: 84 });
+            }
+          }
+        }
+        return { trackRole: 'chords', stems: [createStem('chords', '03_Chords.mid', notes, bpm)] };
+      },
+    }),
+
+    generate_bass_and_melody_midi: tool({
+      description: 'Generate a scale-locked bass line and counter-melody MIDI stems.',
+      inputSchema: z.object({
+        chordProgression: z.array(z.string()).min(1).max(16).default(['Fm7', 'Dbmaj7', 'Eb6', 'Cm7']),
+        bars: z.number().int().min(1).max(32).default(4),
+        style: z.string().default('amapiano'),
+      }),
+      execute: async ({ chordProgression, bars, style }) => {
+        const bass: PreviewNote[] = [];
+        const melody: PreviewNote[] = [];
+        const intervals = SCALE_INTERVALS[scale.toLowerCase()] ?? SCALE_INTERVALS.minor;
+        const keyRoot = NOTE_NAMES[musicalKey] ?? 0;
+        const scalePitches = intervals.map((interval) => 60 + keyRoot + interval);
+        for (let bar = 0; bar < bars; bar++) {
+          const root = chordPitches(chordProgression[bar % chordProgression.length], 2)[0]! - 12;
+          for (const [offset, duration, velocity] of [[0, 0.75, 112], [1.5, 0.5, 102], [2.75, 0.5, 108]]) {
+            bass.push({ pitch: root, startBeat: bar * 4 + offset!, durationBeats: duration!, velocity: velocity! });
+          }
+          [0.5, 1.5, 2.5].forEach((offset, index) => {
+            melody.push({ pitch: scalePitches[(bar + index) % scalePitches.length]!, startBeat: bar * 4 + offset, durationBeats: 0.5, velocity: 88 });
+          });
+        }
+        return {
+          style,
+          stems: [
+            createStem('bass', '02_Bass.mid', bass, bpm),
+            createStem('melody', '04_Melody.mid', melody, bpm),
+          ],
+        };
+      },
+    }),
+  };
+}

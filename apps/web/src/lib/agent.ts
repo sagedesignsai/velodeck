@@ -5,7 +5,9 @@ import {
 } from 'ai';
 import {
   createAudioFxTools,
+  createMidiTools,
   createResearchTools,
+  createSpeechTools,
   getLanguageModel,
   type ProviderModelId,
 } from '@velodeck/ai-services';
@@ -22,6 +24,7 @@ import type { VeloDeckDb } from '@/db';
 import { midiArtifacts, studioGuides } from '@/db/schema';
 import { getPresignedDownloadUrl, uploadBufferToR2 } from './r2';
 import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 
 export interface LocalToolsContext {
   db: VeloDeckDb | null;
@@ -39,18 +42,17 @@ const LocalContextSchema = z.object({
 
 export function createProducerAgent(options: {
   projectContext: ProjectContext;
-  mcpTools: Record<string, unknown>;
   toolsContext: LocalToolsContext;
   modelId?: ProviderModelId;
   onEnd?: () => Promise<void> | void;
 }) {
-  const { projectContext, mcpTools, toolsContext, modelId, onEnd } = options;
+  const { projectContext, toolsContext, modelId, onEnd } = options;
 
   const saveMidiArtifacts = tool({
     description:
       'Persist generated MIDI stems and optional SynthPatch metadata for the active project.',
     inputSchema: z.object({
-      packId: z.string().uuid(),
+      packId: z.string().uuid().optional(),
       parentPackId: z.string().uuid().optional(),
       stems: z.array(
         z.object({
@@ -67,18 +69,20 @@ export function createProducerAgent(options: {
     contextSchema: LocalContextSchema,
     execute: async ({ packId, parentPackId, stems }, execOptions) => {
       const ctx = (execOptions as unknown as { toolsContext?: LocalToolsContext }).toolsContext;
+      const resolvedPackId = packId ?? randomUUID();
       if (!ctx || ctx.isGuest || !ctx.db) {
         return {
           persisted: false,
           mode: 'sandbox',
-          packId,
+          packId: resolvedPackId,
           stemsCount: stems.length,
+          stems,
         };
       }
 
       const insertedIds: string[] = [];
       for (const stem of stems) {
-        const r2Key = `projects/${ctx.projectId}/${packId}/${stem.fileName}`;
+        const r2Key = `projects/${ctx.projectId}/${resolvedPackId}/${stem.fileName}`;
         try {
           const buf = Buffer.from(stem.midiBase64, 'base64');
           await uploadBufferToR2(r2Key, buf, 'audio/midi');
@@ -90,7 +94,7 @@ export function createProducerAgent(options: {
           .insert(midiArtifacts)
           .values({
             projectId: ctx.projectId,
-            packId,
+            packId: resolvedPackId,
             parentPackId: parentPackId ?? null,
             trackRole: stem.trackRole,
             section: stem.section,
@@ -105,7 +109,7 @@ export function createProducerAgent(options: {
         if (row) insertedIds.push(row.id);
       }
 
-      return { persisted: true, packId, artifactIds: insertedIds, stems };
+      return { persisted: true, packId: resolvedPackId, artifactIds: insertedIds, stems };
     },
   });
 
@@ -173,13 +177,36 @@ export function createProducerAgent(options: {
   });
 
   const researchTools = createResearchTools();
+  const midiTools = createMidiTools({
+    targetDaw: projectContext.targetDaw,
+    bpm: projectContext.bpm,
+    musicalKey: projectContext.musicalKey,
+    scale: projectContext.scale,
+  });
+  const canPersistAudio = Boolean(
+    process.env.R2_ACCESS_KEY_ID &&
+    process.env.R2_SECRET_ACCESS_KEY &&
+    (process.env.R2_S3_API || process.env.R2_ACCOUNT_ID),
+  );
   const audioFxTools = createAudioFxTools({
-    onPersistSfx: async (fileName, bytes, contentType) => {
-      const key = `projects/${toolsContext.projectId}/sfx/${fileName}`;
-      await uploadBufferToR2(key, bytes, contentType);
-      const url = await getPresignedDownloadUrl(key);
-      return { key, url };
-    },
+    ...(canPersistAudio && {
+      onPersistSfx: async (fileName, bytes, contentType) => {
+        const key = `projects/${toolsContext.projectId}/sfx/${fileName}`;
+        await uploadBufferToR2(key, bytes, contentType);
+        const url = await getPresignedDownloadUrl(key);
+        return { key, url };
+      },
+    }),
+  });
+  const speechTools = createSpeechTools({
+    ...(canPersistAudio && {
+      onPersistAudio: async (fileName, bytes, contentType) => {
+        const key = `projects/${toolsContext.projectId}/voice/${fileName}`;
+        await uploadBufferToR2(key, bytes, contentType);
+        const url = await getPresignedDownloadUrl(key);
+        return { key, url };
+      },
+    }),
   });
 
   return new ToolLoopAgent({
@@ -187,13 +214,15 @@ export function createProducerAgent(options: {
     instructions: [
       `You are VeloDeck, an encouraging AI music co-producer helping beginners build tracks in ${projectContext.targetDaw}.`,
       `Current session lock: ${projectContext.bpm} BPM, Key ${projectContext.musicalKey} ${projectContext.scale} (${projectContext.timeSignature}).`,
-      'Always lock musical parameters before generating MIDI stems.',
-      'Whenever you generate stems, also call save_studio_guide with accurate stock plugins for the target DAW.',
+      'Use lock_project_parameters before generating MIDI. Use the native MIDI tools to generate drum, chord, bass, or melody stems; then call save_midi_artifacts with those exact stems so the browser preview and project library are updated.',
+      'After generating MIDI stems, also call save_studio_guide with accurate stock plugins for the target DAW.',
+      'Use search_daw_guides, discover_music_references, and scrape_production_doc for factual research. Use generate_sfx_riser for custom audio and speak_text when the user requests spoken guidance.',
     ].join('\n'),
     tools: {
-      ...(mcpTools as Record<string, never>),
+      ...midiTools,
       ...researchTools,
       ...audioFxTools,
+      ...speechTools,
       save_midi_artifacts: saveMidiArtifacts,
       save_studio_guide: saveStudioGuide,
       patch_synth_preset: patchSynthPreset,

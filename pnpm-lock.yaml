@@ -184,9 +184,6 @@ importers:
 
   apps/web:
     dependencies:
-      '@ai-sdk/mcp':
-        specifier: latest
-        version: 2.0.116(zod@3.25.76)
       '@ai-sdk/openai':
         specifier: latest
         version: 4.0.136(zod@3.25.76)

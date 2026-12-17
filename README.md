@@ -12,13 +12,13 @@
 
 ```text
 ├── apps/
-│   ├── web/               # Next.js 16 App Router (UI, PWA, /api/* Route Handlers, MCP Host)
+│   ├── web/               # Next.js 16 App Router (UI, PWA, server-side AI agent and /api/*)
 │   └── tauri/             # (Planned) Tauri v2 native shell (Desktop drag-out/FS/PiP, Mobile share)
 ├── packages/
 │   ├── shared/            # Zod schemas, TypeScript types, canonical daw-mappings.json
 │   └── ui/                # Shared Shadcn UI (Base UI + Tailwind v4, style: base-lyra)
 ├── services/
-│   └── midi-mcp/          # Stateless Python FastMCP server (mido / pretty_midi synthesis)
+│   └── midi-mcp/          # Legacy standalone MIDI service (not required by the web app)
 └── assets/                # Brand SVG marks and wordmarks
 ```
 
@@ -26,7 +26,6 @@
 
 ### Prerequisites
 - **Node.js** `>= 22` & **pnpm** `12.x`
-- **Python** `>= 3.12` & **uv**
 - **Neon Postgres** & **Cloudflare R2** credentials (see `.env.example`)
 
 ### 1. Install Dependencies
@@ -39,15 +38,17 @@ pnpm install
 cp .env.example apps/web/.env.local
 ```
 
-### 3. Run Development Servers
+### 3. Run the Development Server
 ```bash
-# Start Next.js web app & Turborepo watchers
+# Native MIDI generation and AI tools run in the Node.js web server.
+# No Python/MCP process is required.
 pnpm dev
-
-# Start Python Symbolic MIDI MCP server (separate terminal)
-cd services/midi-mcp
-uv sync && uv run python src/server.py
 ```
+
+The server-side AI agent uses the configured model provider, generates MIDI natively,
+and exposes DAW research (Tavily, Exa, Firecrawl, Serper), ElevenLabs sound effects,
+and Cartesia speech tools. Optional integrations are enabled by their API keys; MIDI
+generation itself does not require an external service.
 
 ### Common Scripts
 - `pnpm typecheck` — Typecheck all TypeScript packages via Turborepo

@@ -1,0 +1,78 @@
+info:  Game: grid2_avx.exe
+info:  DXVK: v1.10.3
+info:  Found config file: dxvk.conf
+info:  Built-in extension providers:
+info:    Win32 WSI
+info:    OpenVR
+info:    OpenXR
+info:  OpenVR: could not open registry key, status 2
+info:  OpenVR: Failed to locate module
+info:  Enabled instance extensions:
+info:    VK_KHR_get_surface_capabilities2
+info:    VK_KHR_surface
+info:    VK_KHR_win32_surface
+warn:  Skipping CPU adapter: llvmpipe (LLVM 23.1.4, 256 bits)
+info:  Intel(R) UHD Graphics 620:
+info:    Driver: 26.2.7
+info:    Vulkan: 1.4.354
+info:    Memory Heap[0]: 
+info:      Size: 8850 MiB
+info:      Flags: 0x1
+info:      Memory Type[0]: Property Flags = 0x1
+info:      Memory Type[1]: Property Flags = 0x7
+info:      Memory Type[2]: Property Flags = 0xf
+info:      Memory Type[3]: Property Flags = 0x1
+info:      Memory Type[4]: Property Flags = 0x7
+info:      Memory Type[5]: Property Flags = 0xf
+info:  Game: grid2_avx.exe
+info:  DXVK: v1.10.3
+info:  Found config file: dxvk.conf
+info:  Built-in extension providers:
+info:    Win32 WSI
+info:    OpenVR
+info:    OpenXR
+info:  OpenVR: could not open registry key, status 2
+info:  OpenVR: Failed to locate module
+info:  Enabled instance extensions:
+info:    VK_KHR_get_surface_capabilities2
+info:    VK_KHR_surface
+info:    VK_KHR_win32_surface
+warn:  Skipping CPU adapter: llvmpipe (LLVM 23.1.4, 256 bits)
+info:  Intel(R) UHD Graphics 620:
+info:    Driver: 26.2.7
+info:    Vulkan: 1.4.354
+info:    Memory Heap[0]: 
+info:      Size: 8850 MiB
+info:      Flags: 0x1
+info:      Memory Type[0]: Property Flags = 0x1
+info:      Memory Type[1]: Property Flags = 0x7
+info:      Memory Type[2]: Property Flags = 0xf
+info:      Memory Type[3]: Property Flags = 0x1
+info:      Memory Type[4]: Property Flags = 0x7
+info:      Memory Type[5]: Property Flags = 0xf
+info:  Game: grid2_avx.exe
+info:  DXVK: v1.10.3
+info:  Found config file: dxvk.conf
+info:  Built-in extension providers:
+info:    Win32 WSI
+info:    OpenVR
+info:    OpenXR
+info:  OpenVR: could not open registry key, status 2
+info:  OpenVR: Failed to locate module
+info:  Enabled instance extensions:
+info:    VK_KHR_get_surface_capabilities2
+info:    VK_KHR_surface
+info:    VK_KHR_win32_surface
+warn:  Skipping CPU adapter: llvmpipe (LLVM 23.1.4, 256 bits)
+info:  Intel(R) UHD Graphics 620:
+info:    Driver: 26.2.7
+info:    Vulkan: 1.4.354
+info:    Memory Heap[0]: 
+info:      Size: 8850 MiB
+info:      Flags: 0x1
+info:      Memory Type[0]: Property Flags = 0x1
+info:      Memory Type[1]: Property Flags = 0x7
+info:      Memory Type[2]: Property Flags = 0xf
+info:      Memory Type[3]: Property Flags = 0x1
+info:      Memory Type[4]: Property Flags = 0x7
+info:      Memory Type[5]: Property Flags = 0xf

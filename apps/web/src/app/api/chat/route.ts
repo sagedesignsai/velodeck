@@ -3,7 +3,7 @@ import {
   createUIMessageStreamResponse,
   type UIMessage,
 } from 'ai';
-import { createMCPClient } from '@ai-sdk/mcp';
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { ProjectContextSchema } from '@velodeck/shared';
@@ -22,11 +22,27 @@ const ChatRequestSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const session = await auth.api.getSession({ headers: req.headers });
-  const parsed = ChatRequestSchema.safeParse(await req.json());
+  const requestId = randomUUID();
+  let session: Awaited<ReturnType<typeof auth.api.getSession>>;
+  try {
+    session = await auth.api.getSession({ headers: req.headers });
+  } catch {
+    console.error('Chat session lookup failed.', { requestId });
+    return Response.json(
+      { error: 'Authentication is temporarily unavailable. Please try again.', requestId },
+      { status: 503 },
+    );
+  }
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return Response.json({ error: 'Request body must be valid JSON.', requestId }, { status: 400 });
+  }
+  const parsed = ChatRequestSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: 'Invalid chat request', issues: parsed.error.issues },
+      { error: 'Invalid chat request.', requestId },
       { status: 400 },
     );
   }
@@ -45,55 +61,45 @@ export async function POST(req: Request) {
   const db = isGuest ? null : getDb();
   const userId = session?.user.id ?? 'guest-sandbox';
 
-  if (!isGuest && db) {
-    const [ownedProject] = await db
-      .select({ id: projects.id })
-      .from(projects)
-      .where(and(eq(projects.id, projectContext.id), eq(projects.userId, userId)));
+  try {
+    if (!isGuest && db) {
+      const [ownedProject] = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, projectContext.id), eq(projects.userId, userId)));
 
-    if (!ownedProject) {
-      return Response.json({ error: 'Project not found' }, { status: 404 });
-    }
+      if (!ownedProject) {
+        return Response.json({ error: 'Project not found.', requestId }, { status: 404 });
+      }
 
-    const quota = await checkAiQuota(db, userId);
-    if (!quota.allowed) {
-      return Response.json(
-        { error: 'Monthly AI message quota exceeded', quota },
-        { status: 402 },
-      );
+      const quota = await checkAiQuota(db, userId);
+      if (!quota.allowed) {
+        return Response.json(
+          { error: 'Monthly AI message quota exceeded.', quota, requestId },
+          { status: 402 },
+        );
+      }
     }
+  } catch {
+    console.error('Chat project or quota lookup failed.', { requestId });
+    return Response.json(
+      { error: 'Project services are temporarily unavailable. Please try again.', requestId },
+      { status: 503 },
+    );
   }
 
-  const mcpUrl = process.env.MIDI_MCP_SERVER_URL;
-  const mcpClient = mcpUrl
-    ? await createMCPClient({
-        transport: {
-          type: 'http',
-          url: mcpUrl,
-          headers: process.env.MIDI_MCP_AUTH_TOKEN
-            ? { Authorization: `Bearer ${process.env.MIDI_MCP_AUTH_TOKEN}` }
-            : undefined,
-        },
-      })
-    : null;
+  const localToolsCtx: LocalToolsContext = {
+    db,
+    userId,
+    projectId: projectContext.id,
+    isGuest,
+  };
 
   try {
-    const mcpTools = mcpClient ? await mcpClient.tools() : {};
-    const localToolsCtx: LocalToolsContext = {
-      db,
-      userId,
-      projectId: projectContext.id,
-      isGuest,
-    };
-
     const agent = createProducerAgent({
       projectContext,
-      mcpTools,
       toolsContext: localToolsCtx,
       onEnd: async () => {
-        if (mcpClient) {
-          await mcpClient.close();
-        }
         if (!isGuest && db) {
           await incrementAiUsage(db, userId);
           const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
@@ -117,12 +123,25 @@ export async function POST(req: Request) {
     });
 
     return createUIMessageStreamResponse({
-      stream: result.toUIMessageStream(),
+      stream: result.toUIMessageStream({
+        redactToolErrors: true,
+        onError: (error) => {
+          console.error('Chat agent stream failed.', {
+            requestId,
+            errorName: error instanceof Error ? error.name : 'UnknownError',
+          });
+          return 'The co-producer could not finish this request. Please try again.';
+        },
+      }),
     });
   } catch (error) {
-    if (mcpClient) {
-      await mcpClient.close();
-    }
-    throw error;
+    console.error('Chat agent failed before streaming.', {
+      requestId,
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return Response.json(
+      { error: 'The co-producer is temporarily unavailable. Please try again.', requestId },
+      { status: 503 },
+    );
   }
 }

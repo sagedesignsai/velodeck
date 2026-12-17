@@ -89,6 +89,7 @@ export function createAudioFxTools(options?: {
           success: true,
           fileName: safeName,
           byteLength: bytes.byteLength,
+          audioBase64: Buffer.from(bytes).toString('base64'),
         };
       },
     }),
