@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { cn } from '@velodeck/ui/lib/utils';
-import { useStudioStore } from '@/stores/use-studio-store';
+import { getLiveBeat, useStudioStore } from '@/stores/use-studio-store';
 
 const PAD_LAYOUT = [
   { key: '1', label: 'Crash', midi: 49 },
@@ -27,7 +27,10 @@ export function DrumPadRack() {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
+  const isRecording = useStudioStore((s) => s.isRecording);
+  const loopBars = useStudioStore((s) => s.loopBars);
   const auditionPad = useStudioStore((s) => s.auditionPad);
+  const replaceTrackNotes = useStudioStore((s) => s.replaceTrackNotes);
 
   const drumTrack =
     tracks.find((t) => t.id === selectedTrackId && t.role === 'drums') ??
@@ -38,6 +41,19 @@ export function DrumPadRack() {
     if (!drumTrack) return;
     setActiveKey(key);
     auditionPad(drumTrack.id, midi, 114);
+    if (isRecording) {
+      const totalBeats = loopBars * 4;
+      const quantizedBeat = (Math.round(getLiveBeat() * 4) / 4) % totalBeats;
+      const exists = drumTrack.notes.some(
+        (n) => n.pitch === midi && Math.abs(n.startBeat - quantizedBeat) < 0.05,
+      );
+      if (!exists) {
+        replaceTrackNotes(drumTrack.id, [
+          ...drumTrack.notes,
+          { pitch: midi, startBeat: quantizedBeat, durationBeats: 0.25, velocity: 112 },
+        ]);
+      }
+    }
     setTimeout(() => setActiveKey((curr) => (curr === key ? null : curr)), 120);
   }
 

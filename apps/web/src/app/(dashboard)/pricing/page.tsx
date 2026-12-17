@@ -24,7 +24,7 @@ const PLANS = [
       '5 single-track .mid exports / month',
     ],
     cta: 'Start Jamming',
-    href: '/',
+    href: '/sandbox',
     highlighted: false,
   },
   {

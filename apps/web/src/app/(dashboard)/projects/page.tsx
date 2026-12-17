@@ -88,7 +88,7 @@ export default function ProjectsPage() {
         return;
       }
       // Unauthenticated fallback opens the instant sandbox studio
-      router.push('/');
+      router.push('/sandbox');
     } finally {
       setCreatingId(null);
     }
@@ -106,7 +106,7 @@ export default function ProjectsPage() {
           </p>
         </div>
 
-        <Button render={<Link href="/" />} className="gap-1.5 bg-[#22C55E] text-black hover:bg-[#22C55E]/90">
+        <Button render={<Link href="/sandbox" />} className="gap-1.5 bg-[#22C55E] text-black hover:bg-[#22C55E]/90">
           <Play className="size-3.5" />
           Open Instant Sandbox
         </Button>

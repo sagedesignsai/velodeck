@@ -4,21 +4,19 @@ import { useEffect, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import type { PreviewNote, SynthPatch } from '@velodeck/shared';
-import { Send, Sparkles, X, RotateCcw } from 'lucide-react';
+import { Sparkles, X } from 'lucide-react';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
 import { Bubble, BubbleContent } from '@velodeck/ui/components/bubble';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupTextarea,
-} from '@velodeck/ui/components/input-group';
 import { Message, MessageContent } from '@velodeck/ui/components/message';
 import {
-  MessageScroller,
-  MessageScrollerViewport,
-} from '@velodeck/ui/components/message-scroller';
+  Chat,
+  ChatTurn,
+  Checkpoint,
+  PromptInput,
+  Reasoning,
+  Tool,
+} from '@velodeck/ui/components/ai-elements';
 import {
   Sheet,
   SheetContent,
@@ -26,6 +24,7 @@ import {
   SheetTitle,
 } from '@velodeck/ui/components/sheet';
 import { useStudioStore } from '@/stores/use-studio-store';
+import { getAuthHeaders } from '@/lib/auth-client';
 
 interface AiCoProducerPanelProps {
   open: boolean;
@@ -68,6 +67,7 @@ export function AiCoProducerPanel({
   const { messages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({
       api: '/api/chat',
+      headers: () => getAuthHeaders(),
       body: {
         projectContext: {
           id: projectId,
@@ -147,45 +147,63 @@ export function AiCoProducerPanel({
         </Button>
       </div>
 
-      <MessageScroller className="flex-1 p-3">
-        <MessageScrollerViewport className="flex flex-col gap-3">
-          {messages.length === 0 && (
-            <div className="rounded-lg border border-studio-border bg-studio-elevated p-3 text-xs text-studio-muted">
-              Ask me to generate drums, chord progressions, basslines, tweak a synth patch, or write your DAW Flight-Deck steps.
-            </div>
-          )}
+      <Chat className="flex-1 p-3">
+        {messages.length === 0 && (
+          <div className="rounded-lg border border-studio-border bg-studio-elevated p-3 text-xs text-studio-muted">
+            Ask me to generate drums, chord progressions, basslines, tweak a synth patch, or write your DAW Flight-Deck steps.
+          </div>
+        )}
 
-          {messages.map((m) => (
-            <Message key={m.id} align={m.role === 'user' ? 'end' : 'start'}>
-              <MessageContent>
-                <Bubble variant={m.role === 'user' ? 'default' : 'secondary'}>
-                  <BubbleContent className="whitespace-pre-wrap text-xs">
-                    {m.parts
-                      .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-                      .map((p) => p.text)
-                      .join('')}
-                  </BubbleContent>
-                </Bubble>
+        {messages.map((m) => (
+          <ChatTurn key={m.id} messageId={m.id} fromUser={m.role === 'user'}>
+            <Message align={m.role === 'user' ? 'end' : 'start'}>
+              <MessageContent className="gap-2">
+                {m.parts.map((part, index) => {
+                  if (part.type === 'text') {
+                    return (
+                      <Bubble key={`${m.id}-text-${index}`} variant={m.role === 'user' ? 'default' : 'secondary'}>
+                        <BubbleContent className="whitespace-pre-wrap text-xs">
+                          {part.text}
+                        </BubbleContent>
+                      </Bubble>
+                    );
+                  }
+                  if (part.type === 'reasoning') {
+                    return (
+                      <Reasoning
+                        key={`${m.id}-reasoning-${index}`}
+                        text={part.text}
+                        streaming={status === 'streaming' && part.state === 'streaming'}
+                      />
+                    );
+                  }
+                  if (part.type.startsWith('tool-')) {
+                    const toolPart = part as unknown as Record<string, unknown>;
+                    const output = toolPart.output;
+                    return (
+                      <Tool
+                        key={`${m.id}-tool-${String(toolPart.toolCallId ?? index)}`}
+                        title={part.type.slice('tool-'.length).replaceAll('_', ' ')}
+                        output={output === undefined ? undefined : JSON.stringify(output, null, 2)}
+                        state={toolPart.state === 'output-error' ? 'error' : toolPart.state === 'output-denied' ? 'denied' : undefined}
+                        streaming={status === 'streaming' && toolPart.state !== 'output-available'}
+                      />
+                    );
+                  }
+                  return null;
+                })}
               </MessageContent>
             </Message>
-          ))}
-        </MessageScrollerViewport>
-      </MessageScroller>
+          </ChatTurn>
+        ))}
+      </Chat>
 
       {checkpoints.length > 0 && (
-        <div className="flex items-center justify-between border-t border-studio-border bg-studio-bg/60 px-3 py-1.5 text-[11px]">
-          <span className="text-studio-muted">
-            Checkpoint: {checkpoints[checkpoints.length - 1]!.label}
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-6 gap-1 px-2 text-[11px]"
-            onClick={() => restoreCheckpoint(checkpoints[checkpoints.length - 1]!.id)}
-          >
-            <RotateCcw className="size-3" />
-            Restore
-          </Button>
+        <div className="border-t border-studio-border bg-studio-bg/60 px-3 py-1.5">
+          <Checkpoint
+            label={`Checkpoint: ${checkpoints[checkpoints.length - 1]!.label}`}
+            onRestore={() => restoreCheckpoint(checkpoints[checkpoints.length - 1]!.id)}
+          />
         </div>
       )}
 
@@ -218,31 +236,14 @@ export function AiCoProducerPanel({
           </div>
         )}
 
-        <InputGroup className="border-studio-border bg-studio-bg">
-          <InputGroupTextarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Describe a beat, chord vibe, or sound tweak..."
-            rows={2}
-            className="text-xs"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                handleSend(input);
-              }
-            }}
-          />
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              size="icon-sm"
-              disabled={isLoading || !input.trim()}
-              onClick={() => handleSend(input)}
-              aria-label="Send prompt"
-            >
-              <Send className="size-3.5" />
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
+        <PromptInput
+          value={input}
+          onValueChange={setInput}
+          onSubmit={() => handleSend(input)}
+          placeholder="Describe a beat, chord vibe, or sound tweak..."
+          disabled={isLoading}
+          className="[&_[data-slot=input-group]]:border-studio-border [&_[data-slot=input-group]]:bg-studio-bg"
+        />
       </div>
     </div>
   );

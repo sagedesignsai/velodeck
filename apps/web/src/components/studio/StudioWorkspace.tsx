@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useAuth } from '@/hooks/use-auth';
 import {
   Dialog,
   DialogContent,
@@ -31,6 +33,9 @@ import { TransportBar } from './TransportBar';
 import { AiCoProducerPanel } from './AiCoProducerPanel';
 
 export function StudioWorkspace() {
+  const { isAuthenticated } = useAuth();
+  const isGuest = !isAuthenticated;
+
   const [editorOpen, setEditorOpen] = useState(true);
   const [aiOpen, setAiOpen] = useState(false);
   const [mobileRackOpen, setMobileRackOpen] = useState(false);
@@ -63,7 +68,7 @@ export function StudioWorkspace() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-studio-bg text-studio-fg">
       <StudioHeader
-        isGuest
+        isGuest={isGuest}
         onOpenAuthModal={() => setAuthDialogOpen(true)}
         onToggleAi={() => setAiOpen((v) => !v)}
       />
@@ -99,7 +104,7 @@ export function StudioWorkspace() {
 
         <div className="hidden lg:flex">
           <RightStudioRack
-            isGuest
+            isGuest={isGuest}
             onAskAiAboutSound={(trackName) => {
               setContextChip(`Sound: ${trackName}`);
               setAiOpen(true);
@@ -124,7 +129,7 @@ export function StudioWorkspace() {
               <SheetTitle>Studio Rack &amp; DAW Guide</SheetTitle>
             </SheetHeader>
             <RightStudioRack
-              isGuest
+              isGuest={isGuest}
               onAskAiAboutSound={(trackName) => {
                 setMobileRackOpen(false);
                 setContextChip(`Sound: ${trackName}`);
@@ -145,7 +150,7 @@ export function StudioWorkspace() {
         contextChip={contextChip}
         onClearContextChip={() => setContextChip(null)}
         onRequireAuth={() => setAuthDialogOpen(true)}
-        isGuest
+        isGuest={isGuest}
       />
 
       <Dialog open={authDialogOpen} onOpenChange={setAuthDialogOpen}>
@@ -162,8 +167,8 @@ export function StudioWorkspace() {
               Keep Jamming
             </Button>
             <Button
+              render={<Link href="/sign-in?redirect=/sandbox" />}
               className="bg-[#22C55E] font-semibold text-black hover:bg-[#22C55E]/90"
-              onClick={() => setAuthDialogOpen(false)}
             >
               Continue to Sign In
             </Button>

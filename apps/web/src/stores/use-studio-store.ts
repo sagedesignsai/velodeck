@@ -28,6 +28,7 @@ export interface StudioState {
   scale: string;
   loopBars: number;
   isPlaying: boolean;
+  isRecording: boolean;
   currentBeat: number;
   masterVolume: number;
   selectedTrackId: string;
@@ -36,6 +37,8 @@ export interface StudioState {
   checkpoints: StudioCheckpoint[];
 
   togglePlay: () => void;
+  toggleRecord: () => void;
+  seekToBeat: (beat: number) => void;
   stop: () => void;
   setBpm: (bpm: number) => void;
   setTargetDaw: (daw: TargetDaw) => void;
@@ -60,13 +63,38 @@ export interface StudioState {
 }
 
 const scheduler = new TransportScheduler();
+const playheadListeners = new Set<(beat: number) => void>();
+let liveBeat = 0;
+
+export function subscribePlayhead(listener: (beat: number) => void): () => void {
+  playheadListeners.add(listener);
+  listener(liveBeat);
+  return () => {
+    playheadListeners.delete(listener);
+  };
+}
+
+export function getLiveBeat(): number {
+  return liveBeat;
+}
 
 export const useStudioStore = create<StudioState>((set, get) => {
   scheduler.setTracks(DEMO_AMAPIANO_113BPM.tracks);
   scheduler.updateConfig({
     bpm: DEMO_AMAPIANO_113BPM.bpm,
     loopBars: 4,
-    onBeat: (beat) => set({ currentBeat: beat }),
+    onBeat: (beat) => {
+      liveBeat = beat;
+      for (const listener of playheadListeners) {
+        listener(beat);
+      }
+      // Only trigger React state update when integer beat changes (for TransportBar 1:1 readout)
+      const prevBeatInt = Math.floor(get().currentBeat);
+      const nextBeatInt = Math.floor(beat);
+      if (prevBeatInt !== nextBeatInt || (beat === 0 && get().currentBeat !== 0)) {
+        set({ currentBeat: nextBeatInt });
+      }
+    },
   });
 
   return {
@@ -78,6 +106,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     scale: DEMO_AMAPIANO_113BPM.scale,
     loopBars: 4,
     isPlaying: false,
+    isRecording: false,
     currentBeat: 0,
     masterVolume: 0.85,
     selectedTrackId: DEMO_AMAPIANO_113BPM.tracks[0]!.id,
@@ -89,18 +118,35 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const { isPlaying, tracks, bpm, loopBars } = get();
       if (isPlaying) {
         scheduler.stop();
-        set({ isPlaying: false, currentBeat: 0 });
+        liveBeat = 0;
+        for (const listener of playheadListeners) listener(0);
+        set({ isPlaying: false, isRecording: false, currentBeat: 0 });
       } else {
         scheduler.setTracks(tracks);
         scheduler.updateConfig({ bpm, loopBars });
-        scheduler.start(0);
+        scheduler.start(liveBeat);
         set({ isPlaying: true });
+      }
+    },
+
+    toggleRecord: () => set((s) => ({ isRecording: !s.isRecording })),
+
+    seekToBeat: (beat) => {
+      const clamped = Math.max(0, Math.min(get().loopBars * 4 - 0.25, beat));
+      liveBeat = clamped;
+      for (const listener of playheadListeners) listener(clamped);
+      set({ currentBeat: Math.floor(clamped) });
+      if (get().isPlaying) {
+        scheduler.stop();
+        scheduler.start(clamped);
       }
     },
 
     stop: () => {
       scheduler.stop();
-      set({ isPlaying: false, currentBeat: 0 });
+      liveBeat = 0;
+      for (const listener of playheadListeners) listener(0);
+      set({ isPlaying: false, isRecording: false, currentBeat: 0 });
     },
 
     setBpm: (bpm) => {

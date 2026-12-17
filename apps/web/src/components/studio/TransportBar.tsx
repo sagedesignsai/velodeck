@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Volume2,
   Sliders,
+  Circle,
 } from 'lucide-react';
 import { Button } from '@velodeck/ui/components/button';
 import { Slider } from '@velodeck/ui/components/slider';
@@ -31,11 +32,13 @@ export function TransportBar({
   onToggleMobileRack,
 }: TransportBarProps) {
   const isPlaying = useStudioStore((s) => s.isPlaying);
+  const isRecording = useStudioStore((s) => s.isRecording);
   const bpm = useStudioStore((s) => s.bpm);
   const currentBeat = useStudioStore((s) => s.currentBeat);
   const masterVolume = useStudioStore((s) => s.masterVolume);
   const checkpoints = useStudioStore((s) => s.checkpoints);
   const togglePlay = useStudioStore((s) => s.togglePlay);
+  const toggleRecord = useStudioStore((s) => s.toggleRecord);
   const stop = useStudioStore((s) => s.stop);
   const setMasterVolume = useStudioStore((s) => s.setMasterVolume);
   const restoreCheckpoint = useStudioStore((s) => s.restoreCheckpoint);
@@ -79,6 +82,16 @@ export function TransportBar({
       </div>
 
       <div className="flex items-center gap-2">
+        <Button
+          size="icon"
+          variant={isRecording ? 'destructive' : 'ghost'}
+          className="size-8"
+          onClick={toggleRecord}
+          aria-label="Toggle Pad Recording"
+        >
+          <Circle className={cn('size-3.5', isRecording && 'fill-current')} />
+        </Button>
+
         <Button
           size="icon"
           variant="ghost"

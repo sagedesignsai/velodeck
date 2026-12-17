@@ -1,33 +1,15 @@
-# VeloDeck — Agent & Engineering Guide
+# VeloDeck agent notes
 
-This repository is an **API-first, cross-platform AI MIDI Studio** built with Next.js 16, AI SDK v7, Shadcn UI (Base UI), Drizzle + Neon Postgres, BetterAuth, and a stateless Python FastMCP server.
+## Boundaries that affect implementation
 
-## Core Architectural Rules
+- The pnpm workspace is `apps/*` + `packages/*` (`services/midi-mcp` is separate). Root `dev`, `lint`, `typecheck`, and `build` scripts run through Turborepo; use `pnpm --filter @velodeck/web <script>` to target the web package. Shared packages include `@velodeck/shared`, `@velodeck/ui`, `@velodeck/ai-services`, and `@velodeck/audio-engine`.
+- Backend endpoints belong in `apps/web/src/app/api/*` Route Handlers; do not add Server Actions. Resolve auth with `auth.api.getSession({ headers: req.headers })` so cookie and Bearer sessions work. Check project ownership before user-scoped operations; see `apps/web/AGENTS.md` for web-specific rules.
+- Keep `services/midi-mcp` stateless: Python handles deterministic music theory/MIDI generation, while web Route Handlers own database and object-storage writes. `packages/shared/src/daw-mappings.json` is the canonical DAW mapping source; do not copy mappings into TypeScript or Python.
+- For MCP-backed AI requests, follow the existing AI SDK patterns in `apps/web/src/app/api/chat/route.ts` and `apps/web/src/lib/agent.ts`; close MCP clients on completion and error paths.
+- Shared UI components are in `packages/ui/src/components/`; import via `@velodeck/ui/components/...`. This uses Base UI, so use its `render` composition API rather than Radix `asChild`. Use `@velodeck/ui/lib/utils` for `cn`.
 
-1. **API-First Backend (Zero Server Actions):**
-   - All client-server mutations and AI streams MUST use Next.js App Router Route Handlers (`apps/web/src/app/api/*`).
-   - Never add `"use server"` Server Actions—Web, PWA, and Tauri WebViews share the exact same HTTP + Bearer/Cookie API surface.
-2. **Stateless Python MCP (`services/midi-mcp`) vs. Next.js Ownership:**
-   - `services/midi-mcp` is **stateless**: it performs deterministic music theory, DAW note remapping, and MIDI binary synthesis (`mido` / `pretty_midi`), returning `.mid` bytes/base64, `previewNotes`, and `dawMappingMeta`.
-   - `apps/web` owns **all** Neon Postgres writes (`projects`, `midiArtifacts`, `studioGuides`, `chatMessages`) and Cloudflare R2 uploads via AI SDK v7 `toolsContext`.
-   - Never duplicate DAW mapping constants—`packages/shared/src/daw-mappings.json` is the single source of truth for both TypeScript and Python.
-3. **AI SDK v7 Conventions (`ai@^7`, `@ai-sdk/react@^4`, `@ai-sdk/mcp`):**
-   - Use `ToolLoopAgent`, `instructions`, `runtimeContext`, `toolsContext`, `isStepCount`, `onEnd`, and `createUIMessageStreamResponse`.
-   - Always verify `projectId` ownership against `session.user.id` before invoking `ToolLoopAgent`.
-   - Always close `midiMcpClient` in `onEnd` / error paths.
-   - Local DAW filesystem writes (Tauri desktop) must be modeled as approval-gated client tools (`toolApproval`), never server-side `fs` writes.
-4. **UI System (`@velodeck/ui` — Base UI + Tailwind v4):**
-   - All Shadcn components live in `packages/ui/src/components/` (`style: base-lyra`, `baseColor: mist`, `iconLibrary: tabler`).
-   - Import UI components from `@velodeck/ui/components/<name>` and `cn` from `@velodeck/ui/lib/utils`.
-   - Because this project uses **Base UI** (`@base-ui/react`), use `render={<Component />}` instead of Radix `asChild`, and use `toast` (not `sonner`).
-   - Use semantic Tailwind v4 tokens (`bg-background`, `text-muted-foreground`, `bg-studio-card`, `text-track-drums`, etc.) in `apps/web/src/app/globals.css`.
-5. **Tauri v2 Desktop vs. Mobile:**
-   - `tauri-plugin-drag` and the `360px` PiP HUD are **desktop-only** (`#[cfg(desktop)]`); pre-download `.mid` files to `appCacheDir` before initiating OS drag-out.
-   - Mobile targets (iOS/Android) use `navigator.share({ files })` (with pre-cached `Blob`s so user-gesture activation is preserved) or native share sheets.
-   - Authenticate Tauri WebViews using BetterAuth `bearer()` tokens stored in OS Keychain.
+## Commands
 
-## Verification Commands
-Run from `/data/projects/velodeck`:
-- `pnpm typecheck`
-- `pnpm lint`
-- `pnpm build`
+- Install JS dependencies with `pnpm install` (Node >=22, pnpm 12.x). Python service requires Python >=3.12 and `uv`; from `services/midi-mcp`, run `uv sync` then `uv run python src/server.py`.
+- `pnpm lint`, `pnpm typecheck`, and `pnpm build` run workspace-wide. The web package has no test script; its focused checks are `pnpm --filter @velodeck/web lint` and `pnpm --filter @velodeck/web typecheck`.
+- Database scripts are `pnpm db:generate` and `pnpm db:push` (both target `@velodeck/web`; push applies schema to the configured database). Review environment values in `.env.example` before running the app or database commands.

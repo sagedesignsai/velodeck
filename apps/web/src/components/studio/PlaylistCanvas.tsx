@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useStudioStore } from '@/stores/use-studio-store';
+import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
 import { TRACK_COLOR_MAP } from './track-colors';
 
 const ROW_HEIGHT = 64;
@@ -10,13 +10,14 @@ const HEADER_HEIGHT = 28;
 export function PlaylistCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const playheadRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 800, height: 300 });
 
   const tracks = useStudioStore((s) => s.tracks);
   const loopBars = useStudioStore((s) => s.loopBars);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
-  const currentBeat = useStudioStore((s) => s.currentBeat);
   const selectTrack = useStudioStore((s) => s.selectTrack);
+  const seekToBeat = useStudioStore((s) => s.seekToBeat);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -30,6 +31,18 @@ export function PlaylistCanvas() {
     ro.observe(container);
     return () => ro.disconnect();
   }, []);
+
+  // 60fps GPU-accelerated playhead without React re-renders
+  useEffect(() => {
+    const totalBeats = loopBars * 4;
+    return subscribePlayhead((beat) => {
+      const el = playheadRef.current;
+      if (!el) return;
+      const width = Math.max(size.width, 320);
+      const x = (beat / totalBeats) * width;
+      el.style.transform = `translate3d(${x}px, 0, 0)`;
+    });
+  }, [loopBars, size.width]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -64,7 +77,6 @@ export function PlaylistCanvas() {
     const totalBeats = loopBars * 4;
     const pxPerBeat = width / totalBeats;
 
-    // Bar & beat vertical grid lines
     for (let beat = 0; beat <= totalBeats; beat++) {
       const x = Math.round(beat * pxPerBeat) + 0.5;
       const isBar = beat % 4 === 0;
@@ -81,7 +93,6 @@ export function PlaylistCanvas() {
       }
     }
 
-    // Track lanes & pattern clips with mini note silhouettes
     tracks.forEach((track, idx) => {
       const y = HEADER_HEIGHT + idx * ROW_HEIGHT;
       const color = TRACK_COLOR_MAP[track.role].hex;
@@ -98,7 +109,6 @@ export function PlaylistCanvas() {
       ctx.lineTo(width, y + ROW_HEIGHT);
       ctx.stroke();
 
-      // Clip rectangle spanning track bars
       const clipWidth = Math.min(width - 4, track.bars * 4 * pxPerBeat - 4);
       const clipY = y + 6;
       const clipH = ROW_HEIGHT - 12;
@@ -111,12 +121,10 @@ export function PlaylistCanvas() {
       ctx.fill();
       ctx.stroke();
 
-      // Clip label
       ctx.fillStyle = track.muted ? '#94A3B8' : color;
       ctx.font = '600 10px Inter, sans-serif';
       ctx.fillText(track.name, 10, clipY + 13);
 
-      // Miniature note silhouettes
       if (track.notes.length > 0) {
         const pitches = track.notes.map((n) => n.pitch);
         const minP = Math.min(...pitches);
@@ -134,30 +142,34 @@ export function PlaylistCanvas() {
         }
       }
     });
-
-    // Playhead cursor
-    const playheadX = currentBeat * pxPerBeat;
-    ctx.strokeStyle = '#F8FAFC';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(playheadX, 0);
-    ctx.lineTo(playheadX, height);
-    ctx.stroke();
-  }, [tracks, loopBars, selectedTrackId, currentBeat, size]);
+  }, [tracks, loopBars, selectedTrackId, size]);
 
   return (
     <div
       ref={containerRef}
-      className="relative flex-1 overflow-auto bg-studio-bg"
+      className="relative flex-1 overflow-auto bg-studio-bg select-none"
       onClick={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
-        const relY = e.clientY - rect.top - HEADER_HEIGHT;
-        const idx = Math.floor(relY / ROW_HEIGHT);
+        const relX = e.clientX - rect.left + e.currentTarget.scrollLeft;
+        const relY = e.clientY - rect.top + e.currentTarget.scrollTop;
+
+        if (relY <= HEADER_HEIGHT) {
+          const width = Math.max(size.width, 320);
+          const beat = Math.floor(((relX / width) * loopBars * 4) * 4) / 4;
+          seekToBeat(beat);
+          return;
+        }
+
+        const idx = Math.floor((relY - HEADER_HEIGHT) / ROW_HEIGHT);
         const clickedTrack = tracks[idx];
         if (clickedTrack) selectTrack(clickedTrack.id);
       }}
     >
       <canvas ref={canvasRef} className="block" />
+      <div
+        ref={playheadRef}
+        className="pointer-events-none absolute top-0 bottom-0 left-0 w-[1.5px] bg-[#F8FAFC] will-change-transform"
+      />
     </div>
   );
 }

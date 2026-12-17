@@ -6,8 +6,11 @@ import {
   Disc3,
   FolderKanban,
   CreditCard,
-  Sparkles,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
+import { Button } from '@velodeck/ui/components/button';
+import { useAuth } from '@/hooks/use-auth';
 import {
   Sidebar,
   SidebarContent,
@@ -26,13 +29,14 @@ import {
 import { ThemeToggle } from '@/components/ThemeToggle';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Studio Sandbox', icon: Disc3 },
+  { href: '/sandbox', label: 'Studio Sandbox', icon: Disc3 },
   { href: '/projects', label: 'Projects & Vibes', icon: FolderKanban },
   { href: '/pricing', label: 'Plans & Credits', icon: CreditCard },
 ];
 
 export function AppShellSidebar({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { isAuthenticated, user, signOut } = useAuth();
 
   return (
     <SidebarProvider>
@@ -76,13 +80,37 @@ export function AppShellSidebar({ children }: { children: React.ReactNode }) {
         </SidebarContent>
 
         <SidebarFooter className="border-t border-studio-border p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs text-studio-muted">
-              <Sparkles className="size-3.5 text-[#EC4899]" />
-              <span>Tactile Studio</span>
+          {isAuthenticated ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-studio-fg">
+                  {user?.name}
+                </div>
+                <div className="truncate text-[11px] text-studio-muted">
+                  {user?.email}
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0"
+                onClick={() => void signOut()}
+                aria-label="Sign out"
+              >
+                <LogOut className="size-3.5" />
+              </Button>
             </div>
-            <ThemeToggle />
-          </div>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              render={<Link href="/sign-in" />}
+              className="w-full justify-start gap-2 border-studio-border bg-studio-bg text-xs"
+            >
+              <LogIn className="size-3.5 text-[#22C55E]" />
+              Sign In to VeloDeck
+            </Button>
+          )}
         </SidebarFooter>
       </Sidebar>
 

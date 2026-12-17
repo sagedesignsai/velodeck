@@ -45,7 +45,7 @@ export function StudioHeader({
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-studio-border bg-studio-card px-3">
       <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
+        <Link href="/" className="flex items-center gap-2 shrink-0">
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 64 64"
@@ -63,7 +63,7 @@ export function StudioHeader({
           <span className="hidden text-sm font-bold tracking-tight sm:inline">
             Velo<span className="text-[#22C55E]">Deck</span>
           </span>
-        </div>
+        </Link>
 
         <span className="truncate text-xs font-medium text-studio-muted">
           {title}

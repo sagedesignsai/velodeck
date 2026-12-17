@@ -1,0 +1,107 @@
+'use client';
+
+import { useRef } from 'react';
+import Link from 'next/link';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { useGSAP } from '@gsap/react';
+import { ArrowRight } from 'lucide-react';
+import { Button } from '@velodeck/ui/components/button';
+
+gsap.registerPlugin(ScrollTrigger, useGSAP);
+
+const STAGES = [
+  {
+    step: '01',
+    title: 'Prompt or tap the groove',
+    detail:
+      'Describe a mood to the AI Co-Producer or tap a rough 2-bar rhythm on the 16-pad MPC rack.',
+    accent: '#F59E0B',
+  },
+  {
+    step: '02',
+    title: 'Edit notes & sculpt WebAudio macros',
+    detail:
+      'Tweak Scale-Locked Piano Roll notes and turn Cutoff, Punch, Decay, Drive, and Space in real time.',
+    accent: '#EC4899',
+  },
+  {
+    step: '03',
+    title: 'Export .mid + 48kHz .wav stems',
+    detail:
+      'Render audio client-side with zero server lag and follow your DAW Flight-Deck checklist.',
+    accent: '#22C55E',
+  },
+];
+
+export function WorkflowPipeline() {
+  const ref = useRef<HTMLElement | null>(null);
+
+  useGSAP(
+    () => {
+      gsap.from('.pipeline-item', {
+        y: 20,
+        opacity: 0,
+        duration: 0.6,
+        stagger: 0.12,
+        ease: 'power2.out',
+        scrollTrigger: {
+          trigger: ref.current,
+          start: 'top 80%',
+          once: true,
+        },
+      });
+    },
+    { scope: ref },
+  );
+
+  return (
+    <section ref={ref} className="bg-studio-bg py-20">
+      <div className="mx-auto max-w-6xl px-6">
+        <div className="grid gap-10 lg:grid-cols-3">
+          {STAGES.map((stage) => (
+            <div
+              key={stage.step}
+              className="pipeline-item flex flex-col justify-between border-t-2 pt-5"
+              style={{ borderColor: stage.accent }}
+            >
+              <div>
+                <span
+                  className="font-mono text-xs font-semibold"
+                  style={{ color: stage.accent }}
+                >
+                  {stage.step}
+                </span>
+                <h3 className="mt-2 font-display text-lg font-semibold text-studio-fg">
+                  {stage.title}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-studio-muted">
+                  {stage.detail}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-14 flex flex-col items-start justify-between gap-6 rounded-2xl border border-studio-border bg-studio-card p-8 sm:flex-row sm:items-center">
+          <div>
+            <h3 className="font-display text-2xl font-bold text-studio-fg">
+              Ready to test the Micro-DAW?
+            </h3>
+            <p className="mt-1 text-sm text-studio-muted">
+              No account needed to audition synths, edit the Piano Roll, or tap the 16-pad rack.
+            </p>
+          </div>
+          <Button
+            size="lg"
+            render={<Link href="/sandbox" />}
+            className="h-11 gap-2 bg-[#22C55E] px-6 text-sm font-semibold text-black hover:bg-[#22C55E]/90"
+          >
+            Launch Sandbox
+            <ArrowRight className="size-4" />
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}

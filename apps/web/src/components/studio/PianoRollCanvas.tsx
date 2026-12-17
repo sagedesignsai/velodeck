@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pencil, Eraser, BoxSelect, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pencil, Eraser, BoxSelect, Sparkles, Lock } from 'lucide-react';
 import { Button } from '@velodeck/ui/components/button';
 import { cn } from '@velodeck/ui/lib/utils';
-import { useStudioStore } from '@/stores/use-studio-store';
+import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
 import { TRACK_COLOR_MAP } from './track-colors';
 
 type EditorTool = 'draw' | 'erase' | 'lasso';
@@ -22,21 +22,36 @@ const DRUM_LABELS: Record<number, string> = {
   46: 'OpenHat',
 };
 
+const NOTE_SEMITONES: Record<string, number> = {
+  C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
+  'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
+};
+
+const SCALE_INTERVALS: Record<string, number[]> = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+  dorian: [0, 2, 3, 5, 7, 9, 10],
+};
+
 interface PianoRollCanvasProps {
   onAskAiEditBars: (trackId: string, barStart: number, barEnd: number) => void;
 }
 
 export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const velCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const playheadRef = useRef<HTMLDivElement | null>(null);
   const [tool, setTool] = useState<EditorTool>('draw');
+  const [scaleLock, setScaleLock] = useState(true);
   const [lassoBars, setLassoBars] = useState<[number, number] | null>(null);
   const [containerWidth, setContainerWidth] = useState(800);
 
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const loopBars = useStudioStore((s) => s.loopBars);
-  const currentBeat = useStudioStore((s) => s.currentBeat);
+  const musicalKey = useStudioStore((s) => s.musicalKey);
+  const scale = useStudioStore((s) => s.scale);
   const replaceTrackNotes = useStudioStore((s) => s.replaceTrackNotes);
   const auditionPad = useStudioStore((s) => s.auditionPad);
 
@@ -45,7 +60,12 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
   const totalBeats = loopBars * 4;
   const numRows = MAX_MIDI - MIN_MIDI + 1;
 
-  // Observe container width for crisp redraws on panel/window resize
+  const allowedSemitones = useMemo(() => {
+    const root = NOTE_SEMITONES[musicalKey] ?? 5;
+    const intervals = SCALE_INTERVALS[scale.toLowerCase()] ?? SCALE_INTERVALS.minor!;
+    return new Set(intervals.map((i) => (root + i) % 12));
+  }, [musicalKey, scale]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -56,6 +76,18 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
     ro.observe(container);
     return () => ro.disconnect();
   }, []);
+
+  // 60fps GPU-accelerated playhead
+  useEffect(() => {
+    return subscribePlayhead((beat) => {
+      const el = playheadRef.current;
+      if (!el) return;
+      const width = Math.max(containerWidth, 640);
+      const gridW = width - PIANO_KEY_WIDTH;
+      const x = PIANO_KEY_WIDTH + (beat / totalBeats) * gridW;
+      el.style.transform = `translate3d(${x}px, 0, 0)`;
+    });
+  }, [containerWidth, totalBeats]);
 
   // Auto-scroll vertically to center on active track's median note pitch
   useEffect(() => {
@@ -68,11 +100,10 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
         ? Math.round(pitches.reduce((a, b) => a + b, 0) / pitches.length)
         : 48;
     const rowIdx = MAX_MIDI - Math.max(MIN_MIDI, Math.min(MAX_MIDI, targetPitch));
-    const targetScrollTop = Math.max(
+    container.scrollTop = Math.max(
       0,
       rowIdx * ROW_HEIGHT - container.clientHeight / 2 + ROW_HEIGHT / 2,
     );
-    container.scrollTop = targetScrollTop;
   }, [selectedTrackId]);
 
   const drawCanvas = useCallback(() => {
@@ -102,8 +133,13 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
       const y = rowIdx * ROW_HEIGHT;
       const semitone = p % 12;
       const isBlack = [1, 3, 6, 8, 10].includes(semitone);
+      const inScale = activeTrack.role === 'drums' || !scaleLock || allowedSemitones.has(semitone);
 
-      ctx.fillStyle = isBlack ? '#151922' : '#181C26';
+      ctx.fillStyle = !inScale
+        ? '#0E1015'
+        : isBlack
+          ? '#161A24'
+          : '#1B202C';
       ctx.fillRect(PIANO_KEY_WIDTH, y, gridW, ROW_HEIGHT - 0.5);
 
       const drumLabel = activeTrack.role === 'drums' ? DRUM_LABELS[p] : undefined;
@@ -149,26 +185,48 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
       const w = Math.max(6, n.durationBeats * pxPerBeat - 1);
       const y = rowIdx * ROW_HEIGHT + 1.5;
 
+      ctx.globalAlpha = 0.45 + (n.velocity / 127) * 0.55;
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.roundRect(x, y, w, ROW_HEIGHT - 3, 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
     }
 
-    const playX = PIANO_KEY_WIDTH + currentBeat * pxPerBeat;
-    ctx.strokeStyle = '#F8FAFC';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(playX, 0);
-    ctx.lineTo(playX, height);
-    ctx.stroke();
-  }, [activeTrack, color, containerWidth, totalBeats, numRows, currentBeat, lassoBars]);
+    // Draw Velocity Lane
+    const velCanvas = velCanvasRef.current;
+    if (velCanvas) {
+      const velH = 40;
+      velCanvas.width = width * dpr;
+      velCanvas.height = velH * dpr;
+      velCanvas.style.width = `${width}px`;
+      velCanvas.style.height = `${velH}px`;
+      const vctx = velCanvas.getContext('2d');
+      if (vctx) {
+        vctx.scale(dpr, dpr);
+        vctx.fillStyle = '#14171E';
+        vctx.fillRect(0, 0, width, velH);
+        vctx.fillStyle = '#1A1E26';
+        vctx.fillRect(0, 0, PIANO_KEY_WIDTH - 1, velH);
+        vctx.fillStyle = '#64748B';
+        vctx.font = '600 9px Inter, sans-serif';
+        vctx.fillText('VEL', 18, 24);
+
+        for (const n of activeTrack.notes) {
+          const x = PIANO_KEY_WIDTH + n.startBeat * pxPerBeat;
+          const barH = Math.max(4, (n.velocity / 127) * (velH - 8));
+          vctx.fillStyle = color;
+          vctx.fillRect(x, velH - barH - 2, 4, barH);
+        }
+      }
+    }
+  }, [activeTrack, allowedSemitones, color, containerWidth, lassoBars, numRows, scaleLock, totalBeats]);
 
   useEffect(() => {
     drawCanvas();
   }, [drawCanvas]);
 
-  function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
+  function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>, forceErase = false) {
     if (!activeTrack || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -187,7 +245,7 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
     const rawBeat = (x - PIANO_KEY_WIDTH) / pxPerBeat;
     const snappedBeat = Math.floor(rawBeat * 4) / 4;
 
-    if (tool === 'lasso') {
+    if (tool === 'lasso' && !forceErase) {
       const clickedBar = Math.max(1, Math.min(loopBars, Math.floor(rawBeat / 4) + 1));
       setLassoBars((prev) => {
         if (!prev) return [clickedBar, clickedBar];
@@ -196,7 +254,7 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
       return;
     }
 
-    if (tool === 'erase') {
+    if (tool === 'erase' || forceErase) {
       const filtered = activeTrack.notes.filter(
         (n) =>
           !(
@@ -219,6 +277,24 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
         { pitch, startBeat: snappedBeat, durationBeats: 0.5, velocity: 100 },
       ]);
     }
+  }
+
+  function handleVelocityClick(e: React.MouseEvent<HTMLCanvasElement>) {
+    if (!activeTrack || !velCanvasRef.current) return;
+    const rect = velCanvasRef.current.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (x < PIANO_KEY_WIDTH) return;
+
+    const gridW = rect.width - PIANO_KEY_WIDTH;
+    const pxPerBeat = gridW / totalBeats;
+    const clickBeat = (x - PIANO_KEY_WIDTH) / pxPerBeat;
+    const newVel = Math.max(15, Math.min(127, Math.round((1 - y / rect.height) * 127)));
+
+    const updated = activeTrack.notes.map((n) =>
+      Math.abs(n.startBeat - clickBeat) < 0.25 ? { ...n, velocity: newVel } : n,
+    );
+    replaceTrackNotes(activeTrack.id, updated);
   }
 
   return (
@@ -256,6 +332,15 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
             <BoxSelect className="size-3" />
             Select Bars
           </Button>
+          <Button
+            size="xs"
+            variant={scaleLock ? 'secondary' : 'ghost'}
+            className={cn(scaleLock && 'text-[#22C55E]')}
+            onClick={() => setScaleLock((v) => !v)}
+          >
+            <Lock className="size-3" />
+            Scale Lock ({musicalKey} {scale})
+          </Button>
         </div>
 
         {lassoBars && activeTrack && (
@@ -270,11 +355,27 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
         )}
       </div>
 
-      <div ref={containerRef} className="flex-1 overflow-auto bg-studio-bg">
+      <div ref={containerRef} className="relative flex-1 overflow-auto bg-studio-bg">
         <canvas
           ref={canvasRef}
           className="block cursor-crosshair"
-          onClick={handleCanvasClick}
+          onClick={(e) => handleCanvasClick(e, false)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            handleCanvasClick(e, true);
+          }}
+        />
+        <div
+          ref={playheadRef}
+          className="pointer-events-none absolute top-0 bottom-0 left-0 w-[1.5px] bg-[#F8FAFC] will-change-transform"
+        />
+      </div>
+
+      <div className="h-10 shrink-0 overflow-x-auto border-t border-studio-border bg-studio-card">
+        <canvas
+          ref={velCanvasRef}
+          className="block cursor-ns-resize"
+          onClick={handleVelocityClick}
         />
       </div>
     </div>
