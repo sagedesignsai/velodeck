@@ -1,8 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronRight, Download, Sparkles, Sliders, ListChecks } from 'lucide-react';
-import { encodeWavFromAudioBuffer, renderTrackOffline } from '@velodeck/audio-engine';
+import { ChevronRight, Download, Sparkles, Sliders, ListChecks, FileMusic } from 'lucide-react';
+import {
+  encodeMidiFromNotes,
+  encodeWavFromAudioBuffer,
+  renderTrackOffline,
+} from '@velodeck/audio-engine';
+import { getAuthHeaders } from '@/lib/auth-client';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
 import { Checkbox } from '@velodeck/ui/components/checkbox';
@@ -27,6 +32,8 @@ export function RightStudioRack({
   const [renderingWav, setRenderingWav] = useState(false);
 
   const tracks = useStudioStore((s) => s.tracks);
+  const projectId = useStudioStore((s) => s.projectId);
+  const isSandbox = useStudioStore((s) => s.isSandbox);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const bpm = useStudioStore((s) => s.bpm);
   const guideSteps = useStudioStore((s) => s.guideSteps);
@@ -43,6 +50,36 @@ export function RightStudioRack({
     drive: 0.2,
     space: 0.25,
   };
+
+  function handleExportMidi() {
+    if (!activeTrack) return;
+    if (isGuest) {
+      onRequestExportUpgrade();
+      return;
+    }
+    const channel = activeTrack.role === 'drums' && targetDaw !== 'fl_desktop' ? 9 : 0;
+    const midiBlob = encodeMidiFromNotes(activeTrack.notes, bpm, channel);
+    const url = URL.createObjectURL(midiBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = activeTrack.fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleToggleStep(stepId: string, nextCompleted: boolean) {
+    toggleGuideStep(stepId);
+    if (!isSandbox && !isGuest) {
+      await fetch(`/api/projects/${projectId}/guide`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({ stepId, completed: nextCompleted }),
+      });
+    }
+  }
 
   async function handleExportWav() {
     if (!activeTrack) return;
@@ -131,31 +168,31 @@ export function RightStudioRack({
                   <MacroKnob
                     label="Cutoff"
                     value={macros.cutoff}
-                    color={color.hex}
+                    color={`var(${color.cssVar})`}
                     onChange={(cutoff) => updateTrackMacros(activeTrack.id, { cutoff })}
                   />
                   <MacroKnob
                     label="Punch"
                     value={macros.punch}
-                    color={color.hex}
+                    color={`var(${color.cssVar})`}
                     onChange={(punch) => updateTrackMacros(activeTrack.id, { punch })}
                   />
                   <MacroKnob
                     label="Decay"
                     value={macros.decay}
-                    color={color.hex}
+                    color={`var(${color.cssVar})`}
                     onChange={(decay) => updateTrackMacros(activeTrack.id, { decay })}
                   />
                   <MacroKnob
                     label="Drive"
                     value={macros.drive}
-                    color={color.hex}
+                    color={`var(${color.cssVar})`}
                     onChange={(drive) => updateTrackMacros(activeTrack.id, { drive })}
                   />
                   <MacroKnob
                     label="Space"
                     value={macros.space}
-                    color={color.hex}
+                    color={`var(${color.cssVar})`}
                     onChange={(space) => updateTrackMacros(activeTrack.id, { space })}
                   />
                 </div>
@@ -168,8 +205,18 @@ export function RightStudioRack({
                   className="w-full gap-1.5 border-studio-border bg-studio-elevated text-xs"
                   onClick={() => onAskAiAboutSound(activeTrack.name)}
                 >
-                  <Sparkles className="size-3.5 text-[#EC4899]" />
+                  <Sparkles className="size-3.5 text-primary" />
                   Describe Sound Change
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full gap-1.5 border-studio-border bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated"
+                  onClick={handleExportMidi}
+                >
+                  <FileMusic className="size-3.5 text-[#F59E0B]" />
+                  Export MIDI Stem (.mid)
                 </Button>
 
                 <Button
@@ -178,7 +225,7 @@ export function RightStudioRack({
                   className="w-full gap-1.5 bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated border border-studio-border"
                   onClick={handleExportWav}
                 >
-                  <Download className="size-3.5 text-[#22C55E]" />
+                  <Download className="size-3.5 text-primary" />
                   {renderingWav ? 'Rendering 48kHz WAV...' : 'Export Audio Stem (.wav)'}
                 </Button>
               </div>
@@ -207,7 +254,9 @@ export function RightStudioRack({
                       <div className="flex items-center gap-2">
                         <Checkbox
                           checked={step.completed}
-                          onCheckedChange={() => toggleGuideStep(step.id)}
+                          onCheckedChange={() =>
+                            void handleToggleStep(step.id, !step.completed)
+                          }
                         />
                         <span className="text-xs font-semibold text-studio-fg">
                           {step.stockPlugin}
@@ -221,7 +270,7 @@ export function RightStudioRack({
                       {step.presetPath}
                     </p>
                     <p className="text-xs text-studio-fg/90">{step.placementInstruction}</p>
-                    <p className="text-[11px] text-[#22C55E]">Tip: {step.mixTip}</p>
+                    <p className="text-[11px] text-primary">Tip: {step.mixTip}</p>
                   </div>
                 );
               })}

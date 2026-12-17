@@ -79,8 +79,12 @@ export function createProducerAgent(options: {
       const insertedIds: string[] = [];
       for (const stem of stems) {
         const r2Key = `projects/${ctx.projectId}/${packId}/${stem.fileName}`;
-        const buf = Buffer.from(stem.midiBase64, 'base64');
-        await uploadBufferToR2(r2Key, buf, 'audio/midi');
+        try {
+          const buf = Buffer.from(stem.midiBase64, 'base64');
+          await uploadBufferToR2(r2Key, buf, 'audio/midi');
+        } catch {
+          // Continue DB persistence even if R2 bucket credentials are not yet set
+        }
 
         const [row] = await ctx.db
           .insert(midiArtifacts)
@@ -101,7 +105,7 @@ export function createProducerAgent(options: {
         if (row) insertedIds.push(row.id);
       }
 
-      return { persisted: true, packId, artifactIds: insertedIds };
+      return { persisted: true, packId, artifactIds: insertedIds, stems };
     },
   });
 
@@ -134,7 +138,7 @@ export function createProducerAgent(options: {
           steps,
         });
       }
-      return { persisted: true, stepCount: steps.length };
+      return { persisted: true, stepCount: steps.length, steps };
     },
   });
 

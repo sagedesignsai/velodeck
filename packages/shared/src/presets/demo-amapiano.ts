@@ -1,4 +1,4 @@
-import type { PreviewNote, TargetDaw, TrackRole } from '../schemas/midi';
+import type { PreviewNote, SongSection, TargetDaw, TrackRole } from '../schemas/midi';
 import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
 import type { StudioGuideStep } from '../schemas/guide';
 
@@ -24,6 +24,7 @@ export interface SandboxProjectPreset {
   musicalKey: string;
   scale: string;
   timeSignature: string;
+  songStructure?: SongSection[];
   tracks: SandboxTrackPreset[];
   guideSteps: StudioGuideStep[];
 }
@@ -36,6 +37,14 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
   musicalKey: 'F',
   scale: 'minor',
   timeSignature: '4/4',
+  songStructure: [
+    { section: 'intro', bars: 4 },
+    { section: 'verse', bars: 8 },
+    { section: 'chorus', bars: 8 },
+    { section: 'bridge', bars: 4 },
+    { section: 'chorus', bars: 8 },
+    { section: 'outro', bars: 4 },
+  ],
   tracks: [
     {
       id: 'trk-drums',
@@ -201,7 +210,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
       id: 'step-drums',
       trackRole: 'drums',
       stockPlugin: 'Drum Sequencer',
-      presetPath: 'FL Mobile > Drums > Amapiano Shaker Kit',
+      presetPath: 'Amapiano Shaker Kit',
       placementInstruction: 'Import 01_Drums_Amapiano.mid onto a Drum Sequencer track.',
       mixTip: 'Keep kick peaking around -6 dB and high-pass shakers at 300 Hz.',
       completed: false,
@@ -210,7 +219,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
       id: 'step-bass',
       trackRole: 'bass',
       stockPlugin: 'MiniSynth',
-      presetPath: 'MiniSynth > Bass > Sub Log Drum',
+      presetPath: 'Sub Log Drum',
       placementInstruction: 'Drop 02_LogBass_Fmin.mid onto MiniSynth and enable mono/legato.',
       mixTip: 'Roll off above 600 Hz so the log drum leaves room for the Rhodes chords.',
       completed: false,
@@ -219,7 +228,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
       id: 'step-chords',
       trackRole: 'chords',
       stockPlugin: 'DirectWave',
-      presetPath: 'DirectWave > Keyboards > Vintage Rhodes',
+      presetPath: 'Vintage Rhodes',
       placementInstruction: 'Place 03_Chords_Fmin.mid on DirectWave Rhodes.',
       mixTip: 'Cut 250 Hz by -2 dB to keep the low-mids clean.',
       completed: false,
@@ -228,7 +237,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
       id: 'step-melody',
       trackRole: 'melody',
       stockPlugin: 'GMS',
-      presetPath: 'GMS > Plucks > Glass Pluck',
+      presetPath: 'Glass Pluck',
       placementInstruction: 'Layer 04_Melody_Pluck.mid on GMS with 1/8 dotted delay.',
       mixTip: 'Tuck -4 dB below the chords and pan slightly right (+12%).',
       completed: false,

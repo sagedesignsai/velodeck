@@ -56,7 +56,7 @@ export function TrackMixerRail() {
             >
               <span
                 className="absolute inset-y-0 left-0 w-1"
-                style={{ backgroundColor: color.hex }}
+                style={{ backgroundColor: `var(${color.cssVar})` }}
               />
 
               <div className="flex items-center justify-between gap-1.5 pl-1">
@@ -79,7 +79,7 @@ export function TrackMixerRail() {
                     className={cn(
                       'rounded px-1.5 py-0.5 text-[10px] font-bold transition-colors',
                       track.muted
-                        ? 'bg-[#F59E0B] text-black'
+                        ? 'bg-muted text-muted-foreground'
                         : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
                     )}
                   >
@@ -94,7 +94,7 @@ export function TrackMixerRail() {
                     className={cn(
                       'rounded px-1.5 py-0.5 text-[10px] font-bold transition-colors',
                       track.solo
-                        ? 'bg-[#22C55E] text-black'
+                        ? 'bg-primary text-primary-foreground'
                         : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
                     )}
                   >

@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Eraser, BoxSelect, Sparkles, Lock } from 'lucide-react';
+import { useTheme } from 'next-themes';
 import { Button } from '@velodeck/ui/components/button';
 import { cn } from '@velodeck/ui/lib/utils';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
-import { TRACK_COLOR_MAP } from './track-colors';
+import { getThemeColor, TRACK_COLOR_MAP } from './track-colors';
 
 type EditorTool = 'draw' | 'erase' | 'lasso';
 
@@ -46,6 +47,7 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
   const [scaleLock, setScaleLock] = useState(true);
   const [lassoBars, setLassoBars] = useState<[number, number] | null>(null);
   const [containerWidth, setContainerWidth] = useState(800);
+  const { resolvedTheme } = useTheme();
 
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
@@ -56,7 +58,6 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
   const auditionPad = useStudioStore((s) => s.auditionPad);
 
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
-  const color = activeTrack ? TRACK_COLOR_MAP[activeTrack.role].hex : '#F59E0B';
   const totalBeats = loopBars * 4;
   const numRows = MAX_MIDI - MIN_MIDI + 1;
 
@@ -121,11 +122,15 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.scale(dpr, dpr);
+    const color = activeTrack
+      ? getThemeColor(canvas, TRACK_COLOR_MAP[activeTrack.role].cssVar)
+      : getThemeColor(canvas, '--track-drums');
+    const themeColor = (name: string) => getThemeColor(canvas, name);
 
     const gridW = width - PIANO_KEY_WIDTH;
     const pxPerBeat = gridW / totalBeats;
 
-    ctx.fillStyle = '#12151B';
+    ctx.fillStyle = themeColor('--studio-bg');
     ctx.fillRect(0, 0, width, height);
 
     for (let p = MAX_MIDI; p >= MIN_MIDI; p--) {
@@ -136,22 +141,22 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
       const inScale = activeTrack.role === 'drums' || !scaleLock || allowedSemitones.has(semitone);
 
       ctx.fillStyle = !inScale
-        ? '#0E1015'
+        ? themeColor('--studio-bg')
         : isBlack
-          ? '#161A24'
-          : '#1B202C';
+          ? themeColor('--studio-elevated')
+          : themeColor('--studio-card');
       ctx.fillRect(PIANO_KEY_WIDTH, y, gridW, ROW_HEIGHT - 0.5);
 
       const drumLabel = activeTrack.role === 'drums' ? DRUM_LABELS[p] : undefined;
-      ctx.fillStyle = drumLabel ? '#232833' : isBlack ? '#0E1117' : '#CBD5E1';
+      ctx.fillStyle = drumLabel ? themeColor('--studio-elevated') : themeColor('--studio-card');
       ctx.fillRect(0, y, PIANO_KEY_WIDTH - 1, ROW_HEIGHT - 0.5);
 
       if (drumLabel) {
-        ctx.fillStyle = '#F59E0B';
+        ctx.fillStyle = themeColor('--track-drums');
         ctx.font = '600 9px Inter, sans-serif';
         ctx.fillText(drumLabel, 5, y + 10);
       } else if (semitone === 0) {
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = themeColor('--studio-muted');
         ctx.font = '600 9px ui-monospace, monospace';
         ctx.fillText(`C${Math.floor(p / 12) - 1}`, 5, y + 10);
       }
@@ -161,7 +166,11 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
       const beat = step / 4;
       const x = Math.round(PIANO_KEY_WIDTH + beat * pxPerBeat) + 0.5;
       ctx.strokeStyle =
-        step % 16 === 0 ? '#3B4252' : step % 4 === 0 ? '#262C3A' : '#1B202A';
+        step % 16 === 0
+          ? themeColor('--studio-border')
+          : step % 4 === 0
+            ? themeColor('--studio-grid')
+            : themeColor('--studio-grid-subtle');
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, height);
@@ -172,9 +181,11 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
       const [bStart, bEnd] = lassoBars;
       const x1 = PIANO_KEY_WIDTH + (bStart - 1) * 4 * pxPerBeat;
       const x2 = PIANO_KEY_WIDTH + bEnd * 4 * pxPerBeat;
-      ctx.fillStyle = 'rgba(236, 72, 153, 0.14)';
+      ctx.fillStyle = themeColor('--primary');
+      ctx.globalAlpha = 0.14;
       ctx.fillRect(x1, 0, x2 - x1, height);
-      ctx.strokeStyle = '#EC4899';
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = themeColor('--primary');
       ctx.strokeRect(x1, 0, x2 - x1, height);
     }
 
@@ -204,11 +215,11 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
       const vctx = velCanvas.getContext('2d');
       if (vctx) {
         vctx.scale(dpr, dpr);
-        vctx.fillStyle = '#14171E';
+        vctx.fillStyle = themeColor('--studio-bg');
         vctx.fillRect(0, 0, width, velH);
-        vctx.fillStyle = '#1A1E26';
+        vctx.fillStyle = themeColor('--studio-card');
         vctx.fillRect(0, 0, PIANO_KEY_WIDTH - 1, velH);
-        vctx.fillStyle = '#64748B';
+        vctx.fillStyle = themeColor('--studio-muted');
         vctx.font = '600 9px Inter, sans-serif';
         vctx.fillText('VEL', 18, 24);
 
@@ -220,11 +231,11 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
         }
       }
     }
-  }, [activeTrack, allowedSemitones, color, containerWidth, lassoBars, numRows, scaleLock, totalBeats]);
+  }, [activeTrack, allowedSemitones, containerWidth, lassoBars, numRows, scaleLock, totalBeats]);
 
   useEffect(() => {
     drawCanvas();
-  }, [drawCanvas]);
+  }, [drawCanvas, resolvedTheme]);
 
   function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>, forceErase = false) {
     if (!activeTrack || !canvasRef.current) return;
@@ -326,7 +337,7 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
           <Button
             size="xs"
             variant={tool === 'lasso' ? 'secondary' : 'ghost'}
-            className={cn(tool === 'lasso' && 'text-[#EC4899]')}
+            className={cn(tool === 'lasso' && 'text-primary')}
             onClick={() => setTool('lasso')}
           >
             <BoxSelect className="size-3" />
@@ -335,7 +346,7 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
           <Button
             size="xs"
             variant={scaleLock ? 'secondary' : 'ghost'}
-            className={cn(scaleLock && 'text-[#22C55E]')}
+            className={cn(scaleLock && 'text-primary')}
             onClick={() => setScaleLock((v) => !v)}
           >
             <Lock className="size-3" />
@@ -346,7 +357,7 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
         {lassoBars && activeTrack && (
           <Button
             size="xs"
-            className="bg-[#EC4899] font-semibold text-white hover:bg-[#EC4899]/90"
+            className="font-semibold"
             onClick={() => onAskAiEditBars(activeTrack.id, lassoBars[0], lassoBars[1])}
           >
             <Sparkles className="size-3" />
@@ -367,7 +378,7 @@ export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
         />
         <div
           ref={playheadRef}
-          className="pointer-events-none absolute top-0 bottom-0 left-0 w-[1.5px] bg-[#F8FAFC] will-change-transform"
+          className="pointer-events-none absolute top-0 bottom-0 left-0 w-[1.5px] bg-studio-fg will-change-transform"
         />
       </div>
 

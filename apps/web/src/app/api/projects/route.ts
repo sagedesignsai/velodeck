@@ -1,9 +1,15 @@
 import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { SongSectionSchema, TargetDawSchema } from '@velodeck/shared';
+import {
+  VIBE_STARTERS,
+  SongSectionSchema,
+  TargetDawSchema,
+  dawMappings,
+  getVibeStarterPreset,
+} from '@velodeck/shared';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
-import { projects } from '@/db/schema';
+import { midiArtifacts, projects, studioGuides } from '@/db/schema';
 
 const CreateProjectSchema = z.object({
   title: z.string().min(1).max(80),
@@ -13,6 +19,7 @@ const CreateProjectSchema = z.object({
   scale: z.string().min(1).max(32).default('minor'),
   timeSignature: z.string().default('4/4'),
   songStructure: z.array(SongSectionSchema).default([{ section: 'chorus', bars: 4 }]),
+  starterId: z.string().max(32).optional(),
 });
 
 export async function GET(req: Request) {
@@ -45,14 +52,63 @@ export async function POST(req: Request) {
     );
   }
 
+  const { starterId, ...projectData } = parsed.data;
+  const starter = starterId
+    ? getVibeStarterPreset(starterId)
+    : VIBE_STARTERS[0];
+  if (!starter) {
+    return Response.json({ error: 'Unknown project starter' }, { status: 400 });
+  }
+
   const db = getDb();
   const [created] = await db
     .insert(projects)
     .values({
       userId: session.user.id,
-      ...parsed.data,
+      ...projectData,
+      songStructure: starter.songStructure ?? projectData.songStructure,
     })
     .returning();
+
+  if (!created) {
+    return Response.json({ error: 'Failed to create project' }, { status: 500 });
+  }
+
+  // Seed initial 4-track starter artifacts & DAW-specific Flight-Deck steps
+  const packId = crypto.randomUUID();
+  const dawConfig = dawMappings[created.targetDaw];
+
+  await db.insert(midiArtifacts).values(
+    starter.tracks.map((t) => ({
+      projectId: created.id,
+      packId,
+      version: 1,
+      trackRole: t.role,
+      section: 'chorus',
+      bars: t.bars,
+      fileName: t.fileName,
+      r2Key: `projects/${created.id}/${packId}/${t.fileName}`,
+      previewNotes: t.notes,
+      synthPatch: t.synthPatch ?? t.drumKit,
+      dawMappingMeta: { trackName: t.name, volume: t.volume },
+    })),
+  );
+
+  const guideSteps = starter.guideSteps.map((step) => {
+    const stockPlugin = step.trackRole === 'fx'
+      ? 'Stock audio effect'
+      : dawConfig.stockPlugins[step.trackRole];
+    return {
+      ...step,
+      stockPlugin,
+      presetPath: `${dawConfig.label} > ${stockPlugin} > ${step.presetPath}`,
+    };
+  });
+
+  await db.insert(studioGuides).values({
+    projectId: created.id,
+    steps: guideSteps,
+  });
 
   return Response.json({ project: created }, { status: 201 });
 }

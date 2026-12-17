@@ -6,6 +6,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
 import { dawMappings, type TargetDaw } from '@velodeck/shared';
 import { cn } from '@velodeck/ui/lib/utils';
+import { TRACK_COLOR_MAP } from '@/components/studio/track-colors';
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -77,7 +78,7 @@ export function DawTranslationShowcase() {
               className={cn(
                 'rounded-lg border px-4 py-2 text-sm font-medium transition-colors',
                 activeDaw === tab.id
-                  ? 'border-[#22C55E] bg-[#22C55E]/15 text-[#22C55E]'
+                  ? 'border-primary bg-primary/10 text-primary'
                   : 'border-studio-border bg-studio-card text-studio-muted hover:text-studio-fg',
               )}
             >
@@ -89,7 +90,7 @@ export function DawTranslationShowcase() {
         <div className="daw-reveal mt-6 grid gap-6 rounded-2xl border border-studio-border bg-studio-card p-6 lg:grid-cols-12">
           <div className="flex flex-col justify-between gap-4 lg:col-span-5">
             <div>
-              <span className="inline-block rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1 font-mono text-xs text-[#F59E0B]">
+              <span className="inline-block rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1 font-mono text-xs text-track-drums">
                 {currentTab.badge}
               </span>
               <h3 className="mt-4 font-display text-xl font-semibold text-studio-fg">
@@ -109,10 +110,10 @@ export function DawTranslationShowcase() {
           <div className="grid gap-3 sm:grid-cols-2 lg:col-span-7">
             {(
               [
-                { role: 'Drums', key: 'drums', color: '#F59E0B' },
-                { role: 'Bass', key: 'bass', color: '#22C55E' },
-                { role: 'Chords', key: 'chords', color: '#FB923C' },
-                { role: 'Melody', key: 'melody', color: '#EC4899' },
+                { role: 'Drums', key: 'drums' },
+                { role: 'Bass', key: 'bass' },
+                { role: 'Chords', key: 'chords' },
+                { role: 'Melody', key: 'melody' },
               ] as const
             ).map((item) => (
               <div
@@ -122,7 +123,7 @@ export function DawTranslationShowcase() {
                 <div className="flex items-center gap-2">
                   <span
                     className="size-2.5 rounded-full"
-                    style={{ backgroundColor: item.color }}
+                    style={{ backgroundColor: `var(${TRACK_COLOR_MAP[item.key].cssVar})` }}
                   />
                   <span className="text-xs font-semibold text-studio-muted">
                     {item.role} Stock Instrument

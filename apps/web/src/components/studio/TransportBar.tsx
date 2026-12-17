@@ -63,10 +63,10 @@ export function TransportBar({
         <Button
           size="sm"
           variant={aiOpen ? 'secondary' : 'ghost'}
-          className={cn('h-8 gap-1.5 text-xs', aiOpen && 'text-[#EC4899]')}
+          className={cn('h-8 gap-1.5 text-xs', aiOpen && 'text-primary')}
           onClick={onToggleAi}
         >
-          <Sparkles className="size-3.5 text-[#EC4899]" />
+          <Sparkles className="size-3.5 text-primary" />
           <span className="hidden sm:inline">AI Chat</span>
         </Button>
 
@@ -104,12 +104,8 @@ export function TransportBar({
 
         <Button
           size="icon"
-          className={cn(
-            'size-9 rounded-full font-bold',
-            isPlaying
-              ? 'bg-[#F59E0B] text-black hover:bg-[#F59E0B]/90'
-              : 'bg-[#22C55E] text-black hover:bg-[#22C55E]/90',
-          )}
+          variant={isPlaying ? 'secondary' : 'default'}
+          className="size-9 rounded-full font-bold"
           onClick={togglePlay}
           aria-label={isPlaying ? 'Stop' : 'Play'}
         >

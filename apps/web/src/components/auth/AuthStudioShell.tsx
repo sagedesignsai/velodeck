@@ -5,15 +5,16 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { TRACK_COLOR_MAP } from '@/components/studio/track-colors';
 
 gsap.registerPlugin(useGSAP);
 
 const PASS_TRACKS = [
-  { name: 'Drums · C5 / GM', color: '#F59E0B', width: '78%' },
-  { name: 'Log Bass · Sub', color: '#22C55E', width: '64%' },
-  { name: 'Rhodes · Voicings', color: '#FB923C', width: '88%' },
-  { name: 'Lead · Scale Lock', color: '#EC4899', width: '52%' },
-];
+  { name: 'Drums · C5 / GM', role: 'drums', width: '78%' },
+  { name: 'Log Bass · Sub', role: 'bass', width: '64%' },
+  { name: 'Rhodes · Voicings', role: 'chords', width: '88%' },
+  { name: 'Lead · Scale Lock', role: 'melody', width: '52%' },
+] as const;
 
 export function AuthStudioShell({ children }: { children: React.ReactNode }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -64,8 +65,8 @@ export function AuthStudioShell({ children }: { children: React.ReactNode }) {
               <span className="font-mono text-xs font-semibold text-studio-fg">
                 STUDIO_PASS // READY
               </span>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#22C55E]">
-                <span className="size-1.5 rounded-full bg-[#22C55E]" />
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-primary">
+                <span className="size-1.5 rounded-full bg-primary" />
                 Cookies + Bearer
               </span>
             </div>
@@ -79,8 +80,8 @@ export function AuthStudioShell({ children }: { children: React.ReactNode }) {
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-studio-elevated">
                     <div
-                      className="h-full rounded-full"
-                      style={{ width: t.width, backgroundColor: t.color }}
+                      className={`h-full rounded-full ${TRACK_COLOR_MAP[t.role].bgClass}`}
+                      style={{ width: t.width }}
                     />
                   </div>
                 </div>

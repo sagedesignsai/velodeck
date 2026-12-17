@@ -5,6 +5,6 @@ export default async function ProjectStudioPage({
 }: {
   params: Promise<{ projectId: string }>;
 }) {
-  await params;
-  return <StudioWorkspace />;
+  const { projectId } = await params;
+  return <StudioWorkspace initialProjectId={projectId} />;
 }

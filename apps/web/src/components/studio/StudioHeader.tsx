@@ -17,9 +17,11 @@ import {
 import { useStudioStore } from '@/stores/use-studio-store';
 
 interface StudioHeaderProps {
-  onOpenAuthModal: () => void;
+  onSaveProject: () => void;
   onToggleAi: () => void;
   isGuest?: boolean;
+  isSaving?: boolean;
+  isDirty?: boolean;
 }
 
 const DAW_OPTIONS: { value: TargetDaw; label: string }[] = [
@@ -30,9 +32,11 @@ const DAW_OPTIONS: { value: TargetDaw; label: string }[] = [
 ];
 
 export function StudioHeader({
-  onOpenAuthModal,
+  onSaveProject,
   onToggleAi,
   isGuest = true,
+  isSaving = false,
+  isDirty = false,
 }: StudioHeaderProps) {
   const title = useStudioStore((s) => s.title);
   const targetDaw = useStudioStore((s) => s.targetDaw);
@@ -53,15 +57,15 @@ export function StudioHeader({
             fill="none"
             aria-hidden="true"
           >
-            <rect width="64" height="64" rx="16" fill="#12151B" />
-            <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="#2E3442" strokeWidth="1.5" />
-            <rect x="13" y="16" width="18" height="6" rx="3" fill="#F59E0B" />
-            <rect x="17" y="25" width="24" height="6" rx="3" fill="#FB923C" />
-            <rect x="22" y="34" width="14" height="6" rx="3" fill="#EC4899" />
-            <rect x="13" y="43" width="28" height="6" rx="3" fill="#22C55E" />
+            <rect width="64" height="64" rx="16" fill="var(--studio-bg)" />
+            <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="var(--studio-border)" strokeWidth="1.5" />
+            <rect x="13" y="16" width="18" height="6" rx="3" fill="var(--track-drums)" />
+            <rect x="17" y="25" width="24" height="6" rx="3" fill="var(--track-bass)" />
+            <rect x="22" y="34" width="14" height="6" rx="3" fill="var(--track-chords)" />
+            <rect x="13" y="43" width="28" height="6" rx="3" fill="var(--track-melody)" />
           </svg>
           <span className="hidden text-sm font-bold tracking-tight sm:inline">
-            Velo<span className="text-[#22C55E]">Deck</span>
+            Velo<span className="text-primary">Deck</span>
           </span>
         </Link>
 
@@ -70,7 +74,7 @@ export function StudioHeader({
         </span>
 
         {isGuest && (
-          <Badge variant="outline" className="hidden border-[#F59E0B]/40 text-[#F59E0B] md:inline-flex">
+          <Badge variant="outline" className="hidden border-track-drums/40 text-track-drums md:inline-flex">
             Sandbox Mode
           </Badge>
         )}
@@ -141,17 +145,20 @@ export function StudioHeader({
           className="h-8 gap-1.5 border-studio-border bg-studio-elevated text-xs"
           onClick={onToggleAi}
         >
-          <Sparkles className="size-3.5 text-[#EC4899]" />
+          <Sparkles className="size-3.5 text-primary" />
           <span className="hidden sm:inline">AI Co-Producer</span>
         </Button>
 
         <Button
           size="sm"
-          className="h-8 gap-1.5 bg-[#22C55E] text-xs font-semibold text-black hover:bg-[#22C55E]/90"
-          onClick={onOpenAuthModal}
+          disabled={isSaving}
+          className="h-8 gap-1.5 text-xs font-semibold"
+          onClick={onSaveProject}
         >
           <Save className="size-3.5" />
-          <span>{isGuest ? 'Save' : 'Saved'}</span>
+          <span>
+            {isSaving ? 'Saving...' : isGuest ? 'Save' : isDirty ? 'Save*' : 'Saved'}
+          </span>
         </Button>
       </div>
     </header>

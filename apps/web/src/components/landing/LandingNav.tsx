@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Button } from '@velodeck/ui/components/button';
+import { buttonVariants } from '@velodeck/ui/components/button';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useAuth } from '@/hooks/use-auth';
 
@@ -35,31 +35,37 @@ export function LandingNav() {
         <div className="flex items-center gap-2.5">
           <ThemeToggle />
           {isAuthenticated ? (
-            <Button
-              variant="outline"
-              size="sm"
-              render={<Link href="/projects" />}
-              className="hidden border-studio-border bg-studio-card text-studio-fg sm:inline-flex"
+            <Link
+              href="/projects"
+              className={buttonVariants({
+                variant: 'outline',
+                size: 'sm',
+                className: 'hidden border-studio-border bg-studio-card text-studio-fg sm:inline-flex',
+              })}
             >
               {user?.name ?? 'Projects'}
-            </Button>
+            </Link>
           ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              render={<Link href="/sign-in" />}
-              className="hidden border-studio-border bg-studio-card text-studio-fg sm:inline-flex"
+            <Link
+              href="/sign-in"
+              className={buttonVariants({
+                variant: 'outline',
+                size: 'sm',
+                className: 'hidden border-studio-border bg-studio-card text-studio-fg sm:inline-flex',
+              })}
             >
               Sign In
-            </Button>
+            </Link>
           )}
-          <Button
-            size="sm"
-            render={<Link href="/sandbox" />}
-            className="bg-[#22C55E] font-semibold text-black hover:bg-[#22C55E]/90"
+          <Link
+            href="/sandbox"
+            className={buttonVariants({
+              size: 'sm',
+              className: 'font-semibold',
+            })}
           >
             Open Studio
-          </Button>
+          </Link>
         </div>
       </div>
     </header>

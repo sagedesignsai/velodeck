@@ -6,7 +6,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
 import { ArrowRight } from 'lucide-react';
-import { Button } from '@velodeck/ui/components/button';
+import { buttonVariants } from '@velodeck/ui/components/button';
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -16,21 +16,24 @@ const STAGES = [
     title: 'Prompt or tap the groove',
     detail:
       'Describe a mood to the AI Co-Producer or tap a rough 2-bar rhythm on the 16-pad MPC rack.',
-    accent: '#F59E0B',
+    borderClass: 'border-track-drums',
+    textClass: 'text-track-drums',
   },
   {
     step: '02',
     title: 'Edit notes & sculpt WebAudio macros',
     detail:
       'Tweak Scale-Locked Piano Roll notes and turn Cutoff, Punch, Decay, Drive, and Space in real time.',
-    accent: '#EC4899',
+    borderClass: 'border-track-melody',
+    textClass: 'text-track-melody',
   },
   {
     step: '03',
     title: 'Export .mid + 48kHz .wav stems',
     detail:
       'Render audio client-side with zero server lag and follow your DAW Flight-Deck checklist.',
-    accent: '#22C55E',
+    borderClass: 'border-primary',
+    textClass: 'text-primary',
   },
 ];
 
@@ -62,13 +65,11 @@ export function WorkflowPipeline() {
           {STAGES.map((stage) => (
             <div
               key={stage.step}
-              className="pipeline-item flex flex-col justify-between border-t-2 pt-5"
-              style={{ borderColor: stage.accent }}
+              className={`pipeline-item flex flex-col justify-between border-t-2 pt-5 ${stage.borderClass}`}
             >
               <div>
                 <span
-                  className="font-mono text-xs font-semibold"
-                  style={{ color: stage.accent }}
+                  className={`font-mono text-xs font-semibold ${stage.textClass}`}
                 >
                   {stage.step}
                 </span>
@@ -92,14 +93,16 @@ export function WorkflowPipeline() {
               No account needed to audition synths, edit the Piano Roll, or tap the 16-pad rack.
             </p>
           </div>
-          <Button
-            size="lg"
-            render={<Link href="/sandbox" />}
-            className="h-11 gap-2 bg-[#22C55E] px-6 text-sm font-semibold text-black hover:bg-[#22C55E]/90"
+          <Link
+            href="/sandbox"
+            className={buttonVariants({
+              size: 'lg',
+              className: 'h-11 gap-2 px-6 text-sm font-semibold',
+            })}
           >
             Launch Sandbox
             <ArrowRight className="size-4" />
-          </Button>
+          </Link>
         </div>
       </div>
     </section>

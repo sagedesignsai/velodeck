@@ -5,7 +5,7 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { Play, Square, Volume2, VolumeX, ArrowUpRight } from 'lucide-react';
-import { Button } from '@velodeck/ui/components/button';
+import { Button, buttonVariants } from '@velodeck/ui/components/button';
 import { cn } from '@velodeck/ui/lib/utils';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
 import { TRACK_COLOR_MAP } from '@/components/studio/track-colors';
@@ -77,15 +77,17 @@ export function HeroSoundstage() {
 
       const ctx = canvas.getContext('2d');
       if (ctx) {
+        const theme = getComputedStyle(canvas);
+        const themeColor = (name: string) => theme.getPropertyValue(name).trim();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.fillStyle = '#0D1015';
+        ctx.fillStyle = themeColor('--studio-bg');
         ctx.fillRect(0, 0, width, height);
 
         // Subtle 16-beat hardware grid
         const pxPerBeat = width / totalBeats;
         for (let b = 0; b <= totalBeats; b++) {
           const x = Math.round(b * pxPerBeat) + 0.5;
-          ctx.strokeStyle = b % 4 === 0 ? '#2E3442' : '#191E28';
+          ctx.strokeStyle = b % 4 === 0 ? themeColor('--studio-border') : themeColor('--studio-grid-subtle');
           ctx.beginPath();
           ctx.moveTo(x, 0);
           ctx.lineTo(x, height);
@@ -97,9 +99,9 @@ export function HeroSoundstage() {
 
         tracks.forEach((track, idx) => {
           const yBase = idx * laneH;
-          const hex = TRACK_COLOR_MAP[track.role].hex;
+          const color = themeColor(TRACK_COLOR_MAP[track.role].cssVar);
 
-          ctx.strokeStyle = '#1E2430';
+          ctx.strokeStyle = themeColor('--studio-grid');
           ctx.beginPath();
           ctx.moveTo(0, yBase + laneH);
           ctx.lineTo(width, yBase + laneH);
@@ -119,14 +121,14 @@ export function HeroSoundstage() {
               currentBeat >= n.startBeat &&
               currentBeat <= n.startBeat + Math.max(0.35, n.durationBeats);
 
-            ctx.fillStyle = track.muted ? '#334155' : hex;
+            ctx.fillStyle = track.muted ? themeColor('--studio-muted') : color;
             ctx.globalAlpha = track.muted ? 0.35 : isActive ? 1 : 0.6;
             ctx.beginPath();
             ctx.roundRect(x, ny, w, isActive ? 7 : 4.5, 2.5);
             ctx.fill();
 
             if (isActive && !track.muted) {
-              ctx.shadowColor = hex;
+              ctx.shadowColor = color;
               ctx.shadowBlur = 14;
               ctx.fillRect(x, ny, w, 6);
               ctx.shadowBlur = 0;
@@ -138,7 +140,7 @@ export function HeroSoundstage() {
         // Playhead beam
         if (isPlaying || currentBeat > 0) {
           const px = (currentBeat / totalBeats) * width;
-          ctx.strokeStyle = '#F8FAFC';
+          ctx.strokeStyle = themeColor('--studio-fg');
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(px, 0);
@@ -163,7 +165,7 @@ export function HeroSoundstage() {
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 lg:grid-cols-12">
         <div className="flex flex-col items-start gap-6 lg:col-span-5">
           <div className="hero-stagger inline-flex items-center gap-2 rounded-full border border-studio-border bg-studio-card px-3 py-1 text-xs font-medium text-studio-muted">
-            <span className="size-2 rounded-full bg-[#22C55E]" />
+            <span className="size-2 rounded-full bg-primary" />
             FL Studio · FL Mobile · GarageBand
           </div>
 
@@ -176,14 +178,16 @@ export function HeroSoundstage() {
           </p>
 
           <div className="hero-stagger flex flex-wrap items-center gap-3">
-            <Button
-              size="lg"
-              render={<Link href="/sandbox" />}
-              className="h-11 gap-2 bg-[#22C55E] px-5 text-sm font-semibold text-black hover:bg-[#22C55E]/90"
+            <Link
+              href="/sandbox"
+              className={buttonVariants({
+                size: 'lg',
+                className: 'h-11 gap-2 px-5 text-sm font-semibold',
+              })}
             >
               Open Studio Sandbox
               <ArrowUpRight className="size-4" />
-            </Button>
+            </Link>
 
             <Button
               size="lg"
@@ -193,12 +197,12 @@ export function HeroSoundstage() {
             >
               {isPlaying ? (
                 <>
-                  <Square className="size-4 text-[#F59E0B]" />
+                  <Square className="size-4 text-track-drums" />
                   Stop Soundstage
                 </>
               ) : (
                 <>
-                  <Play className="size-4 text-[#22C55E]" />
+                  <Play className="size-4 text-primary" />
                   Audition Live Groove
                 </>
               )}
@@ -217,8 +221,8 @@ export function HeroSoundstage() {
                   className={cn(
                     'flex size-8 items-center justify-center rounded-full transition-colors',
                     isPlaying
-                      ? 'bg-[#F59E0B] text-black'
-                      : 'bg-[#22C55E] text-black',
+                      ? 'bg-track-drums text-primary-foreground'
+                      : 'bg-primary text-primary-foreground',
                   )}
                   aria-label={isPlaying ? 'Stop' : 'Play'}
                 >
@@ -239,13 +243,13 @@ export function HeroSoundstage() {
               </span>
             </div>
 
-            <div ref={containerRef} className="relative w-full bg-[#0D1015]">
+            <div ref={containerRef} className="relative w-full bg-studio-bg">
               <canvas ref={canvasRef} className="block w-full" />
             </div>
 
             <div className="grid grid-cols-2 gap-2 border-t border-studio-border bg-studio-card p-3 sm:grid-cols-4">
               {tracks.map((track) => {
-                const hex = TRACK_COLOR_MAP[track.role].hex;
+                const color = `var(${TRACK_COLOR_MAP[track.role].cssVar})`;
                 return (
                   <button
                     key={track.id}
@@ -265,14 +269,14 @@ export function HeroSoundstage() {
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: hex }}
+                        style={{ backgroundColor: color }}
                       />
                       <span className="truncate font-medium">{track.name}</span>
                     </div>
                     {track.muted ? (
                       <VolumeX className="size-3.5 shrink-0 text-studio-muted" />
                     ) : (
-                      <Volume2 className="size-3.5 shrink-0" style={{ color: hex }} />
+                      <Volume2 className="size-3.5 shrink-0" style={{ color }} />
                     )}
                   </button>
                 );

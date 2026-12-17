@@ -2,7 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type {
+  DrumKitPatch,
+  PreviewNote,
+  SandboxTrackPreset,
+  StudioGuideStep,
+  SynthPatch,
+  TargetDaw,
+  TrackRole,
+} from '@velodeck/shared';
 import { useAuth } from '@/hooks/use-auth';
+import { getAuthHeaders } from '@/lib/auth-client';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@velodeck/ui/components/dialog';
-import { Button } from '@velodeck/ui/components/button';
+import { Button, buttonVariants } from '@velodeck/ui/components/button';
 import {
   ResizableHandle,
   ResizablePanel,
@@ -32,7 +43,12 @@ import { BottomEditorDrawer } from './BottomEditorDrawer';
 import { TransportBar } from './TransportBar';
 import { AiCoProducerPanel } from './AiCoProducerPanel';
 
-export function StudioWorkspace() {
+interface StudioWorkspaceProps {
+  initialProjectId?: string;
+}
+
+export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {}) {
+  const router = useRouter();
   const { isAuthenticated } = useAuth();
   const isGuest = !isAuthenticated;
 
@@ -44,6 +60,156 @@ export function StudioWorkspace() {
 
   const togglePlay = useStudioStore((s) => s.togglePlay);
   const selectTrack = useStudioStore((s) => s.selectTrack);
+  const hydrateProject = useStudioStore((s) => s.hydrateProject);
+  const isDirty = useStudioStore((s) => s.isDirty);
+  const isSaving = useStudioStore((s) => s.isSaving);
+  const setSaving = useStudioStore((s) => s.setSaving);
+  const markSaved = useStudioStore((s) => s.markSaved);
+
+  // Load DB-backed project when initialProjectId is provided
+  useEffect(() => {
+    if (!initialProjectId || !isAuthenticated) return;
+    let cancelled = false;
+
+    async function loadProject() {
+      const res = await fetch(`/api/projects/${initialProjectId}`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok || cancelled) return;
+      const data = (await res.json()) as {
+        project: {
+          id: string;
+          title: string;
+          targetDaw: TargetDaw;
+          bpm: number;
+          musicalKey: string;
+          scale: string;
+        };
+        artifacts: Array<{
+          id: string;
+          packId: string;
+          trackRole: TrackRole;
+          bars: number;
+          fileName: string;
+          previewNotes: PreviewNote[];
+          synthPatch?: SynthPatch | DrumKitPatch | null;
+          dawMappingMeta?: { trackName?: string; volume?: number };
+        }>;
+        guide: { steps: StudioGuideStep[] } | null;
+      };
+      if (cancelled || !data.project) return;
+
+      // Group by latest packId
+      const latestPackId = data.artifacts[0]?.packId;
+      const latestArtifacts = latestPackId
+        ? data.artifacts.filter((a) => a.packId === latestPackId)
+        : [];
+
+      const loadedTracks: SandboxTrackPreset[] = latestArtifacts.map((a) => {
+        const isDrum = a.trackRole === 'drums';
+        return {
+          id: a.id,
+          name: a.dawMappingMeta?.trackName ?? a.fileName.replace(/\.mid$/i, ''),
+          role: a.trackRole,
+          fileName: a.fileName,
+          bars: a.bars,
+          volume: a.dawMappingMeta?.volume ?? 0.85,
+          muted: false,
+          solo: false,
+          notes: a.previewNotes ?? [],
+          ...(isDrum
+            ? { drumKit: (a.synthPatch as DrumKitPatch) ?? undefined }
+            : { synthPatch: (a.synthPatch as SynthPatch) ?? undefined }),
+        };
+      });
+
+      hydrateProject({
+        projectId: data.project.id,
+        title: data.project.title,
+        targetDaw: data.project.targetDaw,
+        bpm: data.project.bpm,
+        musicalKey: data.project.musicalKey,
+        scale: data.project.scale,
+        tracks: loadedTracks,
+        guideSteps: data.guide?.steps ?? [],
+        isSandbox: false,
+      });
+    }
+
+    void loadProject();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialProjectId, isAuthenticated, hydrateProject]);
+
+  async function handleSaveProject() {
+    if (isGuest) {
+      setAuthDialogOpen(true);
+      return;
+    }
+
+    const state = useStudioStore.getState();
+    setSaving(true);
+    try {
+      let targetId = state.projectId;
+
+      if (state.isSandbox) {
+        const createRes = await fetch('/api/projects', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAuthHeaders(),
+          },
+          body: JSON.stringify({
+            title: state.title,
+            targetDaw: state.targetDaw,
+            bpm: state.bpm,
+            musicalKey: state.musicalKey,
+            scale: state.scale,
+          }),
+        });
+        if (!createRes.ok) return;
+        const created = (await createRes.json()) as { project: { id: string } };
+        targetId = created.project.id;
+      }
+
+      const saveRes = await fetch(`/api/projects/${targetId}/save`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({
+          title: state.title,
+          targetDaw: state.targetDaw,
+          bpm: state.bpm,
+          musicalKey: state.musicalKey,
+          scale: state.scale,
+          tracks: state.tracks.map((t) => ({
+            id: t.id,
+            name: t.name,
+            role: t.role,
+            fileName: t.fileName,
+            bars: t.bars,
+            volume: t.volume,
+            notes: t.notes,
+            synthPatch: t.synthPatch,
+            drumKit: t.drumKit,
+          })),
+          guideSteps: state.guideSteps,
+        }),
+      });
+
+      if (saveRes.ok) {
+        markSaved();
+        if (state.isSandbox) {
+          router.push(`/studio/${targetId}`);
+        }
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -69,7 +235,9 @@ export function StudioWorkspace() {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-studio-bg text-studio-fg">
       <StudioHeader
         isGuest={isGuest}
-        onOpenAuthModal={() => setAuthDialogOpen(true)}
+        isSaving={isSaving}
+        isDirty={isDirty}
+        onSaveProject={() => void handleSaveProject()}
         onToggleAi={() => setAiOpen((v) => !v)}
       />
 
@@ -83,7 +251,7 @@ export function StudioWorkspace() {
                   <PlaylistCanvas />
                 </div>
               </ResizablePanel>
-              <ResizableHandle className="h-1 bg-studio-border hover:bg-[#EC4899]/60" />
+              <ResizableHandle className="h-1 bg-studio-border hover:bg-primary/60" />
               <ResizablePanel defaultSize={45} minSize={25}>
                 <BottomEditorDrawer
                   onAskAiEditBars={(trackId, barStart, barEnd) => {
@@ -166,12 +334,12 @@ export function StudioWorkspace() {
             <Button variant="outline" onClick={() => setAuthDialogOpen(false)}>
               Keep Jamming
             </Button>
-            <Button
-              render={<Link href="/sign-in?redirect=/sandbox" />}
-              className="bg-[#22C55E] font-semibold text-black hover:bg-[#22C55E]/90"
+            <Link
+              href="/sign-in?redirect=/sandbox"
+              className={buttonVariants({ className: 'font-semibold' })}
             >
               Continue to Sign In
-            </Button>
+            </Link>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -52,7 +52,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <TooltipProvider>
-            <NextTopLoader color="#22C55E" height={2} showSpinner={false} />
+            <NextTopLoader color="var(--primary)" height={2} showSpinner={false} />
             {children}
           </TooltipProvider>
         </ThemeProvider>

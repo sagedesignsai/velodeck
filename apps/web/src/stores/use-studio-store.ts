@@ -36,6 +36,25 @@ export interface StudioState {
   guideSteps: StudioGuideStep[];
   checkpoints: StudioCheckpoint[];
 
+  isSandbox: boolean;
+  isDirty: boolean;
+  isSaving: boolean;
+
+  hydrateProject: (payload: {
+    projectId: string;
+    title: string;
+    targetDaw: TargetDaw;
+    bpm: number;
+    musicalKey: string;
+    scale: string;
+    tracks: SandboxTrackPreset[];
+    guideSteps: StudioGuideStep[];
+    isSandbox?: boolean;
+  }) => void;
+  setGuideSteps: (steps: StudioGuideStep[]) => void;
+  setTracks: (tracks: SandboxTrackPreset[]) => void;
+  markSaved: () => void;
+  setSaving: (saving: boolean) => void;
   togglePlay: () => void;
   toggleRecord: () => void;
   seekToBeat: (beat: number) => void;
@@ -113,6 +132,44 @@ export const useStudioStore = create<StudioState>((set, get) => {
     tracks: DEMO_AMAPIANO_113BPM.tracks,
     guideSteps: DEMO_AMAPIANO_113BPM.guideSteps,
     checkpoints: [],
+    isSandbox: true,
+    isDirty: false,
+    isSaving: false,
+
+    hydrateProject: (payload) => {
+      scheduler.stop();
+      liveBeat = 0;
+      for (const listener of playheadListeners) listener(0);
+      const loopBars = Math.max(4, ...payload.tracks.map((t) => t.bars || 4));
+      scheduler.setTracks(payload.tracks);
+      scheduler.updateConfig({ bpm: payload.bpm, loopBars });
+      set({
+        projectId: payload.projectId,
+        title: payload.title,
+        targetDaw: payload.targetDaw,
+        bpm: payload.bpm,
+        musicalKey: payload.musicalKey,
+        scale: payload.scale,
+        loopBars,
+        isPlaying: false,
+        isRecording: false,
+        currentBeat: 0,
+        selectedTrackId: payload.tracks[0]?.id ?? 'trk-drums',
+        tracks: payload.tracks,
+        guideSteps: payload.guideSteps,
+        checkpoints: [],
+        isSandbox: payload.isSandbox ?? false,
+        isDirty: false,
+      });
+    },
+
+    setGuideSteps: (guideSteps) => set({ guideSteps, isDirty: true }),
+    setTracks: (tracks) => {
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+    markSaved: () => set({ isDirty: false, isSaving: false }),
+    setSaving: (isSaving) => set({ isSaving }),
 
     togglePlay: () => {
       const { isPlaying, tracks, bpm, loopBars } = get();
@@ -152,10 +209,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
     setBpm: (bpm) => {
       const clamped = Math.max(40, Math.min(240, bpm));
       scheduler.updateConfig({ bpm: clamped });
-      set({ bpm: clamped });
+      set({ bpm: clamped, isDirty: true });
     },
 
-    setTargetDaw: (targetDaw) => set({ targetDaw }),
+    setTargetDaw: (targetDaw) => set({ targetDaw, isDirty: true }),
 
     setMasterVolume: (masterVolume) => {
       scheduler.setMasterVolume(masterVolume);
@@ -228,7 +285,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         t.id === trackId ? { ...t, notes } : t,
       );
       scheduler.setTracks(tracks);
-      set({ tracks });
+      set({ tracks, isDirty: true });
     },
 
     patchBarRange: (trackId, barStart, barEnd, newNotes, checkpointLabel) => {

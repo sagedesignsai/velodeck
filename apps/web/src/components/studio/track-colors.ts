@@ -1,7 +1,7 @@
 import type { TrackRole } from '@velodeck/shared';
 
 export interface TrackColorSpec {
-  hex: string;
+  cssVar: string;
   textClass: string;
   bgClass: string;
   borderClass: string;
@@ -10,38 +10,42 @@ export interface TrackColorSpec {
 
 export const TRACK_COLOR_MAP: Record<TrackRole, TrackColorSpec> = {
   drums: {
-    hex: '#F59E0B',
-    textClass: 'text-[#F59E0B]',
-    bgClass: 'bg-[#F59E0B]',
-    borderClass: 'border-[#F59E0B]/40',
-    badgeClass: 'bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/30',
+    cssVar: '--track-drums',
+    textClass: 'text-track-drums',
+    bgClass: 'bg-track-drums',
+    borderClass: 'border-track-drums/40',
+    badgeClass: 'bg-track-drums/15 text-track-drums border-track-drums/30',
   },
   bass: {
-    hex: '#22C55E',
-    textClass: 'text-[#22C55E]',
-    bgClass: 'bg-[#22C55E]',
-    borderClass: 'border-[#22C55E]/40',
-    badgeClass: 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/30',
+    cssVar: '--track-bass',
+    textClass: 'text-track-bass',
+    bgClass: 'bg-track-bass',
+    borderClass: 'border-track-bass/40',
+    badgeClass: 'bg-track-bass/15 text-track-bass border-track-bass/30',
   },
   chords: {
-    hex: '#FB923C',
-    textClass: 'text-[#FB923C]',
-    bgClass: 'bg-[#FB923C]',
-    borderClass: 'border-[#FB923C]/40',
-    badgeClass: 'bg-[#FB923C]/15 text-[#FB923C] border-[#FB923C]/30',
+    cssVar: '--track-chords',
+    textClass: 'text-track-chords',
+    bgClass: 'bg-track-chords',
+    borderClass: 'border-track-chords/40',
+    badgeClass: 'bg-track-chords/15 text-track-chords border-track-chords/30',
   },
   melody: {
-    hex: '#EC4899',
-    textClass: 'text-[#EC4899]',
-    bgClass: 'bg-[#EC4899]',
-    borderClass: 'border-[#EC4899]/40',
-    badgeClass: 'bg-[#EC4899]/15 text-[#EC4899] border-[#EC4899]/30',
+    cssVar: '--track-melody',
+    textClass: 'text-track-melody',
+    bgClass: 'bg-track-melody',
+    borderClass: 'border-track-melody/40',
+    badgeClass: 'bg-track-melody/15 text-track-melody border-track-melody/30',
   },
   fx: {
-    hex: '#06B6D4',
-    textClass: 'text-[#06B6D4]',
-    bgClass: 'bg-[#06B6D4]',
-    borderClass: 'border-[#06B6D4]/40',
-    badgeClass: 'bg-[#06B6D4]/15 text-[#06B6D4] border-[#06B6D4]/30',
+    cssVar: '--track-fx',
+    textClass: 'text-track-fx',
+    bgClass: 'bg-track-fx',
+    borderClass: 'border-track-fx/40',
+    badgeClass: 'bg-track-fx/15 text-track-fx border-track-fx/30',
   },
 };
+
+export function getThemeColor(element: Element, propertyName: string): string {
+  return getComputedStyle(element).getPropertyValue(propertyName).trim();
+}

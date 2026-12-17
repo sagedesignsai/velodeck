@@ -32,7 +32,7 @@ export default function CompanionHudPage() {
           </Badge>
           <Button
             size="icon"
-            className="size-7 bg-[#22C55E] text-black hover:bg-[#22C55E]/90"
+            className="size-7"
             onClick={togglePlay}
             aria-label={isPlaying ? 'Stop' : 'Play'}
           >

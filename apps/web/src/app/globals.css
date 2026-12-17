@@ -9,36 +9,30 @@
   --font-display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-mono), ui-monospace, monospace;
-
-  --color-studio-bg: var(--studio-bg);
-  --color-studio-card: var(--studio-card);
-  --color-studio-elevated: var(--studio-elevated);
-  --color-studio-border: var(--studio-border);
-  --color-studio-fg: var(--studio-fg);
-  --color-studio-muted: var(--studio-muted);
-
-  --color-track-drums: #F59E0B;
-  --color-track-bass: #22C55E;
-  --color-track-chords: #FB923C;
-  --color-track-melody: #EC4899;
-  --color-track-fx: #06B6D4;
 }
 
 :root {
-  --studio-bg: #F4F6F9;
-  --studio-card: #FFFFFF;
-  --studio-elevated: #ECEFF4;
-  --studio-border: #D8DEE9;
-  --studio-fg: #12151B;
-  --studio-muted: #5B6475;
+  --studio-bg: var(--background);
+  --studio-card: var(--card);
+  --studio-elevated: var(--muted);
+  --studio-border: var(--border);
+  --studio-fg: var(--foreground);
+  --studio-muted: var(--muted-foreground);
+  --studio-grid: color-mix(in oklch, var(--border) 75%, transparent);
+  --studio-grid-subtle: color-mix(in oklch, var(--border) 45%, transparent);
+  --track-drums: oklch(0.769 0.188 70.08);
+  --track-bass: oklch(0.606 0.25 292.72);
+  --track-chords: oklch(0.623 0.214 259.81);
+  --track-melody: oklch(0.696 0.17 162.48);
+  --track-fx: oklch(0.715 0.143 215.22);
   --background: oklch(1 0 0);
   --foreground: oklch(0.148 0.004 228.8);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.148 0.004 228.8);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.148 0.004 228.8);
-  --primary: oklch(0.527 0.154 150.069);
-  --primary-foreground: oklch(0.982 0.018 155.826);
+  --primary: oklch(0.696 0.17 162.48);
+  --primary-foreground: oklch(0.168 0.012 264);
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
   --muted: oklch(0.963 0.002 197.1);
@@ -57,36 +51,24 @@
   --radius: 0.625rem;
   --sidebar: oklch(0.987 0.002 197.1);
   --sidebar-foreground: oklch(0.148 0.004 228.8);
-  --sidebar-primary: oklch(0.627 0.194 149.214);
-  --sidebar-primary-foreground: oklch(0.982 0.018 155.826);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-accent: oklch(0.963 0.002 197.1);
   --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
   --sidebar-border: oklch(0.925 0.005 214.3);
   --sidebar-ring: oklch(0.723 0.014 214.4);
 }
 
-body {
-  background-color: var(--color-studio-bg);
-  color: var(--color-studio-fg);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
-}
-
 .dark {
   color-scheme: dark;
-  --studio-bg: #12151B;
-  --studio-card: #1A1E26;
-  --studio-elevated: #232833;
-  --studio-border: #2E3442;
-  --studio-fg: oklch(0.984 0.003 247.86);
-  --studio-muted: oklch(0.704 0.022 261.32);
   --background: oklch(0.148 0.004 228.8);
   --foreground: oklch(0.987 0.002 197.1);
   --card: oklch(0.218 0.008 223.9);
   --card-foreground: oklch(0.987 0.002 197.1);
   --popover: oklch(0.218 0.008 223.9);
   --popover-foreground: oklch(0.987 0.002 197.1);
-  --primary: oklch(0.448 0.119 151.328);
-  --primary-foreground: oklch(0.982 0.018 155.826);
+  --primary: oklch(0.696 0.17 162.48);
+  --primary-foreground: oklch(0.168 0.012 264);
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.275 0.011 216.9);
@@ -104,8 +86,8 @@ body {
   --chart-5: oklch(0.432 0.095 166.913);
   --sidebar: oklch(0.218 0.008 223.9);
   --sidebar-foreground: oklch(0.987 0.002 197.1);
-  --sidebar-primary: oklch(0.723 0.219 149.579);
-  --sidebar-primary-foreground: oklch(0.982 0.018 155.826);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-accent: oklch(0.275 0.011 216.9);
   --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
   --sidebar-border: oklch(1 0 0 / 10%);
@@ -115,6 +97,17 @@ body {
 @theme inline {
   --font-sans: var(--font-sans);
   --font-heading: var(--font-heading);
+  --color-studio-bg: var(--studio-bg);
+  --color-studio-card: var(--studio-card);
+  --color-studio-elevated: var(--studio-elevated);
+  --color-studio-border: var(--studio-border);
+  --color-studio-fg: var(--studio-fg);
+  --color-studio-muted: var(--studio-muted);
+  --color-track-drums: var(--track-drums);
+  --color-track-bass: var(--track-bass);
+  --color-track-chords: var(--track-chords);
+  --color-track-melody: var(--track-melody);
+  --color-track-fx: var(--track-fx);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);

@@ -9,7 +9,7 @@ import {
   LogIn,
   LogOut,
 } from 'lucide-react';
-import { Button } from '@velodeck/ui/components/button';
+import { Button, buttonVariants } from '@velodeck/ui/components/button';
 import { useAuth } from '@/hooks/use-auth';
 import {
   Sidebar,
@@ -39,17 +39,17 @@ export function AppShellSidebar({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user, signOut } = useAuth();
 
   return (
-    <SidebarProvider>
-      <Sidebar className="border-r border-studio-border bg-studio-card">
-        <SidebarHeader className="border-b border-studio-border px-3 py-3">
-          <Link href="/" className="flex items-center gap-2.5">
+    <SidebarProvider defaultOpen={false}>
+      <Sidebar collapsible="icon" variant="floating" className="bg-studio-card">
+        <SidebarHeader className="border-b border-studio-border px-3 py-3 group-data-[collapsible=icon]:px-2">
+          <Link href="/" className="flex items-center gap-2.5 group-data-[collapsible=icon]:justify-center">
             <img
               src="/icon.svg"
               alt="VeloDeck"
               className="size-7 rounded-lg"
             />
-            <span className="text-sm font-bold tracking-tight text-studio-fg">
-              Velo<span className="text-[#22C55E]">Deck</span>
+            <span className="text-sm font-bold tracking-tight text-studio-fg group-data-[collapsible=icon]:hidden">
+              Velo<span className="text-primary">Deck</span>
             </span>
           </Link>
         </SidebarHeader>
@@ -66,6 +66,7 @@ export function AppShellSidebar({ children }: { children: React.ReactNode }) {
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton
                         isActive={active}
+                        tooltip={item.label}
                         render={<Link href={item.href} />}
                       >
                         <Icon className="size-4" />
@@ -79,10 +80,10 @@ export function AppShellSidebar({ children }: { children: React.ReactNode }) {
           </SidebarGroup>
         </SidebarContent>
 
-        <SidebarFooter className="border-t border-studio-border p-3">
+        <SidebarFooter className="border-t border-studio-border p-3 group-data-[collapsible=icon]:px-2">
           {isAuthenticated ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
+            <div className="flex items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center">
+              <div className="min-w-0 group-data-[collapsible=icon]:hidden">
                 <div className="truncate text-xs font-semibold text-studio-fg">
                   {user?.name}
                 </div>
@@ -96,20 +97,25 @@ export function AppShellSidebar({ children }: { children: React.ReactNode }) {
                 className="size-7 shrink-0"
                 onClick={() => void signOut()}
                 aria-label="Sign out"
+                title="Sign out"
               >
                 <LogOut className="size-3.5" />
               </Button>
             </div>
           ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              render={<Link href="/sign-in" />}
-              className="w-full justify-start gap-2 border-studio-border bg-studio-bg text-xs"
+            <Link
+              href="/sign-in"
+              className={buttonVariants({
+                size: 'sm',
+                variant: 'outline',
+                className: 'w-full justify-start gap-2 border-studio-border bg-studio-bg text-xs group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0',
+              })}
+              aria-label="Sign in to VeloDeck"
+              title="Sign in to VeloDeck"
             >
-              <LogIn className="size-3.5 text-[#22C55E]" />
-              Sign In to VeloDeck
-            </Button>
+              <LogIn className="size-3.5 text-primary" />
+              <span className="group-data-[collapsible=icon]:hidden">Sign in</span>
+            </Link>
           )}
         </SidebarFooter>
       </Sidebar>
@@ -124,7 +130,7 @@ export function AppShellSidebar({ children }: { children: React.ReactNode }) {
           </div>
           <ThemeToggle />
         </header>
-        <main className="flex-1 p-6">{children}</main>
+        <main className="flex-1 p-5 sm:p-7 lg:p-9">{children}</main>
       </SidebarInset>
     </SidebarProvider>
   );

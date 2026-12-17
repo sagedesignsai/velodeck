@@ -3,7 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import type { PreviewNote, SynthPatch } from '@velodeck/shared';
+import type {
+  PreviewNote,
+  SandboxTrackPreset,
+  StudioGuideStep,
+  SynthPatch,
+  TrackRole,
+} from '@velodeck/shared';
 import { Sparkles, X } from 'lucide-react';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
@@ -62,6 +68,8 @@ export function AiCoProducerPanel({
   const restoreCheckpoint = useStudioStore((s) => s.restoreCheckpoint);
   const patchSynthPreset = useStudioStore((s) => s.patchSynthPreset);
   const patchBarRange = useStudioStore((s) => s.patchBarRange);
+  const setTracks = useStudioStore((s) => s.setTracks);
+  const setGuideSteps = useStudioStore((s) => s.setGuideSteps);
   const appliedToolIdsRef = useRef<Set<string>>(new Set());
 
   const { messages, sendMessage, status } = useChat({
@@ -106,10 +114,35 @@ export function AiCoProducerPanel({
             Number(output.barEnd ?? 4),
             output.notes as PreviewNote[],
           );
+        } else if (partType === 'tool-save_midi_artifacts' && Array.isArray(output.stems)) {
+          appliedToolIdsRef.current.add(toolCallId);
+          const stems = output.stems as Array<{
+            trackRole: TrackRole;
+            bars?: number;
+            fileName: string;
+            previewNotes: PreviewNote[];
+            synthPatch?: SynthPatch;
+          }>;
+          const mappedTracks: SandboxTrackPreset[] = stems.map((st, idx) => ({
+            id: `ai-trk-${idx}-${st.trackRole}`,
+            name: st.fileName.replace(/\.mid$/i, ''),
+            role: st.trackRole,
+            fileName: st.fileName,
+            bars: st.bars ?? 4,
+            volume: 0.85,
+            muted: false,
+            solo: false,
+            notes: st.previewNotes ?? [],
+            synthPatch: st.synthPatch,
+          }));
+          if (mappedTracks.length > 0) setTracks(mappedTracks);
+        } else if (partType === 'tool-save_studio_guide' && Array.isArray(output.steps)) {
+          appliedToolIdsRef.current.add(toolCallId);
+          setGuideSteps(output.steps as StudioGuideStep[]);
         }
       }
     }
-  }, [messages, patchBarRange, patchSynthPreset]);
+  }, [messages, patchBarRange, patchSynthPreset, setGuideSteps, setTracks]);
 
   const isLoading = status === 'submitted' || status === 'streaming';
 
@@ -130,7 +163,7 @@ export function AiCoProducerPanel({
     <div className="flex h-full flex-col bg-studio-card text-studio-fg">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-studio-border px-3">
         <div className="flex items-center gap-2">
-          <Sparkles className="size-4 text-[#EC4899]" />
+          <Sparkles className="size-4 text-primary" />
           <span className="text-xs font-semibold">AI Co-Producer</span>
           <Badge variant="outline" className="text-[10px] border-studio-border">
             {targetDaw.replace('_', ' ')}
@@ -214,7 +247,7 @@ export function AiCoProducerPanel({
               key={s}
               type="button"
               onClick={() => handleSend(s)}
-              className="shrink-0 rounded-full border border-studio-border bg-studio-elevated px-2.5 py-1 text-[11px] text-studio-muted hover:border-[#EC4899]/60 hover:text-studio-fg"
+              className="shrink-0 rounded-full border border-studio-border bg-studio-elevated px-2.5 py-1 text-[11px] text-studio-muted hover:border-primary/60 hover:text-studio-fg"
             >
               {s}
             </button>

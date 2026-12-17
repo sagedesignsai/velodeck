@@ -88,11 +88,11 @@ export function DrumPadRack() {
               className={cn(
                 'flex h-12 flex-col justify-between rounded-lg border p-2 text-left transition-all select-none',
                 isLit
-                  ? 'border-[#F59E0B] bg-[#F59E0B]/25 scale-[0.98]'
-                  : 'border-studio-border bg-studio-elevated hover:border-[#F59E0B]/60',
+                  ? 'border-track-drums bg-track-drums/25 scale-[0.98]'
+                  : 'border-studio-border bg-studio-elevated hover:border-track-drums/60',
               )}
             >
-              <span className="font-mono text-[10px] font-bold text-[#F59E0B]">
+              <span className="font-mono text-[10px] font-bold text-track-drums">
                 {pad.key}
               </span>
               <span className="truncate text-xs font-medium text-studio-fg">

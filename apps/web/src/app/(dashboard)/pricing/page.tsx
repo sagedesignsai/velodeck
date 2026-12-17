@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Check } from 'lucide-react';
 import { Badge } from '@velodeck/ui/components/badge';
-import { Button } from '@velodeck/ui/components/button';
+import { buttonVariants } from '@velodeck/ui/components/button';
 import {
   Card,
   CardContent,
@@ -63,7 +63,7 @@ export default function PricingPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8">
       <div className="text-center">
-        <Badge variant="outline" className="mb-3 border-[#22C55E]/40 text-[#22C55E]">
+        <Badge variant="outline" className="mb-3 border-primary/40 text-primary">
           Unlimited Creative Play
         </Badge>
         <h1 className="text-3xl font-bold tracking-tight">
@@ -80,7 +80,7 @@ export default function PricingPage() {
             key={plan.name}
             className={
               plan.highlighted
-                ? 'border-[#22C55E] bg-studio-card text-studio-fg'
+                ? 'border-primary bg-studio-card text-studio-fg'
                 : 'border-studio-border bg-studio-card text-studio-fg'
             }
           >
@@ -97,22 +97,21 @@ export default function PricingPage() {
             <CardContent className="flex flex-col gap-2.5">
               {plan.features.map((feat) => (
                 <div key={feat} className="flex items-start gap-2 text-xs">
-                  <Check className="mt-0.5 size-3.5 shrink-0 text-[#22C55E]" />
+                  <Check className="mt-0.5 size-3.5 shrink-0 text-primary" />
                   <span>{feat}</span>
                 </div>
               ))}
             </CardContent>
             <CardFooter>
-              <Button
-                render={<Link href={plan.href} />}
-                className={
-                  plan.highlighted
-                    ? 'w-full bg-[#22C55E] font-semibold text-black hover:bg-[#22C55E]/90'
-                    : 'w-full border border-studio-border bg-studio-elevated text-studio-fg hover:bg-studio-bg'
-                }
+              <Link
+                href={plan.href}
+                className={buttonVariants({
+                  variant: plan.highlighted ? 'default' : 'outline',
+                  className: 'w-full',
+                })}
               >
                 {plan.cta}
-              </Button>
+              </Link>
             </CardFooter>
           </Card>
         ))}

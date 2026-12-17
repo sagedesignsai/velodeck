@@ -55,7 +55,7 @@ export function MacroKnob({ label, value, color, onChange }: MacroKnobProps) {
             cy="28"
             r={radius}
             fill="none"
-            stroke="#2E3442"
+            stroke="var(--studio-border)"
             strokeWidth="4"
             strokeDasharray={`${totalArc} ${circumference}`}
             strokeLinecap="round"

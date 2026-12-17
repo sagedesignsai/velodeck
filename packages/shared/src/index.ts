@@ -5,4 +5,5 @@ export * from './schemas/synth';
 export * from './schemas/guide';
 export * from './schemas/quota';
 export * from './presets/demo-amapiano';
+export * from './presets/vibe-starters';
 export { dawMappings };

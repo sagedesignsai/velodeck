@@ -96,7 +96,7 @@ export function AuthForm({ mode }: AuthFormProps) {
       </div>
 
       {isTauriDeepLink && (
-        <Alert className="border-[#22C55E]/40 bg-[#22C55E]/10 text-studio-fg">
+        <Alert className="border-primary/40 bg-primary/10 text-studio-fg">
           <AlertDescription className="text-xs">
             Signing in for VeloDeck Desktop — your session token will hand off automatically.
           </AlertDescription>
@@ -161,7 +161,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         <Button
           type="submit"
           disabled={pending}
-          className="h-10 w-full bg-[#22C55E] font-semibold text-black hover:bg-[#22C55E]/90"
+          className="h-10 w-full font-semibold"
         >
           {pending && <Spinner data-icon="inline-start" />}
           {isSignUp ? 'Create Studio Pass' : 'Sign In'}
