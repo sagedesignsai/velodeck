@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
     '@velodeck/audio-engine',
     '@velodeck/ai-services',
   ],
+  devIndicators: false,
+  
 };
 
 export default nextConfig;

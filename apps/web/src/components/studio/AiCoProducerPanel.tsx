@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
+import type { PreviewNote, SynthPatch } from '@velodeck/shared';
 import { Send, Sparkles, X, RotateCcw } from 'lucide-react';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
@@ -60,6 +61,9 @@ export function AiCoProducerPanel({
   const scale = useStudioStore((s) => s.scale);
   const checkpoints = useStudioStore((s) => s.checkpoints);
   const restoreCheckpoint = useStudioStore((s) => s.restoreCheckpoint);
+  const patchSynthPreset = useStudioStore((s) => s.patchSynthPreset);
+  const patchBarRange = useStudioStore((s) => s.patchBarRange);
+  const appliedToolIdsRef = useRef<Set<string>>(new Set());
 
   const { messages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({
@@ -77,6 +81,35 @@ export function AiCoProducerPanel({
       },
     }),
   });
+
+  // Sync live tool outputs (patch_synth_preset, patch_bar_range) into Zustand store
+  useEffect(() => {
+    for (const msg of messages) {
+      if (msg.role !== 'assistant') continue;
+      for (const part of msg.parts as Array<Record<string, unknown>>) {
+        const partType = String(part.type ?? '');
+        const toolCallId = String(part.toolCallId ?? '');
+        if (!toolCallId || appliedToolIdsRef.current.has(toolCallId)) continue;
+        if (part.state !== 'output-available') continue;
+
+        const output = part.output as Record<string, unknown> | undefined;
+        if (!output) continue;
+
+        if (partType === 'tool-patch_synth_preset' && output.trackId && output.synthPatch) {
+          appliedToolIdsRef.current.add(toolCallId);
+          patchSynthPreset(String(output.trackId), output.synthPatch as SynthPatch);
+        } else if (partType === 'tool-patch_bar_range' && output.trackId && Array.isArray(output.notes)) {
+          appliedToolIdsRef.current.add(toolCallId);
+          patchBarRange(
+            String(output.trackId),
+            Number(output.barStart ?? 1),
+            Number(output.barEnd ?? 4),
+            output.notes as PreviewNote[],
+          );
+        }
+      }
+    }
+  }, [messages, patchBarRange, patchSynthPreset]);
 
   const isLoading = status === 'submitted' || status === 'streaming';
 

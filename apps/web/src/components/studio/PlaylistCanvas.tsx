@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { TRACK_COLOR_MAP } from './track-colors';
 
@@ -10,6 +10,7 @@ const HEADER_HEIGHT = 28;
 export function PlaylistCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: 800, height: 300 });
 
   const tracks = useStudioStore((s) => s.tracks);
   const loopBars = useStudioStore((s) => s.loopBars);
@@ -18,12 +19,25 @@ export function PlaylistCanvas() {
   const selectTrack = useStudioStore((s) => s.selectTrack);
 
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect && rect.width > 0) {
+        setSize({ width: rect.width, height: rect.height });
+      }
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const width = container.clientWidth;
-    const height = Math.max(container.clientHeight, HEADER_HEIGHT + tracks.length * ROW_HEIGHT);
+    const width = Math.max(size.width, 320);
+    const height = Math.max(size.height, HEADER_HEIGHT + tracks.length * ROW_HEIGHT);
     const dpr = window.devicePixelRatio || 1;
     canvas.width = width * dpr;
     canvas.height = height * dpr;
@@ -129,7 +143,7 @@ export function PlaylistCanvas() {
     ctx.moveTo(playheadX, 0);
     ctx.lineTo(playheadX, height);
     ctx.stroke();
-  }, [tracks, loopBars, selectedTrackId, currentBeat]);
+  }, [tracks, loopBars, selectedTrackId, currentBeat, size]);
 
   return (
     <div

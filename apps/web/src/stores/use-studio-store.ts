@@ -7,6 +7,7 @@ import {
   type SandboxTrackPreset,
   type StudioGuideStep,
   type SynthMacros,
+  type SynthPatch,
   type TargetDaw,
 } from '@velodeck/shared';
 import { TransportScheduler } from '@velodeck/audio-engine';
@@ -44,6 +45,7 @@ export interface StudioState {
   toggleSolo: (trackId: string) => void;
   setTrackVolume: (trackId: string, volume: number) => void;
   updateTrackMacros: (trackId: string, macros: Partial<SynthMacros>) => void;
+  patchSynthPreset: (trackId: string, synthPatch: SynthPatch) => void;
   replaceTrackNotes: (trackId: string, notes: PreviewNote[]) => void;
   patchBarRange: (
     trackId: string,
@@ -163,6 +165,14 @@ export const useStudioStore = create<StudioState>((set, get) => {
         }
         return t;
       });
+      scheduler.setTracks(tracks);
+      set({ tracks });
+    },
+
+    patchSynthPreset: (trackId, synthPatch) => {
+      const tracks = get().tracks.map((t) =>
+        t.id === trackId ? { ...t, synthPatch } : t,
+      );
       scheduler.setTracks(tracks);
       set({ tracks });
     },

@@ -83,8 +83,8 @@ export function StudioHeader({
             if (val) setTargetDaw(val as TargetDaw);
           }}
         >
-          <SelectTrigger className="h-8 w-[148px] border-studio-border bg-studio-elevated text-xs">
-            <SelectValue />
+          <SelectTrigger className="h-8 w-[156px] border-studio-border bg-studio-elevated text-xs">
+            <SelectValue>{dawMappings[targetDaw].label}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>

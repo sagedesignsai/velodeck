@@ -1,6 +1,6 @@
 'use client';
 
-import { Drum, Music, Piano, Waves } from 'lucide-react';
+import { Drum, Music, Piano, Plus, Waves } from 'lucide-react';
 import type { TrackRole } from '@velodeck/shared';
 import { Slider } from '@velodeck/ui/components/slider';
 import { cn } from '@velodeck/ui/lib/utils';
@@ -107,23 +107,34 @@ export function TrackMixerRail() {
                 className="flex items-center gap-2 pl-1"
                 onClick={(e) => e.stopPropagation()}
               >
-                <Slider
-                  value={[Math.round(track.volume * 100)]}
-                  max={100}
-                  step={1}
-                  onValueChange={(vals) => {
-                    const v = Array.isArray(vals) ? vals[0] : vals;
-                    if (typeof v === 'number') setTrackVolume(track.id, v / 100);
-                  }}
-                  aria-label={`${track.name} volume`}
-                />
-                <span className="w-7 text-right font-mono text-[10px] text-studio-muted">
+                <div className="min-w-0 flex-1">
+                  <Slider
+                    value={[Math.round(track.volume * 100)]}
+                    max={100}
+                    step={1}
+                    onValueChange={(vals) => {
+                      const v = Array.isArray(vals) ? vals[0] : vals;
+                      if (typeof v === 'number') setTrackVolume(track.id, v / 100);
+                    }}
+                    aria-label={`${track.name} volume`}
+                  />
+                </div>
+                <span className="w-7 shrink-0 text-right font-mono text-[10px] text-studio-muted">
                   {Math.round(track.volume * 100)}
                 </span>
               </div>
             </div>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => selectTrack(tracks[0]?.id ?? 'trk-drums')}
+          className="flex h-10 items-center gap-1.5 px-3 text-xs font-medium text-studio-muted hover:bg-studio-elevated/50 hover:text-studio-fg"
+        >
+          <Plus className="size-3.5" />
+          <span>Add Track via AI</span>
+        </button>
       </div>
     </aside>
   );

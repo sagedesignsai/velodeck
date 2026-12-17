@@ -8,6 +8,7 @@ import {
   PanelBottom,
   RotateCcw,
   Volume2,
+  Sliders,
 } from 'lucide-react';
 import { Button } from '@velodeck/ui/components/button';
 import { Slider } from '@velodeck/ui/components/slider';
@@ -19,6 +20,7 @@ interface TransportBarProps {
   onToggleEditor: () => void;
   aiOpen: boolean;
   onToggleAi: () => void;
+  onToggleMobileRack: () => void;
 }
 
 export function TransportBar({
@@ -26,6 +28,7 @@ export function TransportBar({
   onToggleEditor,
   aiOpen,
   onToggleAi,
+  onToggleMobileRack,
 }: TransportBarProps) {
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const bpm = useStudioStore((s) => s.bpm);
@@ -62,6 +65,16 @@ export function TransportBar({
         >
           <Sparkles className="size-3.5 text-[#EC4899]" />
           <span className="hidden sm:inline">AI Chat</span>
+        </Button>
+
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-8 gap-1.5 text-xs lg:hidden"
+          onClick={onToggleMobileRack}
+        >
+          <Sliders className="size-3.5" />
+          <span className="hidden sm:inline">Rack</span>
         </Button>
       </div>
 

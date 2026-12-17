@@ -15,6 +15,12 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from '@velodeck/ui/components/resizable';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '@velodeck/ui/components/sheet';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { StudioHeader } from './StudioHeader';
 import { TrackMixerRail } from './TrackMixerRail';
@@ -27,6 +33,7 @@ import { AiCoProducerPanel } from './AiCoProducerPanel';
 export function StudioWorkspace() {
   const [editorOpen, setEditorOpen] = useState(true);
   const [aiOpen, setAiOpen] = useState(false);
+  const [mobileRackOpen, setMobileRackOpen] = useState(false);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [contextChip, setContextChip] = useState<string | null>(null);
 
@@ -107,7 +114,30 @@ export function StudioWorkspace() {
         onToggleEditor={() => setEditorOpen((v) => !v)}
         aiOpen={aiOpen}
         onToggleAi={() => setAiOpen((v) => !v)}
+        onToggleMobileRack={() => setMobileRackOpen((v) => !v)}
       />
+
+      <div className="lg:hidden">
+        <Sheet open={mobileRackOpen} onOpenChange={setMobileRackOpen}>
+          <SheetContent side="right" className="w-[320px] border-studio-border bg-studio-card p-0">
+            <SheetHeader className="sr-only">
+              <SheetTitle>Studio Rack &amp; DAW Guide</SheetTitle>
+            </SheetHeader>
+            <RightStudioRack
+              isGuest
+              onAskAiAboutSound={(trackName) => {
+                setMobileRackOpen(false);
+                setContextChip(`Sound: ${trackName}`);
+                setAiOpen(true);
+              }}
+              onRequestExportUpgrade={() => {
+                setMobileRackOpen(false);
+                setAuthDialogOpen(true);
+              }}
+            />
+          </SheetContent>
+        </Sheet>
+      </div>
 
       <AiCoProducerPanel
         open={aiOpen}

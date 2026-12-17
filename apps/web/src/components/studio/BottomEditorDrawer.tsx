@@ -12,15 +12,15 @@ interface BottomEditorDrawerProps {
 export function BottomEditorDrawer({ onAskAiEditBars }: BottomEditorDrawerProps) {
   return (
     <section className="flex h-full flex-col border-t border-studio-border bg-studio-card">
-      <Tabs defaultValue="piano-roll" className="flex h-full flex-col">
-        <div className="flex h-8 shrink-0 items-center justify-between border-b border-studio-border px-2.5">
-          <TabsList className="h-6 bg-studio-bg p-0.5">
-            <TabsTrigger value="piano-roll" className="h-5 gap-1 px-2.5 text-[11px]">
-              <Piano className="size-3" />
+      <Tabs defaultValue="piano-roll" className="flex h-full flex-col gap-0">
+        <div className="flex h-10 shrink-0 items-center justify-between border-b border-studio-border px-3">
+          <TabsList className="h-8 bg-studio-bg">
+            <TabsTrigger value="piano-roll" className="gap-1.5 px-3 text-xs">
+              <Piano className="size-3.5" />
               Piano Roll
             </TabsTrigger>
-            <TabsTrigger value="drum-pads" className="h-5 gap-1 px-2.5 text-[11px]">
-              <Grid className="size-3" />
+            <TabsTrigger value="drum-pads" className="gap-1.5 px-3 text-xs">
+              <Grid className="size-3.5" />
               16-Pad Drum Rack
             </TabsTrigger>
           </TabsList>
