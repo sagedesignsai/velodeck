@@ -1,8 +1,8 @@
 import dawMappings from './daw-mappings.json' with { type: 'json' };
 
-export * from './schemas/midi.js';
-export * from './schemas/synth.js';
-export * from './schemas/guide.js';
-export * from './schemas/quota.js';
-export * from './presets/demo-amapiano.js';
+export * from './schemas/midi';
+export * from './schemas/synth';
+export * from './schemas/guide';
+export * from './schemas/quota';
+export * from './presets/demo-amapiano';
 export { dawMappings };

@@ -1,6 +1,6 @@
-import type { PreviewNote, TargetDaw, TrackRole } from '../schemas/midi.js';
-import type { DrumKitPatch, SynthPatch } from '../schemas/synth.js';
-import type { StudioGuideStep } from '../schemas/guide.js';
+import type { PreviewNote, TargetDaw, TrackRole } from '../schemas/midi';
+import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
+import type { StudioGuideStep } from '../schemas/guide';
 
 export interface SandboxTrackPreset {
   id: string;

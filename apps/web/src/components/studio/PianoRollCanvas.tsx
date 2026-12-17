@@ -1,0 +1,244 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Pencil, Eraser, BoxSelect, Sparkles } from 'lucide-react';
+import { Button } from '@velodeck/ui/components/button';
+import { cn } from '@velodeck/ui/lib/utils';
+import { useStudioStore } from '@/stores/use-studio-store';
+import { TRACK_COLOR_MAP } from './track-colors';
+
+type EditorTool = 'draw' | 'erase' | 'lasso';
+
+const PIANO_KEY_WIDTH = 44;
+const MIN_MIDI = 24; // C1
+const MAX_MIDI = 84; // C6
+const ROW_HEIGHT = 12;
+
+interface PianoRollCanvasProps {
+  onAskAiEditBars: (trackId: string, barStart: number, barEnd: number) => void;
+}
+
+export function PianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [tool, setTool] = useState<EditorTool>('draw');
+  const [lassoBars, setLassoBars] = useState<[number, number] | null>(null);
+
+  const tracks = useStudioStore((s) => s.tracks);
+  const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
+  const loopBars = useStudioStore((s) => s.loopBars);
+  const currentBeat = useStudioStore((s) => s.currentBeat);
+  const replaceTrackNotes = useStudioStore((s) => s.replaceTrackNotes);
+  const auditionPad = useStudioStore((s) => s.auditionPad);
+
+  const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
+  const color = activeTrack ? TRACK_COLOR_MAP[activeTrack.role].hex : '#F59E0B';
+  const totalBeats = loopBars * 4;
+  const numRows = MAX_MIDI - MIN_MIDI + 1;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container || !activeTrack) return;
+
+    const width = Math.max(container.clientWidth, 640);
+    const height = numRows * ROW_HEIGHT;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+
+    const gridW = width - PIANO_KEY_WIDTH;
+    const pxPerBeat = gridW / totalBeats;
+
+    // Grid background
+    ctx.fillStyle = '#12151B';
+    ctx.fillRect(0, 0, width, height);
+
+    // Horizontal pitch lanes & piano key rail
+    for (let p = MAX_MIDI; p >= MIN_MIDI; p--) {
+      const rowIdx = MAX_MIDI - p;
+      const y = rowIdx * ROW_HEIGHT;
+      const semitone = p % 12;
+      const isBlack = [1, 3, 6, 8, 10].includes(semitone);
+
+      ctx.fillStyle = isBlack ? '#151922' : '#181C26';
+      ctx.fillRect(PIANO_KEY_WIDTH, y, gridW, ROW_HEIGHT - 0.5);
+
+      // Piano key on left
+      ctx.fillStyle = isBlack ? '#0E1117' : '#CBD5E1';
+      ctx.fillRect(0, y, PIANO_KEY_WIDTH - 1, ROW_HEIGHT - 0.5);
+      if (semitone === 0) {
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '600 9px ui-monospace, monospace';
+        ctx.fillText(`C${Math.floor(p / 12) - 1}`, 4, y + 9);
+      }
+    }
+
+    // Vertical 16th/beat/bar lines
+    for (let step = 0; step <= totalBeats * 4; step++) {
+      const beat = step / 4;
+      const x = Math.round(PIANO_KEY_WIDTH + beat * pxPerBeat) + 0.5;
+      ctx.strokeStyle =
+        step % 16 === 0 ? '#3B4252' : step % 4 === 0 ? '#262C3A' : '#1B202A';
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+    }
+
+    // Lasso bar highlight
+    if (lassoBars) {
+      const [bStart, bEnd] = lassoBars;
+      const x1 = PIANO_KEY_WIDTH + (bStart - 1) * 4 * pxPerBeat;
+      const x2 = PIANO_KEY_WIDTH + bEnd * 4 * pxPerBeat;
+      ctx.fillStyle = 'rgba(236, 72, 153, 0.14)';
+      ctx.fillRect(x1, 0, x2 - x1, height);
+      ctx.strokeStyle = '#EC4899';
+      ctx.strokeRect(x1, 0, x2 - x1, height);
+    }
+
+    // Notes
+    for (const n of activeTrack.notes) {
+      if (n.pitch < MIN_MIDI || n.pitch > MAX_MIDI) continue;
+      const rowIdx = MAX_MIDI - n.pitch;
+      const x = PIANO_KEY_WIDTH + n.startBeat * pxPerBeat;
+      const w = Math.max(6, n.durationBeats * pxPerBeat - 1);
+      const y = rowIdx * ROW_HEIGHT + 1;
+
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, ROW_HEIGHT - 2, 2);
+      ctx.fill();
+    }
+
+    // Playhead
+    const playX = PIANO_KEY_WIDTH + currentBeat * pxPerBeat;
+    ctx.strokeStyle = '#F8FAFC';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(playX, 0);
+    ctx.lineTo(playX, height);
+    ctx.stroke();
+  }, [activeTrack, color, totalBeats, numRows, currentBeat, lassoBars]);
+
+  function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
+    if (!activeTrack || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    const pitch = MAX_MIDI - Math.floor(y / ROW_HEIGHT);
+    if (pitch < MIN_MIDI || pitch > MAX_MIDI) return;
+
+    if (x < PIANO_KEY_WIDTH) {
+      auditionPad(activeTrack.id, pitch, 100);
+      return;
+    }
+
+    const gridW = rect.width - PIANO_KEY_WIDTH;
+    const pxPerBeat = gridW / totalBeats;
+    const rawBeat = (x - PIANO_KEY_WIDTH) / pxPerBeat;
+    const snappedBeat = Math.floor(rawBeat * 4) / 4; // 1/16 snap
+
+    if (tool === 'lasso') {
+      const clickedBar = Math.max(1, Math.min(loopBars, Math.floor(rawBeat / 4) + 1));
+      setLassoBars((prev) => {
+        if (!prev) return [clickedBar, clickedBar];
+        return [Math.min(prev[0], clickedBar), Math.max(prev[1], clickedBar)];
+      });
+      return;
+    }
+
+    if (tool === 'erase') {
+      const filtered = activeTrack.notes.filter(
+        (n) =>
+          !(
+            n.pitch === pitch &&
+            rawBeat >= n.startBeat &&
+            rawBeat <= n.startBeat + n.durationBeats
+          ),
+      );
+      replaceTrackNotes(activeTrack.id, filtered);
+      return;
+    }
+
+    // Draw note
+    auditionPad(activeTrack.id, pitch, 105);
+    const exists = activeTrack.notes.some(
+      (n) => n.pitch === pitch && Math.abs(n.startBeat - snappedBeat) < 0.05,
+    );
+    if (!exists) {
+      replaceTrackNotes(activeTrack.id, [
+        ...activeTrack.notes,
+        { pitch, startBeat: snappedBeat, durationBeats: 0.5, velocity: 100 },
+      ]);
+    }
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex h-8 shrink-0 items-center justify-between border-b border-studio-border bg-studio-card px-2.5">
+        <div className="flex items-center gap-1">
+          <Button
+            size="sm"
+            variant={tool === 'draw' ? 'secondary' : 'ghost'}
+            className="h-6 gap-1 px-2 text-[11px]"
+            onClick={() => {
+              setTool('draw');
+              setLassoBars(null);
+            }}
+          >
+            <Pencil className="size-3" />
+            Draw
+          </Button>
+          <Button
+            size="sm"
+            variant={tool === 'erase' ? 'secondary' : 'ghost'}
+            className="h-6 gap-1 px-2 text-[11px]"
+            onClick={() => {
+              setTool('erase');
+              setLassoBars(null);
+            }}
+          >
+            <Eraser className="size-3" />
+            Erase
+          </Button>
+          <Button
+            size="sm"
+            variant={tool === 'lasso' ? 'secondary' : 'ghost'}
+            className={cn('h-6 gap-1 px-2 text-[11px]', tool === 'lasso' && 'text-[#EC4899]')}
+            onClick={() => setTool('lasso')}
+          >
+            <BoxSelect className="size-3" />
+            Select Bars
+          </Button>
+        </div>
+
+        {lassoBars && activeTrack && (
+          <Button
+            size="sm"
+            className="h-6 gap-1 bg-[#EC4899] px-2.5 text-[11px] font-semibold text-white hover:bg-[#EC4899]/90"
+            onClick={() => onAskAiEditBars(activeTrack.id, lassoBars[0], lassoBars[1])}
+          >
+            <Sparkles className="size-3" />
+            Ask AI to Edit Bars {lassoBars[0]}–{lassoBars[1]}
+          </Button>
+        )}
+      </div>
+
+      <div ref={containerRef} className="flex-1 overflow-auto bg-studio-bg">
+        <canvas
+          ref={canvasRef}
+          className="block cursor-crosshair"
+          onClick={handleCanvasClick}
+        />
+      </div>
+    </div>
+  );
+}

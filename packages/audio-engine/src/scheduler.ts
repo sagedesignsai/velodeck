@@ -1,6 +1,6 @@
 import type { DrumKitPatch, PreviewNote, SynthPatch, TrackRole } from '@velodeck/shared';
-import { triggerSynthNote } from './compiler.js';
-import { triggerDrumHit } from './drums.js';
+import { triggerSynthNote } from './compiler';
+import { triggerDrumHit } from './drums';
 
 export interface PlayableTrack {
   id: string;

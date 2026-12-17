@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TrackRoleSchema } from './midi.js';
+import { TrackRoleSchema } from './midi';
 
 export const StudioGuideStepSchema = z.object({
   id: z.string().min(1),

@@ -1,6 +1,6 @@
-import { triggerSynthNote } from './compiler.js';
-import { triggerDrumHit } from './drums.js';
-import type { PlayableTrack } from './scheduler.js';
+import { triggerSynthNote } from './compiler';
+import { triggerDrumHit } from './drums';
+import type { PlayableTrack } from './scheduler';
 
 /**
  * Pure TypeScript 16-bit PCM RIFF WAV encoder.
