@@ -1,0 +1,11 @@
+node_modules
+.next
+.turbo
+dist
+out
+.env
+.env.local
+.venv
+__pycache__
+*.pyc
+target/

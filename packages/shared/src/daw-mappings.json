@@ -1,0 +1,62 @@
+{
+  "fl_desktop": {
+    "label": "FL Studio (Desktop)",
+    "drumMode": "c5_stems_or_fpc",
+    "defaultRootMidi": 60,
+    "midiFormat": 0,
+    "stockPlugins": {
+      "drums": "FPC / Channel Rack Sampler",
+      "bass": "3x Osc / FLEX",
+      "chords": "FL Keys / FLEX",
+      "melody": "Sytrus / FLEX"
+    }
+  },
+  "fl_mobile": {
+    "label": "FL Studio Mobile",
+    "drumMode": "gm_or_c5_stems",
+    "defaultRootMidi": 60,
+    "midiFormat": 1,
+    "stockPlugins": {
+      "drums": "Drum Sequencer",
+      "bass": "MiniSynth / DirectWave",
+      "chords": "DirectWave / SuperSaw",
+      "melody": "MiniSynth / GMS"
+    }
+  },
+  "garageband": {
+    "label": "GarageBand",
+    "drumMode": "general_midi",
+    "gmDrumNotes": {
+      "kick": 36,
+      "snare": 38,
+      "closedHat": 42,
+      "openHat": 46,
+      "clap": 39
+    },
+    "midiFormat": 1,
+    "stockPlugins": {
+      "drums": "Drum Kit Designer / Electronic Drum Kit",
+      "bass": "Alchemy Synth / Finger Bass",
+      "chords": "Steinway Grand Piano / Vintage Electric Piano",
+      "melody": "Alchemy Synth / Retro Synth"
+    }
+  },
+  "general_midi": {
+    "label": "General MIDI",
+    "drumMode": "general_midi",
+    "gmDrumNotes": {
+      "kick": 36,
+      "snare": 38,
+      "closedHat": 42,
+      "openHat": 46,
+      "clap": 39
+    },
+    "midiFormat": 1,
+    "stockPlugins": {
+      "drums": "GM Standard Kit (Ch 10)",
+      "bass": "GM Acoustic/Synth Bass",
+      "chords": "GM Acoustic Grand Piano",
+      "melody": "GM Lead Synth"
+    }
+  }
+}
