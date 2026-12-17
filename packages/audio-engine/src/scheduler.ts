@@ -1,0 +1,165 @@
+import type { DrumKitPatch, PreviewNote, SynthPatch, TrackRole } from '@velodeck/shared';
+import { triggerSynthNote } from './compiler.js';
+import { triggerDrumHit } from './drums.js';
+
+export interface PlayableTrack {
+  id: string;
+  role: TrackRole;
+  volume: number;
+  muted: boolean;
+  solo: boolean;
+  notes: PreviewNote[];
+  synthPatch?: SynthPatch;
+  drumKit?: DrumKitPatch;
+}
+
+export interface TransportConfig {
+  bpm: number;
+  loopBars: number;
+  metronomeEnabled?: boolean;
+  onBeat?: (beat: number) => void;
+}
+
+/**
+ * Lookahead WebAudio scheduler (25ms interval, 100ms schedule-ahead window)
+ * locked to AudioContext.currentTime for sample-accurate playback.
+ */
+export class TransportScheduler {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private timerId: ReturnType<typeof setInterval> | null = null;
+  private rafId: number | null = null;
+
+  private isPlaying = false;
+  private nextNoteTime = 0;
+  private currentStep = 0; // 16th-note index
+  private config: TransportConfig = { bpm: 113, loopBars: 4 };
+  private tracks: PlayableTrack[] = [];
+
+  private ensureContext(): AudioContext {
+    if (!this.ctx) {
+      this.ctx = new AudioContext();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.85;
+      this.masterGain.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  public setTracks(tracks: PlayableTrack[]): void {
+    this.tracks = tracks;
+  }
+
+  public updateConfig(partial: Partial<TransportConfig>): void {
+    this.config = { ...this.config, ...partial };
+  }
+
+  public setMasterVolume(volume: number): void {
+    const ctx = this.ensureContext();
+    if (this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(
+        Math.max(0, Math.min(1, volume)),
+        ctx.currentTime,
+        0.015,
+      );
+    }
+  }
+
+  public auditionPad(track: PlayableTrack, midiNote: number, velocity = 108): void {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const trackGain = ctx.createGain();
+    trackGain.gain.value = track.volume;
+    trackGain.connect(this.masterGain);
+
+    if (track.role === 'drums') {
+      triggerDrumHit(ctx, trackGain, midiNote, velocity, ctx.currentTime, track.drumKit);
+    } else if (track.synthPatch) {
+      triggerSynthNote(ctx, trackGain, track.synthPatch, midiNote, velocity, ctx.currentTime, 0.35);
+    }
+  }
+
+  public start(startBeat = 0): void {
+    if (this.isPlaying) return;
+    const ctx = this.ensureContext();
+    this.isPlaying = true;
+    this.currentStep = Math.floor(startBeat * 4);
+    this.nextNoteTime = ctx.currentTime + 0.05;
+
+    this.timerId = setInterval(() => this.schedulerTick(), 25);
+    const updatePlayhead = () => {
+      if (!this.isPlaying) return;
+      this.config.onBeat?.((this.currentStep / 4) % (this.config.loopBars * 4));
+      this.rafId = requestAnimationFrame(updatePlayhead);
+    };
+    this.rafId = requestAnimationFrame(updatePlayhead);
+  }
+
+  public stop(): void {
+    this.isPlaying = false;
+    if (this.timerId) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.currentStep = 0;
+    this.config.onBeat?.(0);
+  }
+
+  private schedulerTick(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const secondsPerBeat = 60 / this.config.bpm;
+    const secondsPer16th = secondsPerBeat / 4;
+    const total16ths = this.config.loopBars * 16;
+
+    while (this.nextNoteTime < this.ctx.currentTime + 0.1) {
+      const stepBeat = (this.currentStep % total16ths) / 4;
+      this.scheduleStep(stepBeat, this.nextNoteTime, secondsPerBeat);
+      this.nextNoteTime += secondsPer16th;
+      this.currentStep = (this.currentStep + 1) % total16ths;
+    }
+  }
+
+  private scheduleStep(stepBeat: number, time: number, secondsPerBeat: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const anySolo = this.tracks.some((t) => t.solo);
+
+    for (const track of this.tracks) {
+      if (track.muted) continue;
+      if (anySolo && !track.solo) continue;
+
+      const matching = track.notes.filter(
+        (n) => n.startBeat >= stepBeat && n.startBeat < stepBeat + 0.25,
+      );
+      if (matching.length === 0) continue;
+
+      const trackGain = this.ctx.createGain();
+      trackGain.gain.value = track.volume;
+      trackGain.connect(this.masterGain);
+
+      for (const note of matching) {
+        const offsetSec = (note.startBeat - stepBeat) * secondsPerBeat;
+        const noteTime = time + offsetSec;
+        if (track.role === 'drums') {
+          triggerDrumHit(this.ctx, trackGain, note.pitch, note.velocity, noteTime, track.drumKit);
+        } else if (track.synthPatch) {
+          triggerSynthNote(
+            this.ctx,
+            trackGain,
+            track.synthPatch,
+            note.pitch,
+            note.velocity,
+            noteTime,
+            note.durationBeats * secondsPerBeat,
+          );
+        }
+      }
+    }
+  }
+}

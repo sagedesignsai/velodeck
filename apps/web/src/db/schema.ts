@@ -8,9 +8,12 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type {
+  DrumKitPatch,
   PreviewNote,
   SongSection,
   StudioGuideStep,
+  SubscriptionTier,
+  SynthPatch,
 } from '@velodeck/shared';
 
 export const targetDawEnum = pgEnum('target_daw', [
@@ -48,13 +51,16 @@ export const midiArtifacts = pgTable('midi_artifacts', {
     .notNull()
     .references(() => projects.id, { onDelete: 'cascade' }),
   packId: uuid('pack_id').notNull(),
+  parentPackId: uuid('parent_pack_id'),
   version: integer('version').notNull().default(1),
   trackRole: trackRoleEnum('track_role').notNull(),
   section: text('section').notNull().default('chorus'),
-  bars: integer('bars').notNull().default(8),
+  bars: integer('bars').notNull().default(4),
   fileName: text('file_name').notNull(),
   r2Key: text('r2_key').notNull(),
+  audioR2Key: text('audio_r2_key'),
   previewNotes: jsonb('preview_notes').$type<PreviewNote[]>().notNull().default([]),
+  synthPatch: jsonb('synth_patch').$type<SynthPatch | DrumKitPatch>(),
   dawMappingMeta: jsonb('daw_mapping_meta')
     .$type<Record<string, unknown>>()
     .notNull()
@@ -79,4 +85,13 @@ export const chatMessages = pgTable('chat_messages', {
   role: text('role').$type<'user' | 'assistant'>().notNull(),
   parts: jsonb('parts').$type<unknown[]>().notNull().default([]),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const usageLedger = pgTable('usage_ledger', {
+  userId: text('user_id').primaryKey(),
+  tier: text('tier').$type<SubscriptionTier>().notNull().default('free'),
+  periodMonth: text('period_month').notNull(), // YYYY-MM
+  aiMessagesUsed: integer('ai_messages_used').notNull().default(0),
+  midiExportsUsed: integer('midi_exports_used').notNull().default(0),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

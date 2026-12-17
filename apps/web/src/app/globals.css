@@ -5,16 +5,18 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --color-studio-bg: oklch(0.168 0.012 264);
-  --color-studio-card: oklch(0.212 0.018 264);
-  --color-studio-border: oklch(0.285 0.024 264);
+  --color-studio-bg: #12151B;
+  --color-studio-card: #1A1E26;
+  --color-studio-elevated: #232833;
+  --color-studio-border: #2E3442;
   --color-studio-fg: oklch(0.984 0.003 247.86);
   --color-studio-muted: oklch(0.704 0.022 261.32);
 
-  --color-track-drums: oklch(0.769 0.188 70.08);
-  --color-track-bass: oklch(0.606 0.25 292.72);
-  --color-track-chords: oklch(0.623 0.214 259.81);
-  --color-track-melody: oklch(0.696 0.17 162.48);
+  --color-track-drums: #F59E0B;
+  --color-track-bass: #22C55E;
+  --color-track-chords: #FB923C;
+  --color-track-melody: #EC4899;
+  --color-track-fx: #06B6D4;
 }
 
 :root {

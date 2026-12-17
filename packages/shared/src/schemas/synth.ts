@@ -1,0 +1,118 @@
+import { z } from 'zod';
+
+export const WaveformSchema = z.enum([
+  'sine',
+  'triangle',
+  'sawtooth',
+  'square',
+]);
+export type Waveform = z.infer<typeof WaveformSchema>;
+
+export const PitchEnvSchema = z.object({
+  startSemitones: z.number().min(-48).max(48),
+  decayMs: z.number().min(1).max(2000),
+});
+
+export const OscillatorConfigSchema = z.object({
+  type: WaveformSchema,
+  detuneCents: z.number().min(-100).max(100).default(0),
+  octaveOffset: z.number().int().min(-3).max(3).default(0),
+  gain: z.number().min(0).max(1).default(0.8),
+  pitchEnv: PitchEnvSchema.optional(),
+});
+export type OscillatorConfig = z.infer<typeof OscillatorConfigSchema>;
+
+export const FilterConfigSchema = z.object({
+  type: z.enum(['lowpass', 'highpass', 'bandpass']).default('lowpass'),
+  cutoffHz: z.number().min(40).max(18000).default(2400),
+  resonance: z.number().min(0.1).max(20).default(1.2),
+});
+export type FilterConfig = z.infer<typeof FilterConfigSchema>;
+
+export const EnvelopeConfigSchema = z.object({
+  attackMs: z.number().min(1).max(4000).default(10),
+  decayMs: z.number().min(1).max(6000).default(250),
+  sustain: z.number().min(0).max(1).default(0.6),
+  releaseMs: z.number().min(5).max(8000).default(220),
+});
+export type EnvelopeConfig = z.infer<typeof EnvelopeConfigSchema>;
+
+export const FxNodeSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('saturation'),
+    drive: z.number().min(0).max(1).default(0.2),
+  }),
+  z.object({
+    type: z.literal('delay'),
+    timeMs: z.number().min(20).max(1200).default(280),
+    feedback: z.number().min(0).max(0.85).default(0.3),
+    mix: z.number().min(0).max(1).default(0.2),
+  }),
+  z.object({
+    type: z.literal('reverb'),
+    decaySec: z.number().min(0.2).max(6).default(1.4),
+    mix: z.number().min(0).max(1).default(0.2),
+  }),
+]);
+export type FxNode = z.infer<typeof FxNodeSchema>;
+
+/** Normalized 0..1 macro knobs exposed in the Right Rack Sound & FX tab */
+export const SynthMacrosSchema = z.object({
+  cutoff: z.number().min(0).max(1).default(0.65),
+  punch: z.number().min(0).max(1).default(0.5),
+  decay: z.number().min(0).max(1).default(0.5),
+  drive: z.number().min(0).max(1).default(0.2),
+  space: z.number().min(0).max(1).default(0.25),
+});
+export type SynthMacros = z.infer<typeof SynthMacrosSchema>;
+
+export const SynthPatchSchema = z.object({
+  patchName: z.string().min(1).max(64),
+  engine: z.enum(['fm_subtractive', 'drum_kit']).default('fm_subtractive'),
+  oscillators: z.array(OscillatorConfigSchema).min(1).max(4),
+  filter: FilterConfigSchema,
+  envelope: EnvelopeConfigSchema,
+  fx: z.array(FxNodeSchema).default([]),
+  macros: SynthMacrosSchema.default({
+    cutoff: 0.65,
+    punch: 0.5,
+    decay: 0.5,
+    drive: 0.2,
+    space: 0.25,
+  }),
+});
+export type SynthPatch = z.infer<typeof SynthPatchSchema>;
+
+export const DrumVoiceTypeSchema = z.enum([
+  'kick',
+  'snare',
+  'clap',
+  'closedHat',
+  'openHat',
+  'perc',
+  'logDrum',
+]);
+export type DrumVoiceType = z.infer<typeof DrumVoiceTypeSchema>;
+
+export const DrumPadConfigSchema = z.object({
+  midiNote: z.number().int().min(0).max(127),
+  label: z.string().min(1).max(24),
+  voice: DrumVoiceTypeSchema,
+  pitchHz: z.number().min(30).max(8000).optional(),
+  decayMs: z.number().min(15).max(1500).default(180),
+  tone: z.number().min(0).max(1).default(0.5),
+});
+export type DrumPadConfig = z.infer<typeof DrumPadConfigSchema>;
+
+export const DrumKitPatchSchema = z.object({
+  kitName: z.string().min(1).max(64),
+  pads: z.array(DrumPadConfigSchema).min(1).max(16),
+  macros: SynthMacrosSchema.default({
+    cutoff: 0.75,
+    punch: 0.7,
+    decay: 0.45,
+    drive: 0.25,
+    space: 0.15,
+  }),
+});
+export type DrumKitPatch = z.infer<typeof DrumKitPatchSchema>;
