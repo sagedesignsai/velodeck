@@ -30,9 +30,8 @@ export interface DrumPadStageProps {
 
 const FLASH_MS = 190;
 const COLUMNS = 4;
-const PAD_GAP = 8;
-const PAD_PADDING = 12;
-const MAX_PAD_HEIGHT = 68;
+const PAD_GAP = 12;
+const PAD_PADDING = 16;
 const MIN_PAD_HEIGHT = 40;
 
 interface PadNode {
@@ -76,12 +75,13 @@ export function DrumPadStage(props: DrumPadStageProps) {
     const rows = Math.max(1, Math.ceil(padCount / COLUMNS));
     const availableWidth = Math.max(80, size.width - PAD_PADDING * 2);
     const availableHeight = Math.max(80, size.height - PAD_PADDING * 2);
-    const maxGridWidth = Math.min(availableWidth, 560);
-    const cellWidth = Math.max(40, (maxGridWidth - PAD_GAP * (COLUMNS - 1)) / COLUMNS);
-    const cellHeight = clamp(
-      (availableHeight - PAD_GAP * (rows - 1)) / rows,
+    const cellWidth = Math.max(
       MIN_PAD_HEIGHT,
-      MAX_PAD_HEIGHT,
+      (availableWidth - PAD_GAP * (COLUMNS - 1)) / COLUMNS,
+    );
+    const cellHeight = Math.max(
+      MIN_PAD_HEIGHT,
+      (availableHeight - PAD_GAP * (rows - 1)) / rows,
     );
     const gridWidth = COLUMNS * cellWidth + PAD_GAP * (COLUMNS - 1);
     const gridHeight = rows * cellHeight + PAD_GAP * (rows - 1);
@@ -108,10 +108,14 @@ export function DrumPadStage(props: DrumPadStageProps) {
       node.y = rect.y;
       node.w = rect.w;
       node.h = rect.h;
-      node.keyText.x = rect.x + 8;
-      node.keyText.y = rect.y + 7;
-      node.labelText.x = rect.x + 8;
-      node.labelText.y = rect.y + rect.h - 21;
+      const keyFontSize = clamp(rect.h * 0.13, 10, 16);
+      const labelFontSize = clamp(rect.h * 0.17, 12, 24);
+      node.keyText.style.fontSize = keyFontSize;
+      node.keyText.x = rect.x + 14;
+      node.keyText.y = rect.y + 12;
+      node.labelText.style.fontSize = labelFontSize;
+      node.labelText.x = rect.x + 14;
+      node.labelText.y = rect.y + rect.h - labelFontSize - 14;
     });
   }
 

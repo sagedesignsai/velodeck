@@ -124,6 +124,8 @@ export interface StudioState {
     notes: PreviewNote[],
   ) => void;
   addTrack: (role: TrackRole) => void;
+  duplicateTrack: (trackId: string) => void;
+  deleteTrack: (trackId: string) => void;
   addArrangementClip: (trackId: string) => void;
   moveClip: (trackId: string, clipId: string, startBeat: number) => void;
   trimClip: (
@@ -450,6 +452,63 @@ export const useStudioStore = create<StudioState>((set, get) => {
         tracks,
         selectedTrackId: trackId,
         selectedClipId: track.arrangementClips![0]!.id,
+        isDirty: true,
+      });
+    },
+    duplicateTrack: (trackId) => {
+      const currentTracks = get().tracks;
+      const sourceIndex = currentTracks.findIndex((track) => track.id === trackId);
+      const source = currentTracks[sourceIndex];
+      if (!source) return;
+
+      const duplicateId = crypto.randomUUID();
+      const duplicate: SandboxTrackPreset = {
+        ...structuredClone(source),
+        id: duplicateId,
+        name: `${source.name} Copy`,
+        fileName: `${String(currentTracks.length + 1).padStart(2, '0')}_${source.role}.mid`,
+        arrangementClips: source.arrangementClips?.map((clip) => ({
+          ...structuredClone(clip),
+          id: crypto.randomUUID(),
+        })),
+      };
+      recordEdit();
+      const tracks = [
+        ...currentTracks.slice(0, sourceIndex + 1),
+        duplicate,
+        ...currentTracks.slice(sourceIndex + 1),
+      ];
+      scheduler.setTracks(tracks);
+      set({
+        tracks,
+        selectedTrackId: duplicateId,
+        selectedClipId: duplicate.arrangementClips?.[0]?.id ?? null,
+        isDirty: true,
+      });
+    },
+    deleteTrack: (trackId) => {
+      const currentTracks = get().tracks;
+      if (currentTracks.length <= 1) return;
+      const sourceIndex = currentTracks.findIndex((track) => track.id === trackId);
+      if (sourceIndex < 0) return;
+
+      recordEdit();
+      const tracks = currentTracks.filter((track) => track.id !== trackId);
+      const selectedWasDeleted = get().selectedTrackId === trackId;
+      const nextSelectedTrack = selectedWasDeleted
+        ? tracks[Math.min(sourceIndex, tracks.length - 1)]!
+        : tracks.find((track) => track.id === get().selectedTrackId) ?? tracks[0]!;
+      const selectedClipId =
+        nextSelectedTrack.arrangementClips?.find(
+          (clip) => clip.id === get().selectedClipId,
+        )?.id ??
+        nextSelectedTrack.arrangementClips?.[0]?.id ??
+        null;
+      scheduler.setTracks(tracks);
+      set({
+        tracks,
+        selectedTrackId: nextSelectedTrack.id,
+        selectedClipId,
         isDirty: true,
       });
     },

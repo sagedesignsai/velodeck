@@ -41,6 +41,8 @@ export class TransportScheduler {
 
   private isPlaying = false;
   private nextNoteTime = 0;
+  private playbackStartTime = 0;
+  private playbackStartBeat = 0;
   private currentStep = 0; // 16th-note index
   private config: TransportConfig = { bpm: 113, loopBars: 4 };
   private arrangementBars = 1;
@@ -82,6 +84,10 @@ export class TransportScheduler {
   }
 
   public updateConfig(partial: Partial<TransportConfig>): void {
+    if (this.isPlaying && this.ctx && partial.bpm !== undefined) {
+      this.playbackStartBeat = this.getCurrentPlayheadBeat();
+      this.playbackStartTime = this.ctx.currentTime;
+    }
     this.config = { ...this.config, ...partial };
     this.refreshPlaybackBars();
   }
@@ -92,6 +98,13 @@ export class TransportScheduler {
 
   private refreshPlaybackBars(): void {
     this.playbackBars = Math.max(this.config.loopBars, this.arrangementBars);
+  }
+
+  private getCurrentPlayheadBeat(): number {
+    if (!this.ctx) return this.playbackStartBeat;
+    const elapsedSec = Math.max(0, this.ctx.currentTime - this.playbackStartTime);
+    const elapsedBeats = elapsedSec * (this.config.bpm / 60);
+    return (this.playbackStartBeat + elapsedBeats) % (this.playbackBars * 4);
   }
 
   public setMasterVolume(volume: number): void {
@@ -124,12 +137,14 @@ export class TransportScheduler {
     const ctx = this.ensureContext();
     this.isPlaying = true;
     this.currentStep = Math.floor(startBeat * 4);
-    this.nextNoteTime = ctx.currentTime + 0.05;
+    this.playbackStartBeat = startBeat;
+    this.playbackStartTime = ctx.currentTime + 0.05;
+    this.nextNoteTime = this.playbackStartTime;
 
     this.timerId = setInterval(() => this.schedulerTick(), 25);
     const updatePlayhead = () => {
       if (!this.isPlaying) return;
-      this.config.onBeat?.((this.currentStep / 4) % (this.playbackBars * 4));
+      this.config.onBeat?.(this.getCurrentPlayheadBeat());
       this.rafId = requestAnimationFrame(updatePlayhead);
     };
     this.rafId = requestAnimationFrame(updatePlayhead);

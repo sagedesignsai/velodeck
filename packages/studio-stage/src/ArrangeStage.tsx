@@ -53,6 +53,7 @@ export interface ArrangeStageProps {
   ) => void;
   onDuplicateClip: (trackId: string, clipId: string) => void;
   onDeleteClip: (trackId: string, clipId: string) => void;
+  onContextMenu?: (trackId: string, clipId: string | null) => void;
   onOpenTrack?: (trackId: string) => void;
   className?: string;
 }
@@ -814,6 +815,14 @@ export function ArrangeStage(props: ArrangeStageProps) {
 
   function handleContextMenu(event: MouseEvent): void {
     event.preventDefault();
+    const { x, y } = getPoint(event);
+    const layout = getLayout();
+    const track = propsRef.current.tracks[rowAtY(y, layout)];
+    if (!track) return;
+    const hit = findClipAt(x, y, layout);
+    propsRef.current.onSelectTrack(track.id);
+    propsRef.current.onSelectClip(hit?.clip.id ?? null);
+    propsRef.current.onContextMenu?.(track.id, hit?.clip.id ?? null);
   }
 
   function handleKeyDown(event: KeyboardEvent): void {

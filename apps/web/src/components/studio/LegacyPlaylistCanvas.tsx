@@ -2,6 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
+import { Copy, ExternalLink, Trash2 } from 'lucide-react';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@velodeck/ui/components/context-menu';
 import { getArrangementClipPatternNotes } from '@velodeck/shared';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
 import { getThemeColor, TRACK_COLOR_MAP } from './track-colors';
@@ -18,13 +26,22 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 800, height: 300 });
+  const [contextTarget, setContextTarget] = useState<{
+    trackId: string;
+    clipId: string | null;
+  } | null>(null);
 
   const tracks = useStudioStore((s) => s.tracks);
   const { resolvedTheme } = useTheme();
   const loopBars = useStudioStore((s) => s.loopBars);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const selectTrack = useStudioStore((s) => s.selectTrack);
+  const selectClip = useStudioStore((s) => s.selectClip);
   const seekToBeat = useStudioStore((s) => s.seekToBeat);
+  const duplicateClip = useStudioStore((s) => s.duplicateClip);
+  const deleteClip = useStudioStore((s) => s.deleteClip);
+  const duplicateTrack = useStudioStore((s) => s.duplicateTrack);
+  const deleteTrack = useStudioStore((s) => s.deleteTrack);
   const arrangementBeats = tracks.reduce(
     (end, track) =>
       Math.max(
@@ -193,39 +210,105 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
   }, [tracks, arrangementBeats, selectedTrackId, size, resolvedTheme]);
 
   return (
-    <div
-      ref={containerRef}
-      className="relative flex-1 overflow-auto bg-studio-bg select-none"
-      onClick={(e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const relX = e.clientX - rect.left + e.currentTarget.scrollLeft;
-        const relY = e.clientY - rect.top + e.currentTarget.scrollTop;
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={
+          <div
+            ref={containerRef}
+            className="relative flex-1 overflow-auto bg-studio-bg select-none"
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const relX = e.clientX - rect.left + e.currentTarget.scrollLeft;
+              const relY = e.clientY - rect.top + e.currentTarget.scrollTop;
 
-        if (relY <= HEADER_HEIGHT) {
-          const width = Math.max(size.width, 320);
-          const beat = Math.floor(((relX / width) * arrangementBeats) * 4) / 4;
-          seekToBeat(beat);
-          return;
+              if (relY <= HEADER_HEIGHT) {
+                const width = Math.max(size.width, 320);
+                const beat = Math.floor(((relX / width) * arrangementBeats) * 4) / 4;
+                seekToBeat(beat);
+                return;
+              }
+
+              const idx = Math.floor((relY - HEADER_HEIGHT) / ROW_HEIGHT);
+              const clickedTrack = tracks[idx];
+              if (clickedTrack) selectTrack(clickedTrack.id);
+            }}
+            onContextMenu={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const relX = e.clientX - rect.left + e.currentTarget.scrollLeft;
+              const relY = e.clientY - rect.top + e.currentTarget.scrollTop;
+              if (relY <= HEADER_HEIGHT) return;
+
+              const idx = Math.floor((relY - HEADER_HEIGHT) / ROW_HEIGHT);
+              const clickedTrack = tracks[idx];
+              if (!clickedTrack) return;
+              const beat = (relX / Math.max(size.width, 320)) * arrangementBeats;
+              const clip = (clickedTrack.arrangementClips ?? []).find(
+                (item) => beat >= item.startBeat && beat < item.startBeat + item.lengthBeats,
+              );
+              selectTrack(clickedTrack.id);
+              selectClip(clip?.id ?? null);
+              setContextTarget({ trackId: clickedTrack.id, clipId: clip?.id ?? null });
+            }}
+            onDoubleClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const relY = e.clientY - rect.top + e.currentTarget.scrollTop;
+              if (relY <= HEADER_HEIGHT) return;
+              const idx = Math.floor((relY - HEADER_HEIGHT) / ROW_HEIGHT);
+              const clickedTrack = tracks[idx];
+              if (clickedTrack) onOpenTrack?.(clickedTrack.id);
+            }}
+          />
         }
-
-        const idx = Math.floor((relY - HEADER_HEIGHT) / ROW_HEIGHT);
-        const clickedTrack = tracks[idx];
-        if (clickedTrack) selectTrack(clickedTrack.id);
-      }}
-      onDoubleClick={(e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const relY = e.clientY - rect.top + e.currentTarget.scrollTop;
-        if (relY <= HEADER_HEIGHT) return;
-        const idx = Math.floor((relY - HEADER_HEIGHT) / ROW_HEIGHT);
-        const clickedTrack = tracks[idx];
-        if (clickedTrack) onOpenTrack?.(clickedTrack.id);
-      }}
-    >
-      <canvas ref={canvasRef} className="block" />
-      <div
-        ref={playheadRef}
-        className="pointer-events-none absolute top-0 bottom-0 left-0 w-[1.5px] bg-studio-fg will-change-transform"
-      />
-    </div>
+      >
+        <canvas ref={canvasRef} className="block" />
+        <div
+          ref={playheadRef}
+          className="pointer-events-none absolute top-0 bottom-0 left-0 w-[1.5px] bg-studio-fg will-change-transform"
+        />
+      </ContextMenuTrigger>
+      {contextTarget && (
+        <ContextMenuContent className="w-44 border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl">
+          {contextTarget.clipId ? (
+            <>
+              <ContextMenuItem onClick={() => onOpenTrack?.(contextTarget.trackId)}>
+                <ExternalLink className="size-3.5" />
+                Open in Shape
+              </ContextMenuItem>
+              <ContextMenuSeparator className="my-1 bg-studio-border" />
+              <ContextMenuItem
+                onClick={() =>
+                  duplicateClip(contextTarget.trackId, contextTarget.clipId!)
+                }
+              >
+                <Copy className="size-3.5" />
+                Duplicate clip
+              </ContextMenuItem>
+              <ContextMenuItem
+                variant="destructive"
+                onClick={() => deleteClip(contextTarget.trackId, contextTarget.clipId!)}
+              >
+                <Trash2 className="size-3.5" />
+                Delete clip
+              </ContextMenuItem>
+            </>
+          ) : (
+            <>
+              <ContextMenuItem onClick={() => duplicateTrack(contextTarget.trackId)}>
+                <Copy className="size-3.5" />
+                Duplicate track
+              </ContextMenuItem>
+              <ContextMenuItem
+                variant="destructive"
+                disabled={tracks.length <= 1}
+                onClick={() => deleteTrack(contextTarget.trackId)}
+              >
+                <Trash2 className="size-3.5" />
+                Delete track
+              </ContextMenuItem>
+            </>
+          )}
+        </ContextMenuContent>
+      )}
+    </ContextMenu>
   );
 }
