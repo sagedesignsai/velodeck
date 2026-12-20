@@ -25,6 +25,17 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const selectTrack = useStudioStore((s) => s.selectTrack);
   const seekToBeat = useStudioStore((s) => s.seekToBeat);
+  const arrangementBeats = tracks.reduce(
+    (end, track) =>
+      Math.max(
+        end,
+        track.bars * 4,
+        ...(track.arrangementClips ?? []).map(
+          (clip) => clip.startBeat + clip.lengthBeats,
+        ),
+      ),
+    loopBars * 4,
+  );
 
   useEffect(() => {
     const container = containerRef.current;
@@ -42,7 +53,7 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
   // 60fps GPU-accelerated playhead without React re-renders
   useEffect(() => {
     const totalBeats = Math.max(
-      loopBars * 4,
+      arrangementBeats,
       ...tracks.flatMap((track) =>
         (track.arrangementClips ?? []).map(
           (clip) => clip.startBeat + clip.lengthBeats,
@@ -56,7 +67,7 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
       const x = (beat / totalBeats) * width;
       el.style.transform = `translate3d(${x}px, 0, 0)`;
     });
-  }, [loopBars, size.width]);
+  }, [arrangementBeats, size.width]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -89,7 +100,7 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
     ctx.lineTo(width, HEADER_HEIGHT);
     ctx.stroke();
 
-    const totalBeats = loopBars * 4;
+    const totalBeats = arrangementBeats;
     const pxPerBeat = width / totalBeats;
 
     for (let beat = 0; beat <= totalBeats; beat++) {
@@ -179,7 +190,7 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
         }
       });
     });
-  }, [tracks, loopBars, selectedTrackId, size, resolvedTheme]);
+  }, [tracks, arrangementBeats, selectedTrackId, size, resolvedTheme]);
 
   return (
     <div
@@ -192,7 +203,7 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
 
         if (relY <= HEADER_HEIGHT) {
           const width = Math.max(size.width, 320);
-          const beat = Math.floor(((relX / width) * loopBars * 4) * 4) / 4;
+          const beat = Math.floor(((relX / width) * arrangementBeats) * 4) / 4;
           seekToBeat(beat);
           return;
         }

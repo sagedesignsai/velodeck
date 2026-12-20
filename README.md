@@ -77,6 +77,8 @@ the selected track. Selecting a clip and opening Shape edits that clip's own not
 pattern; duplicating a clip copies the pattern so variations stay independent. In
 the piano roll, arrow keys, `[`/`]`, and `Delete` edit the selected note. Record
 starts playback and captures quantized drum-pad hits into the selected drum clip.
+Playback and WAV export extend through the full arrangement when clips run past the
+configured loop length.
 
 The Pixi stages use a subtle vignette/grain ambience layer so the WebGL canvas sits
 inside the same cinematic studio surface as the surrounding chrome. The Co-Producer

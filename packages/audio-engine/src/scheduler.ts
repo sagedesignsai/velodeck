@@ -12,6 +12,7 @@ import { expandArrangementNotes } from './midi-export';
 export interface PlayableTrack {
   id: string;
   role: TrackRole;
+  bars?: number;
   volume: number;
   muted: boolean;
   solo: boolean;
@@ -42,6 +43,8 @@ export class TransportScheduler {
   private nextNoteTime = 0;
   private currentStep = 0; // 16th-note index
   private config: TransportConfig = { bpm: 113, loopBars: 4 };
+  private arrangementBars = 1;
+  private playbackBars = 4;
   private tracks: PlayableTrack[] = [];
 
   private ensureContext(): AudioContext {
@@ -58,6 +61,19 @@ export class TransportScheduler {
   }
 
   public setTracks(tracks: PlayableTrack[]): void {
+    const arrangementEndBeat = tracks.reduce(
+      (end, track) =>
+        Math.max(
+          end,
+          (track.bars ?? 0) * 4,
+          ...(track.arrangementClips ?? []).map(
+            (clip) => clip.startBeat + clip.lengthBeats,
+          ),
+        ),
+      this.config.loopBars * 4,
+    );
+    this.arrangementBars = Math.ceil(arrangementEndBeat / 4);
+    this.refreshPlaybackBars();
     this.tracks = tracks.map((track) => ({
       ...track,
       notes: expandArrangementNotes(track.notes, track.arrangementClips),
@@ -67,6 +83,15 @@ export class TransportScheduler {
 
   public updateConfig(partial: Partial<TransportConfig>): void {
     this.config = { ...this.config, ...partial };
+    this.refreshPlaybackBars();
+  }
+
+  public getPlaybackLengthBeats(): number {
+    return this.playbackBars * 4;
+  }
+
+  private refreshPlaybackBars(): void {
+    this.playbackBars = Math.max(this.config.loopBars, this.arrangementBars);
   }
 
   public setMasterVolume(volume: number): void {
@@ -104,7 +129,7 @@ export class TransportScheduler {
     this.timerId = setInterval(() => this.schedulerTick(), 25);
     const updatePlayhead = () => {
       if (!this.isPlaying) return;
-      this.config.onBeat?.((this.currentStep / 4) % (this.config.loopBars * 4));
+      this.config.onBeat?.((this.currentStep / 4) % (this.playbackBars * 4));
       this.rafId = requestAnimationFrame(updatePlayhead);
     };
     this.rafId = requestAnimationFrame(updatePlayhead);
@@ -128,7 +153,7 @@ export class TransportScheduler {
     if (!this.ctx || !this.masterGain) return;
     const secondsPerBeat = 60 / this.config.bpm;
     const secondsPer16th = secondsPerBeat / 4;
-    const total16ths = this.config.loopBars * 16;
+    const total16ths = this.playbackBars * 16;
 
     while (this.nextNoteTime < this.ctx.currentTime + 0.1) {
       const stepBeat = (this.currentStep % total16ths) / 4;

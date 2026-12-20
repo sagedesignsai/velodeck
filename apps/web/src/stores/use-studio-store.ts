@@ -674,7 +674,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     seekToBeat: (beat) => {
-      const clamped = Math.max(0, Math.min(get().loopBars * 4 - 0.25, beat));
+      const clamped = Math.max(
+        0,
+        Math.min(scheduler.getPlaybackLengthBeats() - 0.25, beat),
+      );
       liveBeat = clamped;
       for (const listener of playheadListeners) listener(clamped);
       set({ currentBeat: Math.floor(clamped) });

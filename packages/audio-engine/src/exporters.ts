@@ -68,9 +68,13 @@ export async function renderTrackOffline(
   const secondsPerBeat = 60 / bpm;
   const tailSec = 1.0;
   const notes = expandArrangementNotes(track.notes, track.arrangementClips);
+  const arrangementEndBeat = (track.arrangementClips ?? []).reduce(
+    (end, clip) => Math.max(end, clip.startBeat + clip.lengthBeats),
+    0,
+  );
   const endBeat = notes.reduce(
     (end, note) => Math.max(end, note.startBeat + note.durationBeats),
-    bars * 4,
+    Math.max(bars * 4, arrangementEndBeat),
   );
   const durationSec = endBeat * secondsPerBeat + tailSec;
   const ctx = new OfflineAudioContext(2, Math.ceil(durationSec * sampleRate), sampleRate);
