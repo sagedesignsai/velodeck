@@ -1,4 +1,8 @@
-import type { ArrangementClip, PreviewNote } from '@velodeck/shared';
+import {
+  getArrangementClipPatternNotes,
+  type ArrangementClip,
+  type PreviewNote,
+} from '@velodeck/shared';
 
 const TICKS_PER_BEAT = 480;
 
@@ -95,16 +99,10 @@ export function expandArrangementNotes(
   if (!clips) return notes;
   return clips
     .flatMap((clip) =>
-      notes
-        .filter(
-          (note) =>
-            note.startBeat >= clip.sourceStartBeat &&
-            note.startBeat < clip.sourceStartBeat + clip.lengthBeats,
-        )
-        .map((note) => ({
-          ...note,
-          startBeat: clip.startBeat + note.startBeat - clip.sourceStartBeat,
-        })),
+      getArrangementClipPatternNotes(notes, clip).map((note) => ({
+        ...note,
+        startBeat: clip.startBeat + note.startBeat,
+      })),
     )
     .sort((a, b) => a.startBeat - b.startBeat);
 }

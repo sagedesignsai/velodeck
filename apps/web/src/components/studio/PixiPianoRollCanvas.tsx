@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { Pencil, Eraser, BoxSelect, Sparkles, Lock } from 'lucide-react';
+import { getArrangementClipPatternNotes } from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
 import { cn } from '@velodeck/ui/lib/utils';
 import { PianoRollStage, type StageEditorTool } from '@velodeck/studio-stage';
@@ -24,17 +25,32 @@ export function PixiPianoRollCanvas({ onAskAiEditBars }: PixiPianoRollCanvasProp
 
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
+  const selectedClipId = useStudioStore((s) => s.selectedClipId);
   const loopBars = useStudioStore((s) => s.loopBars);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
   const replaceTrackNotes = useStudioStore((s) => s.replaceTrackNotes);
+  const replaceArrangementClipNotes = useStudioStore(
+    (s) => s.replaceArrangementClipNotes,
+  );
   const auditionPad = useStudioStore((s) => s.auditionPad);
 
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
+  const activeClip = activeTrack?.arrangementClips?.find(
+    (clip) => clip.id === selectedClipId,
+  );
+  const activeNotes = activeTrack
+    ? activeClip
+      ? getArrangementClipPatternNotes(activeTrack.notes, activeClip)
+      : activeTrack.notes
+    : [];
+  const editorLoopBars = activeClip
+    ? Math.max(1, Math.ceil(activeClip.lengthBeats / 4))
+    : loopBars;
 
   useEffect(() => {
     setLassoBars(null);
-  }, [selectedTrackId]);
+  }, [selectedTrackId, selectedClipId]);
 
   if (!activeTrack) {
     return (
@@ -120,10 +136,10 @@ export function PixiPianoRollCanvas({ onAskAiEditBars }: PixiPianoRollCanvasProp
 
       <div className="relative min-h-0 flex-1">
         <PianoRollStage
-          notes={activeTrack.notes}
+          notes={activeNotes}
           accentVar={TRACK_COLOR_MAP[activeTrack.role].cssVar}
           drumMode={activeTrack.role === 'drums'}
-          loopBars={loopBars}
+          loopBars={editorLoopBars}
           musicalKey={musicalKey}
           scale={scale}
           tool={tool}
@@ -132,7 +148,11 @@ export function PixiPianoRollCanvas({ onAskAiEditBars }: PixiPianoRollCanvasProp
           themeKey={resolvedTheme ?? 'dark'}
           autoCenterKey={selectedTrackId}
           subscribePlayhead={subscribePlayhead}
-          onNotesChange={(notes) => replaceTrackNotes(activeTrack.id, notes)}
+          onNotesChange={(notes) =>
+            activeClip
+              ? replaceArrangementClipNotes(activeTrack.id, activeClip.id, notes)
+              : replaceTrackNotes(activeTrack.id, notes)
+          }
           onAudition={(pitch, velocity) => auditionPad(activeTrack.id, pitch, velocity)}
           onLassoChange={setLassoBars}
         />

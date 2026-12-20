@@ -31,6 +31,7 @@ export interface ArrangeClip {
   startBeat: number;
   lengthBeats: number;
   sourceStartBeat: number;
+  notes?: readonly StageNote[];
 }
 
 export interface ArrangeStageProps {
@@ -482,7 +483,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
           });
 
         const sourceEndBeat = sourceStartBeat + clipLengthBeats;
-        const clipNotes = track.notes.filter(
+        const clipNotes = (clip.notes ?? track.notes).filter(
           (note) =>
             note.startBeat >= sourceStartBeat &&
             note.startBeat < sourceEndBeat,

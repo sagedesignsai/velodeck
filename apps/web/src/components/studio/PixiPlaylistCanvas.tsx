@@ -34,6 +34,7 @@ export function PixiPlaylistCanvas({ onOpenTrack }: PixiPlaylistCanvasProps) {
         clips: (track.arrangementClips ?? []).map((clip) => ({
           ...clip,
           sourceStartBeat: clip.sourceStartBeat ?? 0,
+          notes: clip.notes ?? track.notes,
         })),
         muted: track.muted,
         solo: track.solo,

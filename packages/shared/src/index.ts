@@ -1,5 +1,6 @@
 import dawMappings from './daw-mappings.json' with { type: 'json' };
 
+export * from './arrangement';
 export * from './schemas/midi';
 export * from './schemas/synth';
 export * from './schemas/guide';

@@ -42,4 +42,25 @@ describe('expandArrangementNotes', () => {
 
     expect(expandArrangementNotes(notes, [])).toEqual([]);
   });
+
+  it('uses independent clip patterns when present', () => {
+    const trackNotes = [
+      { pitch: 36, startBeat: 0, durationBeats: 0.5, velocity: 100 },
+    ];
+    const clipNotes = [
+      { pitch: 42, startBeat: 0.5, durationBeats: 0.25, velocity: 80 },
+    ];
+
+    expect(
+      expandArrangementNotes(trackNotes, [
+        {
+          id: 'clip-independent',
+          startBeat: 8,
+          lengthBeats: 4,
+          sourceStartBeat: 0,
+          notes: clipNotes,
+        },
+      ]),
+    ).toEqual([{ ...clipNotes[0]!, startBeat: 8.5 }]);
+  });
 });

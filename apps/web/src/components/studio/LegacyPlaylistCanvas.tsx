@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
+import { getArrangementClipPatternNotes } from '@velodeck/shared';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
 import { getThemeColor, TRACK_COLOR_MAP } from './track-colors';
 
@@ -159,11 +160,7 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
           clipY + 13,
         );
 
-        const clipNotes = track.notes.filter(
-          (note) =>
-            note.startBeat >= clip.sourceStartBeat &&
-            note.startBeat < clip.sourceStartBeat + clip.lengthBeats,
-        );
+        const clipNotes = getArrangementClipPatternNotes(track.notes, clip);
         if (clipNotes.length > 0) {
           const pitches = clipNotes.map((n) => n.pitch);
           const minP = Math.min(...pitches);
@@ -173,7 +170,7 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
 
           ctx.fillStyle = track.muted ? themeColor('--studio-muted') : color;
           for (const n of clipNotes) {
-            const nx = clipX + (n.startBeat - clip.sourceStartBeat) * pxPerBeat;
+            const nx = clipX + n.startBeat * pxPerBeat;
             const nw = Math.max(2, n.durationBeats * pxPerBeat - 1);
             const normY = 1 - (n.pitch - minP) / (maxP - minP);
             const ny = noteAreaTop + normY * Math.max(4, noteAreaH - 3);

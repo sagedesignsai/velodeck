@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import {
   DEMO_AMAPIANO_113BPM,
   getVibeStarterPreset,
+  getArrangementClipPatternNotes,
   type ArrangementClip,
   type PreviewNote,
   type SandboxTrackPreset,
@@ -117,6 +118,11 @@ export interface StudioState {
   setGuideSteps: (steps: StudioGuideStep[]) => void;
   setTracks: (tracks: SandboxTrackPreset[]) => void;
   selectClip: (clipId: string | null) => void;
+  replaceArrangementClipNotes: (
+    trackId: string,
+    clipId: string,
+    notes: PreviewNote[],
+  ) => void;
   addTrack: (role: TrackRole) => void;
   addArrangementClip: (trackId: string) => void;
   moveClip: (trackId: string, clipId: string, startBeat: number) => void;
@@ -447,18 +453,25 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
       const clips = currentTrack.arrangementClips ?? [];
       const clipLength = Math.max(4, Math.min(64, currentTrack.bars * 4));
+      const selectedSourceClip =
+        clips.find((clip) => clip.id === get().selectedClipId) ?? clips[0];
+      const clipNotes = selectedSourceClip
+        ? getArrangementClipPatternNotes(currentTrack.notes, selectedSourceClip)
+        : currentTrack.notes;
+      const nextClipLength = selectedSourceClip?.lengthBeats ?? clipLength;
       const arrangementEnd = clips.reduce(
         (end, clip) => Math.max(end, clip.startBeat + clip.lengthBeats),
         0,
       );
       const startBeat = Math.ceil(arrangementEnd / 4) * 4;
-      if (startBeat + clipLength > MAX_ARRANGEMENT_BEATS) return;
+      if (startBeat + nextClipLength > MAX_ARRANGEMENT_BEATS) return;
 
       const clip: ArrangementClip = {
         id: crypto.randomUUID(),
         startBeat,
-        lengthBeats: clipLength,
+        lengthBeats: nextClipLength,
         sourceStartBeat: 0,
+        notes: structuredClone(clipNotes),
       };
       recordEdit();
       const tracks = get().tracks.map((track) =>
@@ -473,6 +486,34 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedClipId: clip.id,
         isDirty: true,
       });
+    },
+    replaceArrangementClipNotes: (trackId, clipId, notes) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      const clip = track?.arrangementClips?.find((item) => item.id === clipId);
+      if (!clip) return;
+      if (JSON.stringify(clip.notes) === JSON.stringify(notes) && clip.sourceStartBeat === 0) {
+        return;
+      }
+
+      recordEdit();
+      const tracks = get().tracks.map((item) =>
+        item.id === trackId
+          ? {
+              ...item,
+              arrangementClips: item.arrangementClips?.map((arrangementClip) =>
+                arrangementClip.id === clipId
+                  ? {
+                      ...arrangementClip,
+                      sourceStartBeat: 0,
+                      notes: structuredClone(notes),
+                    }
+                  : arrangementClip,
+              ),
+            }
+          : item,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
     },
     moveClip: (trackId, clipId, startBeat) => {
       const current = get().tracks.find((track) => track.id === trackId);
@@ -803,9 +844,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
         const kept = t.notes.filter(
           (n) => n.startBeat < startBeat || n.startBeat >= endBeat,
         );
+        const notes = [...kept, ...newNotes].sort((a, b) => a.startBeat - b.startBeat);
         return {
           ...t,
-          notes: [...kept, ...newNotes].sort((a, b) => a.startBeat - b.startBeat),
+          notes,
         };
       });
 

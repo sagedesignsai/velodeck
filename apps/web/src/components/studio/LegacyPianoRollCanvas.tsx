@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Eraser, BoxSelect, Sparkles, Lock } from 'lucide-react';
 import { useTheme } from 'next-themes';
+import { getArrangementClipPatternNotes } from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
 import { cn } from '@velodeck/ui/lib/utils';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
@@ -51,14 +52,29 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
 
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
+  const selectedClipId = useStudioStore((s) => s.selectedClipId);
   const loopBars = useStudioStore((s) => s.loopBars);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
   const replaceTrackNotes = useStudioStore((s) => s.replaceTrackNotes);
+  const replaceArrangementClipNotes = useStudioStore(
+    (s) => s.replaceArrangementClipNotes,
+  );
   const auditionPad = useStudioStore((s) => s.auditionPad);
 
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
-  const totalBeats = loopBars * 4;
+  const activeClip = activeTrack?.arrangementClips?.find(
+    (clip) => clip.id === selectedClipId,
+  );
+  const activeNotes = activeTrack
+    ? activeClip
+      ? getArrangementClipPatternNotes(activeTrack.notes, activeClip)
+      : activeTrack.notes
+    : [];
+  const editorLoopBars = activeClip
+    ? Math.max(1, Math.ceil(activeClip.lengthBeats / 4))
+    : loopBars;
+  const totalBeats = editorLoopBars * 4;
   const numRows = MAX_MIDI - MIN_MIDI + 1;
 
   const allowedSemitones = useMemo(() => {
@@ -95,7 +111,7 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
     const container = containerRef.current;
     if (!container || !activeTrack) return;
 
-    const pitches = activeTrack.notes.map((n) => n.pitch);
+    const pitches = activeNotes.map((n) => n.pitch);
     const targetPitch =
       pitches.length > 0
         ? Math.round(pitches.reduce((a, b) => a + b, 0) / pitches.length)
@@ -105,7 +121,7 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
       0,
       rowIdx * ROW_HEIGHT - container.clientHeight / 2 + ROW_HEIGHT / 2,
     );
-  }, [selectedTrackId]);
+  }, [selectedTrackId, selectedClipId]);
 
   const drawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -189,7 +205,7 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
       ctx.strokeRect(x1, 0, x2 - x1, height);
     }
 
-    for (const n of activeTrack.notes) {
+    for (const n of activeNotes) {
       if (n.pitch < MIN_MIDI || n.pitch > MAX_MIDI) continue;
       const rowIdx = MAX_MIDI - n.pitch;
       const x = PIANO_KEY_WIDTH + n.startBeat * pxPerBeat;
@@ -223,7 +239,7 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
         vctx.font = '600 9px Inter, sans-serif';
         vctx.fillText('VEL', 18, 24);
 
-        for (const n of activeTrack.notes) {
+        for (const n of activeNotes) {
           const x = PIANO_KEY_WIDTH + n.startBeat * pxPerBeat;
           const barH = Math.max(4, (n.velocity / 127) * (velH - 8));
           vctx.fillStyle = color;
@@ -231,7 +247,16 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
         }
       }
     }
-  }, [activeTrack, allowedSemitones, containerWidth, lassoBars, numRows, scaleLock, totalBeats]);
+  }, [activeTrack, activeNotes, allowedSemitones, containerWidth, lassoBars, numRows, scaleLock, totalBeats]);
+
+  function replaceActiveNotes(notes: typeof activeNotes) {
+    if (!activeTrack) return;
+    if (activeClip) {
+      replaceArrangementClipNotes(activeTrack.id, activeClip.id, notes);
+    } else {
+      replaceTrackNotes(activeTrack.id, notes);
+    }
+  }
 
   useEffect(() => {
     drawCanvas();
@@ -257,7 +282,7 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
     const snappedBeat = Math.floor(rawBeat * 4) / 4;
 
     if (tool === 'lasso' && !forceErase) {
-      const clickedBar = Math.max(1, Math.min(loopBars, Math.floor(rawBeat / 4) + 1));
+      const clickedBar = Math.max(1, Math.min(editorLoopBars, Math.floor(rawBeat / 4) + 1));
       setLassoBars((prev) => {
         if (!prev) return [clickedBar, clickedBar];
         return [Math.min(prev[0], clickedBar), Math.max(prev[1], clickedBar)];
@@ -266,7 +291,7 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
     }
 
     if (tool === 'erase' || forceErase) {
-      const filtered = activeTrack.notes.filter(
+      const filtered = activeNotes.filter(
         (n) =>
           !(
             n.pitch === pitch &&
@@ -274,17 +299,17 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
             rawBeat <= n.startBeat + n.durationBeats
           ),
       );
-      replaceTrackNotes(activeTrack.id, filtered);
+      replaceActiveNotes(filtered);
       return;
     }
 
     auditionPad(activeTrack.id, pitch, 105);
-    const exists = activeTrack.notes.some(
+    const exists = activeNotes.some(
       (n) => n.pitch === pitch && Math.abs(n.startBeat - snappedBeat) < 0.05,
     );
     if (!exists) {
-      replaceTrackNotes(activeTrack.id, [
-        ...activeTrack.notes,
+      replaceActiveNotes([
+        ...activeNotes,
         { pitch, startBeat: snappedBeat, durationBeats: 0.5, velocity: 100 },
       ]);
     }
@@ -302,10 +327,10 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
     const clickBeat = (x - PIANO_KEY_WIDTH) / pxPerBeat;
     const newVel = Math.max(15, Math.min(127, Math.round((1 - y / rect.height) * 127)));
 
-    const updated = activeTrack.notes.map((n) =>
+    const updated = activeNotes.map((n) =>
       Math.abs(n.startBeat - clickBeat) < 0.25 ? { ...n, velocity: newVel } : n,
     );
-    replaceTrackNotes(activeTrack.id, updated);
+    replaceActiveNotes(updated);
   }
 
   return (

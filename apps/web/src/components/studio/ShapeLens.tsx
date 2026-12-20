@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Grid, Piano } from 'lucide-react';
+import { getArrangementClipPatternNotes } from '@velodeck/shared';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@velodeck/ui/components/tabs';
 import { cn } from '@velodeck/ui/lib/utils';
@@ -19,8 +20,17 @@ interface ShapeLensProps {
 export function ShapeLens({ onAskAiEditBars }: ShapeLensProps) {
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
+  const selectedClipId = useStudioStore((s) => s.selectedClipId);
 
   const activeTrack = tracks.find((track) => track.id === selectedTrackId) ?? tracks[0];
+  const activeClip = activeTrack?.arrangementClips?.find(
+    (clip) => clip.id === selectedClipId,
+  );
+  const activeNotes = activeTrack
+    ? activeClip
+      ? getArrangementClipPatternNotes(activeTrack.notes, activeClip)
+      : activeTrack.notes
+    : [];
   const color = activeTrack
     ? TRACK_COLOR_MAP[activeTrack.role]
     : TRACK_COLOR_MAP.drums;
@@ -71,7 +81,10 @@ export function ShapeLens({ onAskAiEditBars }: ShapeLensProps) {
                   {activeTrack.role}
                 </Badge>
                 <span className="hidden text-[11px] text-studio-muted md:inline">
-                  {activeTrack.notes.length} notes · {activeTrack.bars} bars
+                  {activeNotes.length} notes ·{' '}
+                  {activeClip
+                    ? `${Math.max(1, Math.ceil(activeClip.lengthBeats / 4))} bars`
+                    : `${activeTrack.bars} bars`}
                 </span>
               </div>
             ) : (
