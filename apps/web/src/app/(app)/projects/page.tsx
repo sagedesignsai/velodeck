@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AudioLines,
   FolderOpen,
@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { dawMappings, VIBE_STARTERS, type TargetDaw } from '@velodeck/shared';
-import { Button } from '@velodeck/ui/components/button';
+import { Button, buttonVariants } from '@velodeck/ui/components/button';
 import {
   Dialog,
   DialogContent,
@@ -26,6 +26,7 @@ import { Field, FieldGroup, FieldLabel } from '@velodeck/ui/components/field';
 import { Input } from '@velodeck/ui/components/input';
 import { Skeleton } from '@velodeck/ui/components/skeleton';
 import { cn } from '@velodeck/ui/lib/utils';
+import { PageContainer } from '@/components/app-shell/PageContainer';
 import { StarterMidiPreview } from '@/components/projects/StarterMidiPreview';
 import { useProjects } from '@/hooks/use-projects';
 
@@ -43,8 +44,9 @@ const STARTER_ACCENTS: Record<string, string> = {
   house: '#ed82cb',
 };
 
-export default function ProjectsPage() {
+function ProjectsPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { projects, loading, isAuthenticated, createProject, deleteProject } =
     useProjects();
 
@@ -55,6 +57,12 @@ export default function ProjectsPage() {
   const [customBpm, setCustomBpm] = useState(120);
   const [customKey, setCustomKey] = useState('F');
   const [customScale, setCustomScale] = useState('minor');
+
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    setNewDialogOpen(true);
+    router.replace('/projects');
+  }, [router, searchParams]);
 
   async function launchStarter(starter: (typeof VIBE_STARTERS)[number]) {
     if (!isAuthenticated) {
@@ -104,7 +112,7 @@ export default function ProjectsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-9">
+    <PageContainer width="wide" className="flex flex-col gap-9">
       <section className="grid overflow-hidden rounded-[24px] border border-studio-border bg-studio-card lg:grid-cols-[1.05fr_0.95fr]">
         <div className="flex flex-col items-start justify-center gap-6 p-6 sm:p-9 lg:p-10">
           <div className="space-y-3">
@@ -123,14 +131,16 @@ export default function ProjectsPage() {
               <Plus className="size-4" />
               New project
             </Button>
-            <Button
-              variant="outline"
-              render={<Link href="/sandbox" />}
-              className="gap-2 border-studio-border bg-transparent"
+            <Link
+              href="/sandbox"
+              className={buttonVariants({
+                variant: 'outline',
+                className: 'gap-2 border-studio-border bg-transparent',
+              })}
             >
               <Play className="size-3.5" />
               Open sandbox
-            </Button>
+            </Link>
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-studio-border pt-4 text-xs text-studio-muted">
             <span className="inline-flex items-center gap-2">
@@ -189,14 +199,17 @@ export default function ProjectsPage() {
                 Your cloud projects, stem packs, and DAW checklists live here.
               </p>
             </div>
-            <Button
-              size="sm"
-              render={<Link href="/sign-in?redirect=/projects" />}
-              className="shrink-0 gap-2 bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]"
+            <Link
+              href="/sign-in?redirect=/projects"
+              className={buttonVariants({
+                size: 'sm',
+                className:
+                  'shrink-0 gap-2 bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]',
+              })}
             >
               <LogIn className="size-3.5" />
               Sign in
-            </Button>
+            </Link>
           </div>
         ) : loading ? (
           <div className="flex flex-col gap-2" role="status">
@@ -257,15 +270,18 @@ export default function ProjectsPage() {
                   >
                     <Trash2 className="size-3.5" />
                   </Button>
-                  <Button
-                    size="sm"
-                    render={<Link href={`/studio/${proj.id}`} />}
-                    className="gap-2 bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]"
+                  <Link
+                    href={`/studio/${proj.id}`}
+                    className={buttonVariants({
+                      size: 'sm',
+                      className:
+                        'gap-2 bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]',
+                    })}
                   >
                     <FolderOpen className="size-3.5" />
                     <span className="hidden sm:inline">Open studio</span>
                     <span className="sm:hidden">Open</span>
-                  </Button>
+                  </Link>
                 </div>
               </article>
             ))}
@@ -441,6 +457,20 @@ export default function ProjectsPage() {
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
+  );
+}
+
+export default function ProjectsPage() {
+  return (
+    <Suspense
+      fallback={
+        <PageContainer width="wide">
+          <Skeleton className="h-80 rounded-3xl" />
+        </PageContainer>
+      }
+    >
+      <ProjectsPageContent />
+    </Suspense>
   );
 }

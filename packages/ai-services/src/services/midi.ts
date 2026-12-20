@@ -156,7 +156,7 @@ export function createMidiTools(context: {
         const stems =
           targetDaw === 'fl_desktop'
               ? ([['Kick', 36], ['Snare', 38], ['Hat', 42]] as const).map(([name, pitch]) =>
-                createStem('drums', `01_${name}_${section}_C5.mid`, notes.filter((n) => n.pitch === pitch).map((n) => ({ ...n, pitch: mapping.defaultRootMidi })), bpm, section),
+                createStem('drums', `01_${name}_${section}_C5.mid`, notes.filter((n) => n.pitch === pitch).map((n) => ({ ...n, pitch: 'defaultRootMidi' in mapping ? mapping.defaultRootMidi : 60 })), bpm, section),
               )
             : [createStem('drums', `01_Drums_${section}.mid`, notes, bpm, section)];
         return { trackRole: 'drums', mode: mapping.drumMode, previewNotes: notes, stems };

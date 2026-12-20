@@ -1,0 +1,18 @@
+export const PAD_LAYOUT = [
+  { key: '1', label: 'Crash', midi: 49 },
+  { key: '2', label: 'Ride', midi: 51 },
+  { key: '3', label: 'Perc 1', midi: 56 },
+  { key: '4', label: 'Perc 2', midi: 54 },
+  { key: 'Q', label: 'Tom Hi', midi: 50 },
+  { key: 'W', label: 'Tom Mid', midi: 47 },
+  { key: 'E', label: 'Tom Lo', midi: 45 },
+  { key: 'R', label: 'Open Hat', midi: 46 },
+  { key: 'A', label: 'Clap', midi: 39 },
+  { key: 'S', label: 'Rim', midi: 37 },
+  { key: 'D', label: 'Shaker', midi: 42 },
+  { key: 'F', label: 'Closed Hat', midi: 42 },
+  { key: 'Z', label: 'Kick 1', midi: 36 },
+  { key: 'X', label: 'Kick 2', midi: 35 },
+  { key: 'C', label: 'Snare 1', midi: 38 },
+  { key: 'V', label: 'Snare 2', midi: 40 },
+] as const;

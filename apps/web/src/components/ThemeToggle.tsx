@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { IconMoon, IconSun } from '@tabler/icons-react';
 import { useTheme } from 'next-themes';
 import { Button } from '@velodeck/ui/components/button';
 
@@ -21,7 +21,7 @@ export function ThemeToggle() {
         className="size-8"
         aria-label="Toggle theme"
       >
-        <Sun className="size-4" />
+        <IconSun className="size-4" />
       </Button>
     );
   }
@@ -36,7 +36,7 @@ export function ThemeToggle() {
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
       aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
     >
-      {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      {isDark ? <IconSun className="size-4" /> : <IconMoon className="size-4" />}
     </Button>
   );
 }

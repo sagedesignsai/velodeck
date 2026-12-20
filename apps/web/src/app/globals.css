@@ -94,6 +94,28 @@
   --sidebar-ring: oklch(0.56 0.021 213.5);
 }
 
+/* Ambient backdrop for the app-shell content viewport. */
+.studio-canvas {
+  background-color: var(--studio-bg);
+  background-image:
+    radial-gradient(
+      ellipse 70% 420px at 50% 0%,
+      color-mix(in oklab, var(--primary) 10%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(to right, var(--studio-grid-subtle) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--studio-grid-subtle) 1px, transparent 1px);
+  background-size:
+    100% 420px,
+    32px 32px,
+    32px 32px;
+  background-position:
+    top center,
+    top left,
+    top left;
+  background-repeat: no-repeat, repeat, repeat;
+}
+
 @theme inline {
   --font-sans: var(--font-sans);
   --font-heading: var(--font-heading);

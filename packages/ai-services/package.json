@@ -17,6 +17,7 @@
     "@elevenlabs/elevenlabs-js": "latest",
     "@mendable/firecrawl-js": "latest",
     "@tavily/core": "latest",
+    "@velodeck/shared": "workspace:*",
     "ai": "^7.0.101",
     "exa-js": "latest",
     "zod": "^3.24.0"

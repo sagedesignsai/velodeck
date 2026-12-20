@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     '@velodeck/ui',
     '@velodeck/audio-engine',
     '@velodeck/ai-services',
+    '@velodeck/studio-stage',
   ],
   devIndicators: false,
   

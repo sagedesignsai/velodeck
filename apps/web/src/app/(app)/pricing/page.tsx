@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Check } from 'lucide-react';
 import { Badge } from '@velodeck/ui/components/badge';
+import { PageContainer } from '@/components/app-shell/PageContainer';
 import { buttonVariants } from '@velodeck/ui/components/button';
 import {
   Card,
@@ -61,7 +62,7 @@ const PLANS = [
 
 export default function PricingPage() {
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-8">
+    <PageContainer width="default" className="flex flex-col gap-8">
       <div className="text-center">
         <Badge variant="outline" className="mb-3 border-primary/40 text-primary">
           Unlimited Creative Play
@@ -116,6 +117,6 @@ export default function PricingPage() {
           </Card>
         ))}
       </div>
-    </div>
+    </PageContainer>
   );
 }

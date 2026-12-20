@@ -50,7 +50,15 @@ and exposes DAW research (Tavily, Exa, Firecrawl, Serper), ElevenLabs sound effe
 and Cartesia speech tools. Optional integrations are enabled by their API keys; MIDI
 generation itself does not require an external service.
 
-### Common Scripts
+### Studio Stage (PixiJS)
+
+The piano roll and 16-pad drum rack can run on the experimental PixiJS v8 WebGL stage.
+Enable it globally with `NEXT_PUBLIC_STUDIO_STAGE=pixi` in `apps/web/.env.local`, or
+per-session by appending `?stage=pixi` to `/studio/<id>` or `/sandbox` (use
+`?stage=legacy` to force the original DOM/2D-canvas stage). The audio engine,
+scheduler, and exporters remain unchanged and are shared by both renderers.
+
+## Common Scripts
 - `pnpm typecheck` — Typecheck all TypeScript packages via Turborepo
 - `pnpm build` — Build all apps and packages
 - `pnpm db:generate` / `pnpm db:push` — Generate/push Drizzle migrations to Neon Postgres
