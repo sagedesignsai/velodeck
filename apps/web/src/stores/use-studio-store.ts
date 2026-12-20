@@ -164,6 +164,12 @@ export interface StudioState {
   restoreCheckpoint: (checkpointId: string) => void;
   toggleGuideStep: (stepId: string) => void;
   auditionPad: (trackId: string, midiNote: number, velocity?: number) => void;
+  recordPadHit: (
+    trackId: string,
+    midiNote: number,
+    velocity?: number,
+    durationBeats?: number,
+  ) => void;
 }
 
 const scheduler = new TransportScheduler();
@@ -652,7 +658,20 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }
     },
 
-    toggleRecord: () => set((s) => ({ isRecording: !s.isRecording })),
+    toggleRecord: () => {
+      const { isRecording, isPlaying, tracks, bpm, loopBars } = get();
+      if (isRecording) {
+        set({ isRecording: false });
+        return;
+      }
+
+      if (!isPlaying) {
+        scheduler.setTracks(tracks);
+        scheduler.updateConfig({ bpm, loopBars });
+        scheduler.start(liveBeat);
+      }
+      set({ isPlaying: true, isRecording: true });
+    },
 
     seekToBeat: (beat) => {
       const clamped = Math.max(0, Math.min(get().loopBars * 4 - 0.25, beat));
@@ -884,6 +903,61 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (track) {
         scheduler.auditionPad(track, midiNote, velocity);
       }
+    },
+    recordPadHit: (trackId, midiNote, velocity = 112, durationBeats = 0.25) => {
+      const state = get();
+      if (!state.isRecording) return;
+      const track = state.tracks.find((item) => item.id === trackId);
+      if (!track) return;
+
+      const clip = track.arrangementClips?.find(
+        (item) => item.id === state.selectedClipId,
+      );
+      const clipLength = clip?.lengthBeats ?? state.loopBars * 4;
+      const timelineBeat = getLiveBeat();
+      const localBeat = clip
+        ? ((timelineBeat - clip.startBeat) % clipLength + clipLength) % clipLength
+        : timelineBeat % clipLength;
+      const quantizedBeat = (Math.round(localBeat * 4) / 4) % clipLength;
+      const note: PreviewNote = {
+        pitch: midiNote,
+        startBeat: quantizedBeat,
+        durationBeats,
+        velocity,
+      };
+
+      if (clip) {
+        const notes = getArrangementClipPatternNotes(track.notes, clip);
+        if (
+          notes.some(
+            (existing) =>
+              existing.pitch === midiNote &&
+              Math.abs(existing.startBeat - quantizedBeat) < 0.05,
+          )
+        ) {
+          return;
+        }
+        get().replaceArrangementClipNotes(
+          trackId,
+          clip.id,
+          [...notes, note].sort((a, b) => a.startBeat - b.startBeat),
+        );
+        return;
+      }
+
+      if (
+        track.notes.some(
+          (existing) =>
+            existing.pitch === midiNote &&
+            Math.abs(existing.startBeat - quantizedBeat) < 0.05,
+        )
+      ) {
+        return;
+      }
+      get().replaceTrackNotes(
+        trackId,
+        [...track.notes, note].sort((a, b) => a.startBeat - b.startBeat),
+      );
     },
   };
 });

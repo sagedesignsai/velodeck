@@ -109,9 +109,9 @@ export function TransportBar({
           variant={isRecording ? 'destructive' : 'ghost'}
           className="size-8"
           onClick={toggleRecord}
-          aria-label="Toggle pad recording"
+          aria-label="Toggle drum-pad recording"
           aria-pressed={isRecording}
-          title="Toggle pad recording"
+          title="Record quantized drum-pad hits into the selected clip"
         >
           <Circle className={cn('size-3.5', isRecording && 'fill-current')} />
         </Button>

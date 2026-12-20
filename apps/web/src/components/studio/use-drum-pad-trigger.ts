@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { getLiveBeat, useStudioStore } from '@/stores/use-studio-store';
+import { useStudioStore } from '@/stores/use-studio-store';
 import { PAD_LAYOUT } from './drum-pad-layout';
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -20,10 +20,8 @@ export function useDrumPadTrigger() {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
-  const isRecording = useStudioStore((s) => s.isRecording);
-  const loopBars = useStudioStore((s) => s.loopBars);
   const auditionPad = useStudioStore((s) => s.auditionPad);
-  const replaceTrackNotes = useStudioStore((s) => s.replaceTrackNotes);
+  const recordPadHit = useStudioStore((s) => s.recordPadHit);
 
   const drumTrack =
     tracks.find((t) => t.id === selectedTrackId && t.role === 'drums') ??
@@ -34,19 +32,7 @@ export function useDrumPadTrigger() {
     if (!drumTrack) return;
     setActiveKey(key);
     auditionPad(drumTrack.id, midi, 114);
-    if (isRecording) {
-      const totalBeats = loopBars * 4;
-      const quantizedBeat = (Math.round(getLiveBeat() * 4) / 4) % totalBeats;
-      const exists = drumTrack.notes.some(
-        (n) => n.pitch === midi && Math.abs(n.startBeat - quantizedBeat) < 0.05,
-      );
-      if (!exists) {
-        replaceTrackNotes(drumTrack.id, [
-          ...drumTrack.notes,
-          { pitch: midi, startBeat: quantizedBeat, durationBeats: 0.25, velocity: 112 },
-        ]);
-      }
-    }
+    recordPadHit(drumTrack.id, midi, 112, 0.25);
     window.setTimeout(
       () => setActiveKey((curr) => (curr === key ? null : curr)),
       120,
