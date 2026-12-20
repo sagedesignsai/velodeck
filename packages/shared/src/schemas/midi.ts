@@ -25,6 +25,14 @@ export const PreviewNoteSchema = z.object({
 });
 export type PreviewNote = z.infer<typeof PreviewNoteSchema>;
 
+export const ArrangementClipSchema = z.object({
+  id: z.string().min(1).max(128),
+  startBeat: z.number().min(0).max(256),
+  lengthBeats: z.number().positive().max(256),
+  sourceStartBeat: z.number().min(0).max(256).default(0),
+});
+export type ArrangementClip = z.infer<typeof ArrangementClipSchema>;
+
 export const SongSectionTypeSchema = z.enum([
   'intro',
   'verse',

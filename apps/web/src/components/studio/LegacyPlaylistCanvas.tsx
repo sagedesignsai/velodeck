@@ -40,7 +40,14 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
 
   // 60fps GPU-accelerated playhead without React re-renders
   useEffect(() => {
-    const totalBeats = loopBars * 4;
+    const totalBeats = Math.max(
+      loopBars * 4,
+      ...tracks.flatMap((track) =>
+        (track.arrangementClips ?? []).map(
+          (clip) => clip.startBeat + clip.lengthBeats,
+        ),
+      ),
+    );
     return subscribePlayhead((beat) => {
       const el = playheadRef.current;
       if (!el) return;
@@ -118,41 +125,62 @@ export function LegacyPlaylistCanvas({ onOpenTrack }: LegacyPlaylistCanvasProps)
       ctx.lineTo(width, y + ROW_HEIGHT);
       ctx.stroke();
 
-      const clipWidth = Math.min(width - 4, track.bars * 4 * pxPerBeat - 4);
-      const clipY = y + 6;
-      const clipH = ROW_HEIGHT - 12;
+      const clips = track.arrangementClips ?? [
+        {
+          id: `${track.id}-clip-1`,
+          startBeat: 0,
+          lengthBeats: track.bars * 4,
+          sourceStartBeat: 0,
+        },
+      ];
 
-      ctx.fillStyle = track.muted ? themeColor('--studio-muted') : color;
-      ctx.globalAlpha = track.muted ? 0.2 : 0.15;
-      ctx.strokeStyle = isSelected ? themeColor('--studio-fg') : color;
-      ctx.lineWidth = isSelected ? 1.5 : 1;
-      ctx.beginPath();
-      ctx.roundRect(2, clipY, clipWidth, clipH, 6);
-      ctx.fill();
-      ctx.globalAlpha = isSelected ? 1 : 0.67;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-
-      ctx.fillStyle = track.muted ? themeColor('--studio-muted') : color;
-      ctx.font = '600 10px Inter, sans-serif';
-      ctx.fillText(track.name, 10, clipY + 13);
-
-      if (track.notes.length > 0) {
-        const pitches = track.notes.map((n) => n.pitch);
-        const minP = Math.min(...pitches);
-        const maxP = Math.max(...pitches, minP + 1);
-        const noteAreaTop = clipY + 18;
-        const noteAreaH = clipH - 22;
+      clips.forEach((clip, clipIndex) => {
+        const clipWidth = Math.max(8, clip.lengthBeats * pxPerBeat - 4);
+        const clipX = clip.startBeat * pxPerBeat + 2;
+        const clipY = y + 6;
+        const clipH = ROW_HEIGHT - 12;
 
         ctx.fillStyle = track.muted ? themeColor('--studio-muted') : color;
-        for (const n of track.notes) {
-          const nx = 2 + n.startBeat * pxPerBeat;
-          const nw = Math.max(2, n.durationBeats * pxPerBeat - 1);
-          const normY = 1 - (n.pitch - minP) / (maxP - minP);
-          const ny = noteAreaTop + normY * Math.max(4, noteAreaH - 3);
-          ctx.fillRect(nx, ny, nw, 2.5);
+        ctx.globalAlpha = track.muted ? 0.2 : 0.15;
+        ctx.strokeStyle = isSelected ? themeColor('--studio-fg') : color;
+        ctx.lineWidth = isSelected ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.roundRect(clipX, clipY, clipWidth, clipH, 6);
+        ctx.fill();
+        ctx.globalAlpha = isSelected ? 1 : 0.67;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        ctx.fillStyle = track.muted ? themeColor('--studio-muted') : color;
+        ctx.font = '600 10px Inter, sans-serif';
+        ctx.fillText(
+          clips.length > 1 ? `${track.name} · ${clipIndex + 1}` : track.name,
+          clipX + 8,
+          clipY + 13,
+        );
+
+        const clipNotes = track.notes.filter(
+          (note) =>
+            note.startBeat >= clip.sourceStartBeat &&
+            note.startBeat < clip.sourceStartBeat + clip.lengthBeats,
+        );
+        if (clipNotes.length > 0) {
+          const pitches = clipNotes.map((n) => n.pitch);
+          const minP = Math.min(...pitches);
+          const maxP = Math.max(...pitches, minP + 1);
+          const noteAreaTop = clipY + 18;
+          const noteAreaH = clipH - 22;
+
+          ctx.fillStyle = track.muted ? themeColor('--studio-muted') : color;
+          for (const n of clipNotes) {
+            const nx = clipX + (n.startBeat - clip.sourceStartBeat) * pxPerBeat;
+            const nw = Math.max(2, n.durationBeats * pxPerBeat - 1);
+            const normY = 1 - (n.pitch - minP) / (maxP - minP);
+            const ny = noteAreaTop + normY * Math.max(4, noteAreaH - 3);
+            ctx.fillRect(nx, ny, nw, 2.5);
+          }
         }
-      }
+      });
     });
   }, [tracks, loopBars, selectedTrackId, size, resolvedTheme]);
 

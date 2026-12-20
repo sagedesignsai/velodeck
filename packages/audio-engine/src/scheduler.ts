@@ -1,6 +1,13 @@
-import type { DrumKitPatch, PreviewNote, SynthPatch, TrackRole } from '@velodeck/shared';
+import type {
+  ArrangementClip,
+  DrumKitPatch,
+  PreviewNote,
+  SynthPatch,
+  TrackRole,
+} from '@velodeck/shared';
 import { triggerSynthNote } from './compiler';
 import { triggerDrumHit } from './drums';
+import { expandArrangementNotes } from './midi-export';
 
 export interface PlayableTrack {
   id: string;
@@ -9,6 +16,7 @@ export interface PlayableTrack {
   muted: boolean;
   solo: boolean;
   notes: PreviewNote[];
+  arrangementClips?: ArrangementClip[];
   synthPatch?: SynthPatch;
   drumKit?: DrumKitPatch;
 }
@@ -50,7 +58,11 @@ export class TransportScheduler {
   }
 
   public setTracks(tracks: PlayableTrack[]): void {
-    this.tracks = tracks;
+    this.tracks = tracks.map((track) => ({
+      ...track,
+      notes: expandArrangementNotes(track.notes, track.arrangementClips),
+      arrangementClips: undefined,
+    }));
   }
 
   public updateConfig(partial: Partial<TransportConfig>): void {

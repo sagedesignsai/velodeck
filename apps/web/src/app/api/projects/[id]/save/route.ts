@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  ArrangementClipSchema,
   DrumKitPatchSchema,
   PreviewNoteSchema,
   StudioGuideStepSchema,
@@ -28,6 +29,7 @@ const SaveStudioSchema = z.object({
       bars: z.number().int().min(1),
       volume: z.number().min(0).max(1),
       notes: z.array(PreviewNoteSchema),
+      arrangementClips: z.array(ArrangementClipSchema).optional(),
       synthPatch: SynthPatchSchema.optional(),
       drumKit: DrumKitPatchSchema.optional(),
     }),
@@ -94,7 +96,11 @@ export async function POST(
         r2Key: `projects/${id}/${packId}/${t.fileName}`,
         previewNotes: t.notes,
         synthPatch: t.synthPatch ?? t.drumKit,
-        dawMappingMeta: { trackName: t.name, volume: t.volume },
+        dawMappingMeta: {
+          trackName: t.name,
+          volume: t.volume,
+          arrangementClips: t.arrangementClips ?? [],
+        },
       })),
     );
   }

@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import {
   DEMO_AMAPIANO_113BPM,
   getVibeStarterPreset,
+  type ArrangementClip,
   type PreviewNote,
   type SandboxTrackPreset,
   type StudioGuideStep,
@@ -39,6 +40,24 @@ type StudioEditSnapshot = Pick<
 >;
 
 const MAX_EDIT_HISTORY = 50;
+const MAX_ARRANGEMENT_BEATS = 256;
+const ARRANGE_SNAP_BEATS = 0.25;
+
+function withArrangementClips(tracks: SandboxTrackPreset[]): SandboxTrackPreset[] {
+  return tracks.map((track) => ({
+    ...track,
+    arrangementClips:
+      track.arrangementClips ??
+      [
+        {
+          id: `${track.id}-clip-1`,
+          startBeat: 0,
+          lengthBeats: Math.min(MAX_ARRANGEMENT_BEATS, Math.max(1, track.bars) * 4),
+          sourceStartBeat: 0,
+        },
+      ],
+  }));
+}
 
 function captureEditSnapshot(state: StudioState): StudioEditSnapshot {
   return structuredClone({
@@ -66,6 +85,7 @@ export interface StudioState {
   currentBeat: number;
   masterVolume: number;
   selectedTrackId: string;
+  selectedClipId: string | null;
   tracks: SandboxTrackPreset[];
   guideSteps: StudioGuideStep[];
   checkpoints: StudioCheckpoint[];
@@ -95,6 +115,16 @@ export interface StudioState {
   endEditHistory: () => void;
   setGuideSteps: (steps: StudioGuideStep[]) => void;
   setTracks: (tracks: SandboxTrackPreset[]) => void;
+  selectClip: (clipId: string | null) => void;
+  moveClip: (trackId: string, clipId: string, startBeat: number) => void;
+  trimClip: (
+    trackId: string,
+    clipId: string,
+    startBeat: number,
+    lengthBeats: number,
+  ) => void;
+  duplicateClip: (trackId: string, clipId: string) => void;
+  deleteClip: (trackId: string, clipId: string) => void;
   markSaved: () => void;
   setSaving: (saving: boolean) => void;
   togglePlay: () => void;
@@ -147,6 +177,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
   const undoStack: StudioEditSnapshot[] = [];
   const redoStack: StudioEditSnapshot[] = [];
   let groupedSnapshot: StudioEditSnapshot | null = null;
+  const initialTracks = withArrangementClips(DEMO_AMAPIANO_113BPM.tracks);
 
   function updateHistoryAvailability() {
     set({ canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
@@ -171,6 +202,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
     )
       ? currentSelectedTrackId
       : snapshot.tracks[0]?.id ?? 'trk-drums';
+    const currentSelectedClipId = get().selectedClipId;
+    const selectedClipId =
+      snapshot.tracks
+        .find((track) => track.id === selectedTrackId)
+        ?.arrangementClips?.some((clip) => clip.id === currentSelectedClipId)
+        ? currentSelectedClipId
+        : snapshot.tracks
+            .find((track) => track.id === selectedTrackId)
+            ?.arrangementClips?.[0]?.id ?? null;
     const clampedBeat = Math.min(liveBeat, Math.max(0, snapshot.loopBars * 4 - 0.25));
     if (clampedBeat !== liveBeat) {
       liveBeat = clampedBeat;
@@ -181,12 +221,13 @@ export const useStudioStore = create<StudioState>((set, get) => {
     set({
       ...snapshot,
       selectedTrackId,
+      selectedClipId,
       currentBeat: Math.floor(clampedBeat),
       isDirty: true,
     });
   }
 
-  scheduler.setTracks(DEMO_AMAPIANO_113BPM.tracks);
+  scheduler.setTracks(initialTracks);
   scheduler.updateConfig({
     bpm: DEMO_AMAPIANO_113BPM.bpm,
     loopBars: 4,
@@ -216,8 +257,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
     isRecording: false,
     currentBeat: 0,
     masterVolume: 0.85,
-    selectedTrackId: DEMO_AMAPIANO_113BPM.tracks[0]!.id,
-    tracks: DEMO_AMAPIANO_113BPM.tracks,
+    selectedTrackId: initialTracks[0]!.id,
+    selectedClipId: initialTracks[0]!.arrangementClips?.[0]?.id ?? null,
+    tracks: initialTracks,
     guideSteps: DEMO_AMAPIANO_113BPM.guideSteps,
     checkpoints: [],
     canUndo: false,
@@ -240,7 +282,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
           payload.loopBars ?? Math.max(4, ...payload.tracks.map((t) => t.bars || 4)),
         ),
       );
-      scheduler.setTracks(payload.tracks);
+      const tracks = withArrangementClips(payload.tracks);
+      scheduler.setTracks(tracks);
       scheduler.updateConfig({ bpm: payload.bpm, loopBars });
       set({
         projectId: payload.projectId,
@@ -253,8 +296,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
         isPlaying: false,
         isRecording: false,
         currentBeat: 0,
-        selectedTrackId: payload.tracks[0]?.id ?? 'trk-drums',
-        tracks: payload.tracks,
+        selectedTrackId: tracks[0]?.id ?? 'trk-drums',
+        selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
+        tracks,
         guideSteps: payload.guideSteps,
         checkpoints: [],
         canUndo: false,
@@ -269,7 +313,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (!starter) return;
       recordEdit();
       const previousTracks = get().tracks;
-      const tracks = structuredClone(starter.tracks);
+      const tracks = withArrangementClips(structuredClone(starter.tracks));
       const guideSteps = structuredClone(starter.guideSteps);
       const loopBars = Math.max(4, ...tracks.map((track) => track.bars || 4));
       const checkpoint: StudioCheckpoint = {
@@ -296,6 +340,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         isRecording: false,
         currentBeat: 0,
         selectedTrackId: tracks[0]?.id ?? 'trk-drums',
+        selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
         tracks,
         guideSteps,
         checkpoints: [...state.checkpoints, checkpoint],
@@ -338,8 +383,139 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
     setTracks: (tracks) => {
       recordEdit();
+      const nextTracks = withArrangementClips(tracks);
+      const selectedTrack =
+        nextTracks.find((track) => track.id === get().selectedTrackId) ??
+        nextTracks[0];
+      const selectedTrackId = selectedTrack?.id ?? 'trk-drums';
+      const selectedClipId =
+        selectedTrack?.arrangementClips?.find(
+          (clip) => clip.id === get().selectedClipId,
+        )?.id ??
+        selectedTrack?.arrangementClips?.[0]?.id ??
+        null;
+      scheduler.setTracks(nextTracks);
+      set({ tracks: nextTracks, selectedTrackId, selectedClipId, isDirty: true });
+    },
+    selectClip: (selectedClipId) => set({ selectedClipId }),
+    moveClip: (trackId, clipId, startBeat) => {
+      const current = get().tracks.find((track) => track.id === trackId);
+      const clip = current?.arrangementClips?.find((item) => item.id === clipId);
+      if (!clip) return;
+      const nextStartBeat = Math.max(
+        0,
+        Math.min(
+          MAX_ARRANGEMENT_BEATS - clip.lengthBeats,
+          Math.round(startBeat / ARRANGE_SNAP_BEATS) * ARRANGE_SNAP_BEATS,
+        ),
+      );
+      if (clip.startBeat === nextStartBeat) return;
+      recordEdit();
+      const tracks = get().tracks.map((track) =>
+        track.id !== trackId
+          ? track
+          : {
+              ...track,
+              arrangementClips: track.arrangementClips?.map((item) =>
+                item.id === clipId ? { ...item, startBeat: nextStartBeat } : item,
+              ),
+            },
+      );
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });
+    },
+    trimClip: (trackId, clipId, startBeat, lengthBeats) => {
+      const current = get().tracks.find((track) => track.id === trackId);
+      const clip = current?.arrangementClips?.find((item) => item.id === clipId);
+      if (!clip) return;
+      const oldEndBeat = clip.startBeat + clip.lengthBeats;
+      const minStartBeat = Math.max(0, clip.startBeat - clip.sourceStartBeat);
+      const nextStartBeat = Math.max(
+        minStartBeat,
+        Math.min(
+          oldEndBeat - ARRANGE_SNAP_BEATS,
+          Math.round(startBeat / ARRANGE_SNAP_BEATS) * ARRANGE_SNAP_BEATS,
+        ),
+      );
+      const nextLengthBeats = Math.max(
+        ARRANGE_SNAP_BEATS,
+        Math.min(
+          MAX_ARRANGEMENT_BEATS - nextStartBeat,
+          Math.round(lengthBeats / ARRANGE_SNAP_BEATS) * ARRANGE_SNAP_BEATS,
+        ),
+      );
+      const nextSourceStartBeat = clip.sourceStartBeat + nextStartBeat - clip.startBeat;
+      if (
+        clip.startBeat === nextStartBeat &&
+        clip.lengthBeats === nextLengthBeats &&
+        clip.sourceStartBeat === nextSourceStartBeat
+      ) {
+        return;
+      }
+      recordEdit();
+      const tracks = get().tracks.map((track) =>
+        track.id !== trackId
+          ? track
+          : {
+              ...track,
+              arrangementClips: track.arrangementClips?.map((item) =>
+                item.id === clipId
+                  ? {
+                      ...item,
+                      startBeat: nextStartBeat,
+                      lengthBeats: nextLengthBeats,
+                      sourceStartBeat: nextSourceStartBeat,
+                    }
+                  : item,
+              ),
+            },
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+    duplicateClip: (trackId, clipId) => {
+      const current = get().tracks.find((track) => track.id === trackId);
+      const source = current?.arrangementClips?.find((item) => item.id === clipId);
+      if (!source) return;
+      recordEdit();
+      const startBeat = Math.min(
+        MAX_ARRANGEMENT_BEATS - source.lengthBeats,
+        Math.ceil((source.startBeat + source.lengthBeats) / 4) * 4,
+      );
+      const duplicate: ArrangementClip = {
+        ...source,
+        id: crypto.randomUUID(),
+        startBeat,
+      };
+      const tracks = get().tracks.map((track) =>
+        track.id === trackId
+          ? { ...track, arrangementClips: [...(track.arrangementClips ?? []), duplicate] }
+          : track,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, selectedClipId: duplicate.id, isDirty: true });
+    },
+    deleteClip: (trackId, clipId) => {
+      const current = get().tracks.find((track) => track.id === trackId);
+      if (!current?.arrangementClips?.some((item) => item.id === clipId)) return;
+      recordEdit();
+      const tracks = get().tracks.map((track) =>
+        track.id === trackId
+          ? {
+              ...track,
+              arrangementClips: track.arrangementClips?.filter(
+                (item) => item.id !== clipId,
+              ),
+            }
+          : track,
+      );
+      scheduler.setTracks(tracks);
+      set((state) => ({
+        tracks,
+        selectedClipId:
+          state.selectedClipId === clipId ? null : state.selectedClipId,
+        isDirty: true,
+      }));
     },
     markSaved: () => set({ isDirty: false, isSaving: false }),
     setSaving: (isSaving) => set({ isSaving }),
@@ -438,7 +614,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ masterVolume });
     },
 
-    selectTrack: (selectedTrackId) => set({ selectedTrackId }),
+    selectTrack: (selectedTrackId) =>
+      set((state) => ({
+        selectedTrackId,
+        selectedClipId:
+          state.selectedTrackId === selectedTrackId
+            ? state.selectedClipId
+            : get().tracks.find((track) => track.id === selectedTrackId)
+                ?.arrangementClips?.[0]?.id ?? null,
+      })),
 
     toggleMute: (trackId) => {
       recordEdit();

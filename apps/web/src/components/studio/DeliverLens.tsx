@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  expandArrangementNotes,
   encodeMidiFromNotes,
   encodeWavFromAudioBuffer,
   renderTrackOffline,
@@ -51,6 +52,7 @@ export function DeliverLens({
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const selectTrack = useStudioStore((s) => s.selectTrack);
   const bpm = useStudioStore((s) => s.bpm);
+  const loopBars = useStudioStore((s) => s.loopBars);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
   const targetDaw = useStudioStore((s) => s.targetDaw);
@@ -71,7 +73,11 @@ export function DeliverLens({
       return;
     }
     const channel = track.role === 'drums' && targetDaw !== 'fl_desktop' ? 9 : 0;
-    const midiBlob = encodeMidiFromNotes(track.notes, bpm, channel);
+    const midiBlob = encodeMidiFromNotes(
+      expandArrangementNotes(track.notes, track.arrangementClips),
+      bpm,
+      channel,
+    );
     downloadBlob(midiBlob, track.fileName);
   }
 
@@ -83,7 +89,11 @@ export function DeliverLens({
     }
     for (const track of tracks) {
       const channel = track.role === 'drums' && targetDaw !== 'fl_desktop' ? 9 : 0;
-      const midiBlob = encodeMidiFromNotes(track.notes, bpm, channel);
+      const midiBlob = encodeMidiFromNotes(
+        expandArrangementNotes(track.notes, track.arrangementClips),
+        bpm,
+        channel,
+      );
       downloadBlob(midiBlob, track.fileName);
     }
   }
@@ -95,7 +105,7 @@ export function DeliverLens({
     }
     setRenderingTrackId(track.id);
     try {
-      const buffer = await renderTrackOffline(track, bpm, track.bars);
+      const buffer = await renderTrackOffline(track, bpm, loopBars);
       const wavBlob = encodeWavFromAudioBuffer(buffer);
       downloadBlob(wavBlob, track.fileName.replace(/\.mid$/i, '.wav'));
     } finally {

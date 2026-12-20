@@ -1,4 +1,10 @@
-import type { PreviewNote, SongSection, TargetDaw, TrackRole } from '../schemas/midi';
+import type {
+  ArrangementClip,
+  PreviewNote,
+  SongSection,
+  TargetDaw,
+  TrackRole,
+} from '../schemas/midi';
 import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
 import type { StudioGuideStep } from '../schemas/guide';
 
@@ -12,6 +18,7 @@ export interface SandboxTrackPreset {
   muted: boolean;
   solo: boolean;
   notes: PreviewNote[];
+  arrangementClips?: ArrangementClip[];
   synthPatch?: SynthPatch;
   drumKit?: DrumKitPatch;
 }

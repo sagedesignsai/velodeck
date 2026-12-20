@@ -1,4 +1,4 @@
-import type { PreviewNote } from '@velodeck/shared';
+import type { ArrangementClip, PreviewNote } from '@velodeck/shared';
 
 const TICKS_PER_BEAT = 480;
 
@@ -86,4 +86,25 @@ export function encodeMidiFromNotes(
 
   const bytes = new Uint8Array([...header, ...trackHeader, ...trackBytes]);
   return new Blob([bytes], { type: 'audio/midi' });
+}
+
+export function expandArrangementNotes(
+  notes: PreviewNote[],
+  clips?: readonly ArrangementClip[],
+): PreviewNote[] {
+  if (!clips) return notes;
+  return clips
+    .flatMap((clip) =>
+      notes
+        .filter(
+          (note) =>
+            note.startBeat >= clip.sourceStartBeat &&
+            note.startBeat < clip.sourceStartBeat + clip.lengthBeats,
+        )
+        .map((note) => ({
+          ...note,
+          startBeat: clip.startBeat + note.startBeat - clip.sourceStartBeat,
+        })),
+    )
+    .sort((a, b) => a.startBeat - b.startBeat);
 }

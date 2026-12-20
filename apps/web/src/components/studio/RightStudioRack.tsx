@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ChevronRight, Download, Sparkles, Sliders, ListChecks, FileMusic } from 'lucide-react';
 import {
+  expandArrangementNotes,
   encodeMidiFromNotes,
   encodeWavFromAudioBuffer,
   renderTrackOffline,
@@ -36,6 +37,7 @@ export function RightStudioRack({
   const isSandbox = useStudioStore((s) => s.isSandbox);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const bpm = useStudioStore((s) => s.bpm);
+  const loopBars = useStudioStore((s) => s.loopBars);
   const guideSteps = useStudioStore((s) => s.guideSteps);
   const targetDaw = useStudioStore((s) => s.targetDaw);
   const updateTrackMacros = useStudioStore((s) => s.updateTrackMacros);
@@ -60,7 +62,11 @@ export function RightStudioRack({
       return;
     }
     const channel = activeTrack.role === 'drums' && targetDaw !== 'fl_desktop' ? 9 : 0;
-    const midiBlob = encodeMidiFromNotes(activeTrack.notes, bpm, channel);
+    const midiBlob = encodeMidiFromNotes(
+      expandArrangementNotes(activeTrack.notes, activeTrack.arrangementClips),
+      bpm,
+      channel,
+    );
     const url = URL.createObjectURL(midiBlob);
     const a = document.createElement('a');
     a.href = url;
@@ -91,7 +97,7 @@ export function RightStudioRack({
     }
     setRenderingWav(true);
     try {
-      const buffer = await renderTrackOffline(activeTrack, bpm, activeTrack.bars);
+      const buffer = await renderTrackOffline(activeTrack, bpm, loopBars);
       const wavBlob = encodeWavFromAudioBuffer(buffer);
       const url = URL.createObjectURL(wavBlob);
       const a = document.createElement('a');

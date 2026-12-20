@@ -68,8 +68,11 @@ Keyboard control: `Space` plays/stops, `Ctrl/Cmd+J` toggles the AI Co-Producer,
 `Ctrl/Cmd+S` saves, `Ctrl/Cmd+Z` undoes, `Ctrl/Cmd+Shift+Z` redoes (`Ctrl+Y` also
 redoes on Windows), and `Alt+1`–`Alt+4` switch lenses. Focused Pixi stages support
 keyboard editing too — arrows seek and select tracks in Arrange (`Enter` opens the
-selected track in Shape), and arrow keys, `[`/`]`, and `Delete` edit the selected note
-in the piano roll.
+selected track in Shape). Arrange clips drag to move and trim at either edge; hold
+`Shift` while dragging for quarter-beat snapping. With a clip selected, `Ctrl/Cmd+D`
+duplicates, `Delete` removes, `Ctrl/Cmd+Arrow` moves, `Alt+Arrow` trims the start,
+and `[`/`]` trim the end. In the piano roll, arrow keys, `[`/`]`, and `Delete` edit
+the selected note.
 
 The Pixi stages use a subtle vignette/grain ambience layer so the WebGL canvas sits
 inside the same cinematic studio surface as the surrounding chrome. The Co-Producer

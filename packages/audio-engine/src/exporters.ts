@@ -1,5 +1,6 @@
 import { triggerSynthNote } from './compiler';
 import { triggerDrumHit } from './drums';
+import { expandArrangementNotes } from './midi-export';
 import type { PlayableTrack } from './scheduler';
 
 /**
@@ -66,14 +67,19 @@ export async function renderTrackOffline(
 ): Promise<AudioBuffer> {
   const secondsPerBeat = 60 / bpm;
   const tailSec = 1.0;
-  const durationSec = bars * 4 * secondsPerBeat + tailSec;
+  const notes = expandArrangementNotes(track.notes, track.arrangementClips);
+  const endBeat = notes.reduce(
+    (end, note) => Math.max(end, note.startBeat + note.durationBeats),
+    bars * 4,
+  );
+  const durationSec = endBeat * secondsPerBeat + tailSec;
   const ctx = new OfflineAudioContext(2, Math.ceil(durationSec * sampleRate), sampleRate);
 
   const trackGain = ctx.createGain();
   trackGain.gain.value = track.volume;
   trackGain.connect(ctx.destination);
 
-  for (const note of track.notes) {
+  for (const note of notes) {
     const startTime = note.startBeat * secondsPerBeat;
     if (track.role === 'drums') {
       triggerDrumHit(ctx, trackGain, note.pitch, note.velocity, startTime, track.drumKit);

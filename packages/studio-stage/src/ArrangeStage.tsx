@@ -19,20 +19,39 @@ export interface ArrangeTrack {
   name: string;
   notes: readonly StageNote[];
   bars: number;
+  clips: readonly ArrangeClip[];
   muted?: boolean;
   solo?: boolean;
   /** CSS custom property holding the track accent color (e.g. `--track-drums`). */
   accentVar?: string;
 }
 
+export interface ArrangeClip {
+  id: string;
+  startBeat: number;
+  lengthBeats: number;
+  sourceStartBeat: number;
+}
+
 export interface ArrangeStageProps {
   tracks: readonly ArrangeTrack[];
   selectedTrackId: string | null;
+  selectedClipId: string | null;
   loopBars: number;
   themeKey?: string;
   subscribePlayhead: (listener: (beat: number) => void) => () => void;
   onSelectTrack: (trackId: string) => void;
+  onSelectClip: (clipId: string | null) => void;
   onSeekBeat: (beat: number) => void;
+  onMoveClip: (trackId: string, clipId: string, startBeat: number) => void;
+  onTrimClip: (
+    trackId: string,
+    clipId: string,
+    startBeat: number,
+    lengthBeats: number,
+  ) => void;
+  onDuplicateClip: (trackId: string, clipId: string) => void;
+  onDeleteClip: (trackId: string, clipId: string) => void;
   onOpenTrack?: (trackId: string) => void;
   className?: string;
 }
@@ -88,6 +107,20 @@ interface SeekInteraction {
   lastBeat: number;
 }
 
+interface ClipInteraction {
+  mode: 'move' | 'trim-start' | 'trim-end';
+  pointerId: number;
+  trackId: string;
+  clipId: string;
+  pointerStartBeat: number;
+  startBeat: number;
+  lengthBeats: number;
+  draftStartBeat: number;
+  draftLengthBeats: number;
+}
+
+type ArrangeInteraction = SeekInteraction | ClipInteraction;
+
 export function ArrangeStage(props: ArrangeStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -102,7 +135,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
   const trackColorsRef = useRef<Map<string, number>>(new Map());
   const playheadBeatRef = useRef(0);
   const hoverRowRef = useRef<number | null>(null);
-  const interactionRef = useRef<SeekInteraction | null>(null);
+  const interactionRef = useRef<ArrangeInteraction | null>(null);
   const rafRef = useRef<number | null>(null);
 
   // ---------------------------------------------------------------------------
@@ -113,11 +146,14 @@ export function ArrangeStage(props: ArrangeStageProps) {
     const { width, height } = dimsRef.current;
     const tracks = propsRef.current.tracks;
     const loopBars = Math.max(1, propsRef.current.loopBars);
-    let maxTrackBars = 0;
+    let maxTrackBeat = loopBars * 4;
     for (const track of tracks) {
-      if (track.bars > maxTrackBars) maxTrackBars = track.bars;
+      maxTrackBeat = Math.max(maxTrackBeat, track.bars * 4);
+      for (const clip of track.clips) {
+        maxTrackBeat = Math.max(maxTrackBeat, clip.startBeat + clip.lengthBeats);
+      }
     }
-    const totalBeats = Math.max(1, loopBars * 4, maxTrackBars * 4);
+    const totalBeats = Math.max(1, maxTrackBeat);
     const rulerH = RULER_HEIGHT;
     const rowH = TRACK_ROW_HEIGHT;
     const lanesViewH = Math.max(1, height - rulerH);
@@ -241,7 +277,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
   }
 
   function syncClipLabels(scene: ArrangeScene, tracks: readonly ArrangeTrack[]): void {
-    const validIds = new Set(tracks.map((track) => track.id));
+    const validIds = new Set(tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
     for (const [id, label] of scene.clipLabels) {
       if (validIds.has(id)) continue;
       scene.clipLabelsLayer.removeChild(label);
@@ -373,10 +409,12 @@ export function ArrangeStage(props: ArrangeStageProps) {
       const track = tracks[index]!;
       const rowTop = rulerH + index * rowH - scrollY;
       const rowVisible = rowTop + rowH > rulerH && rowTop < height;
-      const label = getOrCreateClipLabel(scene, track.id);
 
       if (!rowVisible) {
-        label.visible = false;
+        for (const clip of track.clips) {
+          const label = scene.clipLabels.get(clip.id);
+          if (label) label.visible = false;
+        }
         continue;
       }
 
@@ -401,47 +439,75 @@ export function ArrangeStage(props: ArrangeStageProps) {
         .lineTo(width, rowTop + rowH - 0.5)
         .stroke({ width: 0.75, color: palette.border, alpha: 0.35 });
 
-      const clipBeatEnd = Math.max(1, track.bars) * 4;
-      const clipX = 2 - scrollX;
-      const clipW = Math.max(8, clipBeatEnd * pxPerBeat - 4);
       const clipY = rowTop + CLIP_INSET_Y;
       const clipH = rowH - CLIP_INSET_Y * 2;
-      const clipVisible = clipX + clipW > 0 && clipX < width;
+      for (const clip of track.clips) {
+        const interaction = interactionRef.current;
+        const isDraftClip =
+          interaction &&
+          'clipId' in interaction &&
+          interaction.clipId === clip.id &&
+          interaction.trackId === track.id;
+        const clipStartBeat = isDraftClip ? interaction.draftStartBeat : clip.startBeat;
+        const clipLengthBeats = isDraftClip
+          ? interaction.draftLengthBeats
+          : clip.lengthBeats;
+        const sourceStartBeat =
+          isDraftClip && interaction.mode === 'trim-start'
+            ? clip.sourceStartBeat + clipStartBeat - clip.startBeat
+            : clip.sourceStartBeat;
+        const clipX = clipStartBeat * pxPerBeat - scrollX + 2;
+        const clipW = Math.max(8, clipLengthBeats * pxPerBeat - 4);
+        const clipVisible = clipX + clipW > 0 && clipX < width;
+        const clipSelected = clip.id === propsNow.selectedClipId;
+        const label = getOrCreateClipLabel(scene, clip.id);
 
-      if (clipVisible) {
+        if (!clipVisible) {
+          label.visible = false;
+          continue;
+        }
+
         scene.lanesGfx
           .roundRect(clipX, clipY, clipW, clipH, 7)
           .fill({
             color: accent,
-            alpha: muted ? 0.07 : selected ? 0.18 : 0.13,
+            alpha: muted ? 0.07 : clipSelected ? 0.22 : 0.13,
           });
         scene.lanesGfx
           .roundRect(clipX, clipY, clipW, clipH, 7)
           .stroke({
-            width: selected ? 1.5 : 1,
-            color: muted ? palette.muted : selected ? palette.fg : color,
-            alpha: muted ? 0.35 : selected ? 0.95 : 0.55,
+            width: clipSelected ? 1.5 : 1,
+            color: muted ? palette.muted : clipSelected ? palette.fg : color,
+            alpha: muted ? 0.35 : clipSelected ? 0.95 : 0.55,
           });
 
-        if (track.notes.length > 0) {
+        const sourceEndBeat = sourceStartBeat + clipLengthBeats;
+        const clipNotes = track.notes.filter(
+          (note) =>
+            note.startBeat >= sourceStartBeat &&
+            note.startBeat < sourceEndBeat,
+        );
+        if (clipNotes.length > 0) {
           let minPitch = Infinity;
           let maxPitch = -Infinity;
-          for (const note of track.notes) {
+          for (const note of clipNotes) {
             if (note.pitch < minPitch) minPitch = note.pitch;
             if (note.pitch > maxPitch) maxPitch = note.pitch;
           }
           const span = Math.max(1, maxPitch - minPitch);
           const noteTop = clipY + 19;
           const noteH = Math.max(4, clipH - 24);
-          const noteAlpha = muted ? 0.35 : selected ? 0.9 : 0.72;
-          for (const note of track.notes) {
+          const noteAlpha = muted ? 0.35 : clipSelected ? 0.95 : 0.72;
+          for (const note of clipNotes) {
+            const absoluteBeat =
+              clipStartBeat + note.startBeat - sourceStartBeat;
             if (
-              note.startBeat > visibleBeatEnd ||
-              note.startBeat + note.durationBeats < visibleBeatStart
+              absoluteBeat > visibleBeatEnd ||
+              absoluteBeat + note.durationBeats < visibleBeatStart
             ) {
               continue;
             }
-            const nx = clipX + note.startBeat * pxPerBeat;
+            const nx = clipX + (note.startBeat - sourceStartBeat) * pxPerBeat;
             const nw = Math.max(2, note.durationBeats * pxPerBeat - 1);
             const ny =
               noteTop +
@@ -452,14 +518,14 @@ export function ArrangeStage(props: ArrangeStageProps) {
           }
         }
 
-        label.text = track.name;
+        label.text = track.clips.length > 1
+          ? `${track.name} · ${track.clips.indexOf(clip) + 1}`
+          : track.name;
         label.style.fill = muted ? palette.muted : color;
         label.alpha = muted ? 0.75 : 1;
         label.x = clipX + 8;
         label.y = clipY + 5;
         label.visible = true;
-      } else {
-        label.visible = false;
       }
     }
 
@@ -499,9 +565,40 @@ export function ArrangeStage(props: ArrangeStageProps) {
     const maxBeat = Math.max(0, propsNow.loopBars * 4 - 0.25);
     const beat = clamp(snapBeat(beatAtX(x, layout)), 0, maxBeat);
     const interaction = interactionRef.current;
-    if (interaction && Math.abs(interaction.lastBeat - beat) < 0.001) return;
-    if (interaction) interaction.lastBeat = beat;
+    if (interaction?.mode === 'seek' && Math.abs(interaction.lastBeat - beat) < 0.001) {
+      return;
+    }
+    if (interaction?.mode === 'seek') interaction.lastBeat = beat;
     propsNow.onSeekBeat(beat);
+  }
+
+  function findClipAt(
+    x: number,
+    y: number,
+    layout: Layout,
+  ): { track: ArrangeTrack; clip: ArrangeClip; edge: 'start' | 'end' | null } | null {
+    const row = rowAtY(y, layout);
+    const track = propsRef.current.tracks[row];
+    if (!track) return null;
+    const rowTop = layout.rulerH + row * layout.rowH - viewRef.current.scrollY;
+    const clipY = rowTop + CLIP_INSET_Y;
+    const clipH = layout.rowH - CLIP_INSET_Y * 2;
+    if (y < clipY || y > clipY + clipH) return null;
+
+    for (const clip of track.clips) {
+      const clipX = clip.startBeat * layout.pxPerBeat - viewRef.current.scrollX + 2;
+      const clipW = Math.max(8, clip.lengthBeats * layout.pxPerBeat - 4);
+      if (x < clipX || x > clipX + clipW) continue;
+      const handleWidth = Math.min(12, Math.max(6, clipW * 0.18));
+      const edge =
+        x <= clipX + handleWidth
+          ? 'start'
+          : x >= clipX + clipW - handleWidth
+            ? 'end'
+            : null;
+      return { track, clip, edge };
+    }
+    return null;
   }
 
   function updateHover(x: number, y: number, layout: Layout): void {
@@ -514,15 +611,18 @@ export function ArrangeStage(props: ArrangeStageProps) {
       scheduleRedraw();
     }
     if (canvas) {
-      const cursor =
-        y <= layout.rulerH
-          ? 'col-resize'
-          : nextRow != null
-            ? 'pointer'
-            : 'default';
+      const clipHit = y > layout.rulerH ? findClipAt(x, y, layout) : null;
+      const cursor = y <= layout.rulerH
+        ? 'col-resize'
+        : clipHit?.edge
+          ? 'ew-resize'
+          : clipHit
+            ? 'grab'
+            : nextRow != null
+              ? 'pointer'
+              : 'default';
       if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
     }
-    void x;
   }
 
   function handlePointerDown(event: PointerEvent): void {
@@ -547,6 +647,34 @@ export function ArrangeStage(props: ArrangeStageProps) {
     const track = propsRef.current.tracks[row];
     if (track) {
       propsRef.current.onSelectTrack(track.id);
+      const hit = findClipAt(x, y, layout);
+      if (!hit) {
+        propsRef.current.onSelectClip(null);
+        return;
+      }
+      propsRef.current.onSelectClip(hit.clip.id);
+      const mode =
+        hit.edge === 'start'
+          ? 'trim-start'
+          : hit.edge === 'end'
+            ? 'trim-end'
+            : 'move';
+      const pointerStartBeat = beatAtX(x, layout);
+      interactionRef.current = {
+        mode,
+        pointerId: event.pointerId,
+        trackId: hit.track.id,
+        clipId: hit.clip.id,
+        pointerStartBeat,
+        startBeat: hit.clip.startBeat,
+        lengthBeats: hit.clip.lengthBeats,
+        draftStartBeat: hit.clip.startBeat,
+        draftLengthBeats: hit.clip.lengthBeats,
+      };
+      canvas.setPointerCapture(event.pointerId);
+      scheduleRedraw();
+    } else {
+      propsRef.current.onSelectClip(null);
     }
   }
 
@@ -560,6 +688,34 @@ export function ArrangeStage(props: ArrangeStageProps) {
       seekAtX(x);
       return;
     }
+    if (interaction) {
+      const pointerBeat = beatAtX(x, layout);
+      const delta = pointerBeat - interaction.pointerStartBeat;
+      const snap = event.shiftKey ? SNAP : 1;
+      if (interaction.mode === 'move') {
+        interaction.draftStartBeat = clamp(
+          snapBeat(interaction.startBeat + delta, snap),
+          0,
+          256 - interaction.lengthBeats,
+        );
+      } else if (interaction.mode === 'trim-end') {
+        interaction.draftLengthBeats = clamp(
+          snapBeat(interaction.lengthBeats + delta, snap),
+          SNAP,
+          256 - interaction.startBeat,
+        );
+      } else {
+        const endBeat = interaction.startBeat + interaction.lengthBeats;
+        interaction.draftStartBeat = clamp(
+          snapBeat(interaction.startBeat + delta, snap),
+          0,
+          endBeat - SNAP,
+        );
+        interaction.draftLengthBeats = endBeat - interaction.draftStartBeat;
+      }
+      scheduleRedraw();
+      return;
+    }
     updateHover(x, y, layout);
   }
 
@@ -571,6 +727,23 @@ export function ArrangeStage(props: ArrangeStageProps) {
       canvas.releasePointerCapture(event.pointerId);
     }
     interactionRef.current = null;
+    if (interaction.mode !== 'seek') {
+      if (interaction.mode === 'move') {
+        propsRef.current.onMoveClip(
+          interaction.trackId,
+          interaction.clipId,
+          interaction.draftStartBeat,
+        );
+      } else {
+        propsRef.current.onTrimClip(
+          interaction.trackId,
+          interaction.clipId,
+          interaction.draftStartBeat,
+          interaction.draftLengthBeats,
+        );
+      }
+    }
+    scheduleRedraw();
   }
 
   function handlePointerCancel(event: PointerEvent): void {
@@ -579,6 +752,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
       canvas.releasePointerCapture(event.pointerId);
     }
     interactionRef.current = null;
+    scheduleRedraw();
   }
 
   function handlePointerLeave(): void {
@@ -646,6 +820,73 @@ export function ArrangeStage(props: ArrangeStageProps) {
     const layout = getLayout();
     const view = viewRef.current;
     const key = event.key;
+
+    const selectedClip = propsNow.selectedClipId
+      ? propsNow.tracks
+          .flatMap((track) =>
+            track.clips.map((clip) => ({ track, clip })),
+          )
+          .find(({ clip }) => clip.id === propsNow.selectedClipId)
+      : undefined;
+
+    if (selectedClip && (event.metaKey || event.ctrlKey) && key.toLowerCase() === 'd') {
+      event.preventDefault();
+      propsNow.onDuplicateClip(selectedClip.track.id, selectedClip.clip.id);
+      return;
+    }
+
+    if (selectedClip && (key === 'Delete' || key === 'Backspace')) {
+      event.preventDefault();
+      propsNow.onDeleteClip(selectedClip.track.id, selectedClip.clip.id);
+      propsNow.onSelectClip(null);
+      return;
+    }
+
+    if (
+      selectedClip &&
+      (key === 'ArrowLeft' || key === 'ArrowRight') &&
+      (event.altKey || event.ctrlKey || event.metaKey)
+    ) {
+      event.preventDefault();
+      const delta = (key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 4 : 1);
+      if (event.altKey) {
+        const endBeat = selectedClip.clip.startBeat + selectedClip.clip.lengthBeats;
+        const startBeat = clamp(
+          selectedClip.clip.startBeat + delta,
+          0,
+          endBeat - SNAP,
+        );
+        propsNow.onTrimClip(
+          selectedClip.track.id,
+          selectedClip.clip.id,
+          startBeat,
+          endBeat - startBeat,
+        );
+      } else {
+        propsNow.onMoveClip(
+          selectedClip.track.id,
+          selectedClip.clip.id,
+          clamp(
+            selectedClip.clip.startBeat + delta,
+            0,
+            256 - selectedClip.clip.lengthBeats,
+          ),
+        );
+      }
+      return;
+    }
+
+    if (selectedClip && (key === '[' || key === ']')) {
+      event.preventDefault();
+      const delta = (key === '[' ? -1 : 1) * (event.shiftKey ? 4 : 1);
+      propsNow.onTrimClip(
+        selectedClip.track.id,
+        selectedClip.clip.id,
+        selectedClip.clip.startBeat,
+        clamp(selectedClip.clip.lengthBeats + delta, SNAP, 256 - selectedClip.clip.startBeat),
+      );
+      return;
+    }
 
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       event.preventDefault();
@@ -809,7 +1050,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
       canvasRef,
       role: 'application',
       ariaLabel:
-        'Arrangement timeline. Click the ruler to seek, click a track to select it, double-click a track to edit it, Ctrl or Cmd plus scroll to zoom. Keyboard: arrows seek, up and down select tracks, Enter opens the selected track, plus and minus zoom.',
+        'Arrangement timeline. Drag clips to move them, drag either edge to trim, Shift for quarter-beat snapping, Ctrl or Cmd plus D to duplicate, Delete to remove. Click the ruler to seek, double-click a clip to edit its track, Ctrl or Cmd plus scroll to zoom. Keyboard: arrows seek, Ctrl or Cmd plus arrows move a selected clip, Alt plus arrows trim its start, brackets trim its end, Delete removes it, and Enter opens its track.',
     },
   );
 
@@ -839,7 +1080,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
   useEffect(() => {
     scheduleRedraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.tracks, props.selectedTrackId, props.loopBars]);
+  }, [props.tracks, props.selectedTrackId, props.selectedClipId, props.loopBars]);
 
   // Keep the selected track visible when it changes
   useEffect(() => {

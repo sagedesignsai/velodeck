@@ -14,8 +14,14 @@ export function PixiPlaylistCanvas({ onOpenTrack }: PixiPlaylistCanvasProps) {
   const { resolvedTheme } = useTheme();
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
+  const selectedClipId = useStudioStore((s) => s.selectedClipId);
   const loopBars = useStudioStore((s) => s.loopBars);
   const selectTrack = useStudioStore((s) => s.selectTrack);
+  const selectClip = useStudioStore((s) => s.selectClip);
+  const moveClip = useStudioStore((s) => s.moveClip);
+  const trimClip = useStudioStore((s) => s.trimClip);
+  const duplicateClip = useStudioStore((s) => s.duplicateClip);
+  const deleteClip = useStudioStore((s) => s.deleteClip);
   const seekToBeat = useStudioStore((s) => s.seekToBeat);
 
   const stageTracks = useMemo<ArrangeTrack[]>(
@@ -25,6 +31,10 @@ export function PixiPlaylistCanvas({ onOpenTrack }: PixiPlaylistCanvasProps) {
         name: track.name,
         notes: track.notes,
         bars: track.bars,
+        clips: (track.arrangementClips ?? []).map((clip) => ({
+          ...clip,
+          sourceStartBeat: clip.sourceStartBeat ?? 0,
+        })),
         muted: track.muted,
         solo: track.solo,
         accentVar: TRACK_COLOR_MAP[track.role].cssVar,
@@ -37,11 +47,17 @@ export function PixiPlaylistCanvas({ onOpenTrack }: PixiPlaylistCanvasProps) {
       <ArrangeStage
         tracks={stageTracks}
         selectedTrackId={selectedTrackId}
+        selectedClipId={selectedClipId}
         loopBars={loopBars}
         themeKey={resolvedTheme ?? 'dark'}
         subscribePlayhead={subscribePlayhead}
         onSelectTrack={selectTrack}
+        onSelectClip={selectClip}
         onSeekBeat={seekToBeat}
+        onMoveClip={moveClip}
+        onTrimClip={trimClip}
+        onDuplicateClip={duplicateClip}
+        onDeleteClip={deleteClip}
         onOpenTrack={(trackId) => {
           selectTrack(trackId);
           onOpenTrack?.(trackId);
