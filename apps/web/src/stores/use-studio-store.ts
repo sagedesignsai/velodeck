@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import {
   DEMO_AMAPIANO_113BPM,
+  getVibeStarterPreset,
   type PreviewNote,
   type SandboxTrackPreset,
   type StudioGuideStep,
@@ -51,6 +52,7 @@ export interface StudioState {
     guideSteps: StudioGuideStep[];
     isSandbox?: boolean;
   }) => void;
+  applyVibeStarter: (starterId: string) => void;
   setGuideSteps: (steps: StudioGuideStep[]) => void;
   setTracks: (tracks: SandboxTrackPreset[]) => void;
   markSaved: () => void;
@@ -161,6 +163,44 @@ export const useStudioStore = create<StudioState>((set, get) => {
         isSandbox: payload.isSandbox ?? false,
         isDirty: false,
       });
+    },
+
+    applyVibeStarter: (starterId) => {
+      const starter = getVibeStarterPreset(starterId);
+      if (!starter) return;
+      const previousTracks = get().tracks;
+      const tracks = structuredClone(starter.tracks);
+      const guideSteps = structuredClone(starter.guideSteps);
+      const loopBars = Math.max(4, ...tracks.map((track) => track.bars || 4));
+      const checkpoint: StudioCheckpoint = {
+        id: crypto.randomUUID(),
+        label: `Before ${starter.title}`,
+        createdAt: Date.now(),
+        tracks: structuredClone(previousTracks),
+      };
+
+      scheduler.stop();
+      liveBeat = 0;
+      for (const listener of playheadListeners) listener(0);
+      scheduler.setTracks(tracks);
+      scheduler.updateConfig({ bpm: starter.bpm, loopBars });
+
+      set((state) => ({
+        title: starter.title,
+        targetDaw: starter.targetDaw,
+        bpm: starter.bpm,
+        musicalKey: starter.musicalKey,
+        scale: starter.scale,
+        loopBars,
+        isPlaying: false,
+        isRecording: false,
+        currentBeat: 0,
+        selectedTrackId: tracks[0]?.id ?? 'trk-drums',
+        tracks,
+        guideSteps,
+        checkpoints: [...state.checkpoints, checkpoint],
+        isDirty: true,
+      }));
     },
 
     setGuideSteps: (guideSteps) => set({ guideSteps, isDirty: true }),

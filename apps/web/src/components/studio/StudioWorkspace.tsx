@@ -24,11 +24,6 @@ import {
 } from '@velodeck/ui/components/dialog';
 import { Button, buttonVariants } from '@velodeck/ui/components/button';
 import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from '@velodeck/ui/components/resizable';
-import {
   Sheet,
   SheetContent,
   SheetHeader,
@@ -40,7 +35,9 @@ import { StageLensBar, type StudioLens } from './StageLensBar';
 import { TrackMixerRail } from './TrackMixerRail';
 import { PlaylistCanvas } from './PlaylistCanvas';
 import { RightStudioRack } from './RightStudioRack';
-import { BottomEditorDrawer } from './BottomEditorDrawer';
+import { VibeLens } from './VibeLens';
+import { ShapeLens } from './ShapeLens';
+import { DeliverLens } from './DeliverLens';
 import { TransportBar } from './TransportBar';
 import { AiCoProducerPanel } from './AiCoProducerPanel';
 
@@ -53,7 +50,6 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   const { isAuthenticated } = useAuth();
   const isGuest = !isAuthenticated;
 
-  const [editorOpen, setEditorOpen] = useState(true);
   const [lens, setLens] = useState<StudioLens>('arrange');
   const [aiOpen, setAiOpen] = useState(false);
   const [mobileRackOpen, setMobileRackOpen] = useState(false);
@@ -63,6 +59,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   const togglePlay = useStudioStore((s) => s.togglePlay);
   const selectTrack = useStudioStore((s) => s.selectTrack);
   const hydrateProject = useStudioStore((s) => s.hydrateProject);
+  const applyVibeStarter = useStudioStore((s) => s.applyVibeStarter);
   const isDirty = useStudioStore((s) => s.isDirty);
   const isSaving = useStudioStore((s) => s.isSaving);
   const setSaving = useStudioStore((s) => s.setSaving);
@@ -215,14 +212,22 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
 
   function handleSelectLens(nextLens: StudioLens) {
     setLens(nextLens);
-    if (nextLens === 'vibe') setAiOpen(true);
-    if (nextLens === 'shape') setEditorOpen(true);
   }
 
   function handleOpenTrack(trackId: string) {
     selectTrack(trackId);
-    setEditorOpen(true);
     setLens('shape');
+  }
+
+  function handleApplyStarter(starterId: string) {
+    applyVibeStarter(starterId);
+    setLens('arrange');
+  }
+
+  function handleAskAiEditBars(trackId: string, barStart: number, barEnd: number) {
+    selectTrack(trackId);
+    setContextChip(`Bars ${barStart}-${barEnd}`);
+    setAiOpen(true);
   }
 
   useEffect(() => {
@@ -258,35 +263,41 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
       <StageLensBar activeLens={lens} onSelectLens={handleSelectLens} />
 
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex flex-1 flex-col overflow-hidden">
-          {editorOpen ? (
-            <ResizablePanelGroup orientation="vertical" className="flex-1">
-              <ResizablePanel defaultSize={55} minSize={30}>
-                <div className="flex h-full overflow-hidden">
-                  <TrackMixerRail />
-                  <PlaylistCanvas onOpenTrack={handleOpenTrack} />
-                </div>
-              </ResizablePanel>
-              <ResizableHandle className="h-1 bg-studio-border hover:bg-primary/60" />
-              <ResizablePanel defaultSize={45} minSize={25}>
-                <BottomEditorDrawer
-                  onAskAiEditBars={(trackId, barStart, barEnd) => {
-                    selectTrack(trackId);
-                    setContextChip(`Bars ${barStart}-${barEnd}`);
-                    setAiOpen(true);
-                  }}
-                />
-              </ResizablePanel>
-            </ResizablePanelGroup>
-          ) : (
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {lens === 'vibe' && (
+            <VibeLens
+              onOpenAi={() => setAiOpen(true)}
+              onSelectLens={handleSelectLens}
+              onApplyStarter={handleApplyStarter}
+            />
+          )}
+
+          {lens === 'arrange' && (
             <div className="flex flex-1 overflow-hidden">
               <TrackMixerRail />
               <PlaylistCanvas onOpenTrack={handleOpenTrack} />
             </div>
           )}
+
+          {lens === 'shape' && (
+            <div className="flex flex-1 overflow-hidden">
+              <TrackMixerRail />
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                <ShapeLens onAskAiEditBars={handleAskAiEditBars} />
+              </div>
+            </div>
+          )}
+
+          {lens === 'deliver' && (
+            <DeliverLens
+              isGuest={isGuest}
+              onRequestExportUpgrade={() => setAuthDialogOpen(true)}
+              onSaveProject={() => void handleSaveProject()}
+            />
+          )}
         </div>
 
-        {!aiOpen && (
+        {!aiOpen && (lens === 'arrange' || lens === 'shape') && (
           <div className="hidden lg:flex">
             <RightStudioRack
               isGuest={isGuest}
@@ -310,8 +321,10 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
       </div>
 
       <TransportBar
-        editorOpen={editorOpen}
-        onToggleEditor={() => setEditorOpen((v) => !v)}
+        editorOpen={lens === 'shape'}
+        onToggleEditor={() =>
+          setLens((current) => (current === 'shape' ? 'arrange' : 'shape'))
+        }
         aiOpen={aiOpen}
         onToggleAi={() => setAiOpen((v) => !v)}
         onToggleMobileRack={() => setMobileRackOpen((v) => !v)}
