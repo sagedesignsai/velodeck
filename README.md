@@ -52,11 +52,13 @@ generation itself does not require an external service.
 
 ### Studio Stage (PixiJS)
 
-The piano roll and 16-pad drum rack can run on the experimental PixiJS v8 WebGL stage.
-Enable it globally with `NEXT_PUBLIC_STUDIO_STAGE=pixi` in `apps/web/.env.local`, or
-per-session by appending `?stage=pixi` to `/studio/<id>` or `/sandbox` (use
-`?stage=legacy` to force the original DOM/2D-canvas stage). The audio engine,
-scheduler, and exporters remain unchanged and are shared by both renderers.
+The arrangement timeline, piano roll, and 16-pad drum rack can run on the experimental
+PixiJS v8 WebGL stage. Enable it globally with `NEXT_PUBLIC_STUDIO_STAGE=pixi` in
+`apps/web/.env.local`, or per-session by appending `?stage=pixi` to `/studio/<id>` or
+`/sandbox` (use `?stage=legacy` to force the original DOM/2D-canvas stage). The audio
+engine, scheduler, and exporters remain unchanged and are shared by both renderers.
+The studio lens bar (Vibe · Arrange · Shape · Deliver) introduces the shared workspace
+navigation for upcoming lens surfaces.
 
 ## Common Scripts
 - `pnpm typecheck` — Typecheck all TypeScript packages via Turborepo

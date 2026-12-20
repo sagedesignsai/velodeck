@@ -6,6 +6,8 @@ export type {
 } from './PianoRollStage';
 export { DrumPadStage } from './DrumPadStage';
 export type { DrumPadStageProps, StagePad } from './DrumPadStage';
+export { ArrangeStage } from './ArrangeStage';
+export type { ArrangeStageProps, ArrangeTrack } from './ArrangeStage';
 export {
   resolveCssColor,
   resolveStagePalette,

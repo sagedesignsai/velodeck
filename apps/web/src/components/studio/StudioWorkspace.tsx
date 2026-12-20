@@ -36,6 +36,7 @@ import {
 } from '@velodeck/ui/components/sheet';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { StudioHeader } from './StudioHeader';
+import { StageLensBar, type StudioLens } from './StageLensBar';
 import { TrackMixerRail } from './TrackMixerRail';
 import { PlaylistCanvas } from './PlaylistCanvas';
 import { RightStudioRack } from './RightStudioRack';
@@ -53,6 +54,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   const isGuest = !isAuthenticated;
 
   const [editorOpen, setEditorOpen] = useState(true);
+  const [lens, setLens] = useState<StudioLens>('arrange');
   const [aiOpen, setAiOpen] = useState(false);
   const [mobileRackOpen, setMobileRackOpen] = useState(false);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
@@ -211,6 +213,18 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
     }
   }
 
+  function handleSelectLens(nextLens: StudioLens) {
+    setLens(nextLens);
+    if (nextLens === 'vibe') setAiOpen(true);
+    if (nextLens === 'shape') setEditorOpen(true);
+  }
+
+  function handleOpenTrack(trackId: string) {
+    selectTrack(trackId);
+    setEditorOpen(true);
+    setLens('shape');
+  }
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (
@@ -241,6 +255,8 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
         onToggleAi={() => setAiOpen((v) => !v)}
       />
 
+      <StageLensBar activeLens={lens} onSelectLens={handleSelectLens} />
+
       <div className="flex flex-1 overflow-hidden">
         <div className="flex flex-1 flex-col overflow-hidden">
           {editorOpen ? (
@@ -248,7 +264,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
               <ResizablePanel defaultSize={55} minSize={30}>
                 <div className="flex h-full overflow-hidden">
                   <TrackMixerRail />
-                  <PlaylistCanvas />
+                  <PlaylistCanvas onOpenTrack={handleOpenTrack} />
                 </div>
               </ResizablePanel>
               <ResizableHandle className="h-1 bg-studio-border hover:bg-primary/60" />
@@ -265,7 +281,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           ) : (
             <div className="flex flex-1 overflow-hidden">
               <TrackMixerRail />
-              <PlaylistCanvas />
+              <PlaylistCanvas onOpenTrack={handleOpenTrack} />
             </div>
           )}
         </div>

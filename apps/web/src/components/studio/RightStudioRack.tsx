@@ -215,7 +215,7 @@ export function RightStudioRack({
                   className="w-full gap-1.5 border-studio-border bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated"
                   onClick={handleExportMidi}
                 >
-                  <FileMusic className="size-3.5 text-[#F59E0B]" />
+                  <FileMusic className="size-3.5 text-track-drums" />
                   Export MIDI Stem (.mid)
                 </Button>
 
