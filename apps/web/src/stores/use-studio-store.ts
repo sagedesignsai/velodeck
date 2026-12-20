@@ -8,6 +8,7 @@ import {
   type PreviewNote,
   type SandboxTrackPreset,
   type StudioGuideStep,
+  type TrackRole,
   type SynthMacros,
   type SynthPatch,
   type TargetDaw,
@@ -116,6 +117,8 @@ export interface StudioState {
   setGuideSteps: (steps: StudioGuideStep[]) => void;
   setTracks: (tracks: SandboxTrackPreset[]) => void;
   selectClip: (clipId: string | null) => void;
+  addTrack: (role: TrackRole) => void;
+  addArrangementClip: (trackId: string) => void;
   moveClip: (trackId: string, clipId: string, startBeat: number) => void;
   trimClip: (
     trackId: string,
@@ -398,6 +401,79 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ tracks: nextTracks, selectedTrackId, selectedClipId, isDirty: true });
     },
     selectClip: (selectedClipId) => set({ selectedClipId }),
+    addTrack: (role) => {
+      const template = DEMO_AMAPIANO_113BPM.tracks.find(
+        (track) => track.role === role,
+      );
+      if (!template) return;
+
+      const currentTracks = get().tracks;
+      const trackId = crypto.randomUUID();
+      const roleName = role[0]!.toUpperCase() + role.slice(1);
+      const roleCount =
+        currentTracks.filter((track) => track.role === role).length + 1;
+      const track: SandboxTrackPreset = {
+        ...structuredClone(template),
+        id: trackId,
+        name: `${roleName} ${roleCount}`,
+        fileName: `${String(currentTracks.length + 1).padStart(2, '0')}_${role}.mid`,
+        bars: 4,
+        notes: [],
+        arrangementClips: [
+          {
+            id: crypto.randomUUID(),
+            startBeat: 0,
+            lengthBeats: 16,
+            sourceStartBeat: 0,
+          },
+        ],
+        muted: false,
+        solo: false,
+      };
+
+      recordEdit();
+      const tracks = [...currentTracks, track];
+      scheduler.setTracks(tracks);
+      set({
+        tracks,
+        selectedTrackId: trackId,
+        selectedClipId: track.arrangementClips![0]!.id,
+        isDirty: true,
+      });
+    },
+    addArrangementClip: (trackId) => {
+      const currentTrack = get().tracks.find((track) => track.id === trackId);
+      if (!currentTrack) return;
+
+      const clips = currentTrack.arrangementClips ?? [];
+      const clipLength = Math.max(4, Math.min(64, currentTrack.bars * 4));
+      const arrangementEnd = clips.reduce(
+        (end, clip) => Math.max(end, clip.startBeat + clip.lengthBeats),
+        0,
+      );
+      const startBeat = Math.ceil(arrangementEnd / 4) * 4;
+      if (startBeat + clipLength > MAX_ARRANGEMENT_BEATS) return;
+
+      const clip: ArrangementClip = {
+        id: crypto.randomUUID(),
+        startBeat,
+        lengthBeats: clipLength,
+        sourceStartBeat: 0,
+      };
+      recordEdit();
+      const tracks = get().tracks.map((track) =>
+        track.id === trackId
+          ? { ...track, arrangementClips: [...clips, clip] }
+          : track,
+      );
+      scheduler.setTracks(tracks);
+      set({
+        tracks,
+        selectedTrackId: trackId,
+        selectedClipId: clip.id,
+        isDirty: true,
+      });
+    },
     moveClip: (trackId, clipId, startBeat) => {
       const current = get().tracks.find((track) => track.id === trackId);
       const clip = current?.arrangementClips?.find((item) => item.id === clipId);

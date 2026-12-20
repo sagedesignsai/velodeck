@@ -71,8 +71,10 @@ keyboard editing too — arrows seek and select tracks in Arrange (`Enter` opens
 selected track in Shape). Arrange clips drag to move and trim at either edge; hold
 `Shift` while dragging for quarter-beat snapping. With a clip selected, `Ctrl/Cmd+D`
 duplicates, `Delete` removes, `Ctrl/Cmd+Arrow` moves, `Alt+Arrow` trims the start,
-and `[`/`]` trim the end. In the piano roll, arrow keys, `[`/`]`, and `Delete` edit
-the selected note.
+and `[`/`]` trim the end. Use **Add track or clip** in the track rail to add a
+playable drum, bass, chord, or melody track without AI, or add a four-bar clip to
+the selected track. In the piano roll, arrow keys, `[`/`]`, and `Delete` edit the
+selected note.
 
 The Pixi stages use a subtle vignette/grain ambience layer so the WebGL canvas sits
 inside the same cinematic studio surface as the surrounding chrome. The Co-Producer

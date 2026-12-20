@@ -2,10 +2,20 @@
 
 import { Drum, Music, Piano, Plus, Waves } from 'lucide-react';
 import type { TrackRole } from '@velodeck/shared';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@velodeck/ui/components/dropdown-menu';
 import { Slider } from '@velodeck/ui/components/slider';
 import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { TRACK_COLOR_MAP } from './track-colors';
+
+const ADDABLE_TRACK_ROLES: TrackRole[] = ['drums', 'bass', 'chords', 'melody'];
 
 function TrackRoleIcon({ role }: { role: TrackRole }) {
   switch (role) {
@@ -20,19 +30,19 @@ function TrackRoleIcon({ role }: { role: TrackRole }) {
   }
 }
 
-interface TrackMixerRailProps {
-  onAddTrack?: () => void;
-}
-
-export function TrackMixerRail({ onAddTrack }: TrackMixerRailProps) {
+export function TrackMixerRail() {
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
+  const addTrack = useStudioStore((s) => s.addTrack);
+  const addArrangementClip = useStudioStore((s) => s.addArrangementClip);
   const selectTrack = useStudioStore((s) => s.selectTrack);
   const toggleMute = useStudioStore((s) => s.toggleMute);
   const toggleSolo = useStudioStore((s) => s.toggleSolo);
   const setTrackVolume = useStudioStore((s) => s.setTrackVolume);
   const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
   const endEditHistory = useStudioStore((s) => s.endEditHistory);
+  const selectedTrackName =
+    tracks.find((track) => track.id === selectedTrackId)?.name ?? 'selected track';
 
   return (
     <aside
@@ -154,14 +164,49 @@ export function TrackMixerRail({ onAddTrack }: TrackMixerRailProps) {
           );
         })}
 
-        <button
-          type="button"
-          onClick={() => onAddTrack?.()}
-          className="flex h-10 shrink-0 items-center gap-1.5 px-3 text-xs font-medium text-studio-muted transition-colors hover:bg-studio-elevated/50 hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
-        >
-          <Plus className="size-3.5" />
-          <span>Add track via AI</span>
-        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="flex h-10 shrink-0 items-center gap-1.5 px-3 text-xs font-medium text-studio-muted transition-colors hover:bg-studio-elevated/50 hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+            aria-label="Add track or clip"
+          >
+            <Plus className="size-3.5" />
+            <span>Add track or clip</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            side="top"
+            align="start"
+            className="w-56 rounded-lg border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl"
+          >
+            <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-studio-muted">
+              To {selectedTrackName}
+            </DropdownMenuLabel>
+            <DropdownMenuItem
+              onClick={() => addArrangementClip(selectedTrackId)}
+              className="gap-2 rounded-md px-2 py-2 text-xs"
+            >
+              <Plus className="size-3.5 text-primary" />
+              Add arrangement clip
+            </DropdownMenuItem>
+            <DropdownMenuSeparator className="my-1 bg-studio-border" />
+            <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-studio-muted">
+              New playable track
+            </DropdownMenuLabel>
+            {ADDABLE_TRACK_ROLES.map((role) => (
+              <DropdownMenuItem
+                key={role}
+                onClick={() => addTrack(role)}
+                className="gap-2 rounded-md px-2 py-2 text-xs"
+              >
+                <span className={TRACK_COLOR_MAP[role].textClass}>
+                  <TrackRoleIcon role={role} />
+                </span>
+                {role === 'drums'
+                  ? 'Drum kit'
+                  : `${role[0]!.toUpperCase()}${role.slice(1)} synth`}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </aside>
   );

@@ -273,11 +273,6 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
     setAiOpen(true);
   }
 
-  function handleAddTrackViaAi() {
-    setContextChip('Add a new track');
-    setAiOpen(true);
-  }
-
   const saveRef = useRef(handleSaveProject);
   saveRef.current = handleSaveProject;
 
@@ -354,14 +349,14 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
 
           {lens === 'arrange' && (
             <div className="flex flex-1 overflow-hidden">
-              <TrackMixerRail onAddTrack={handleAddTrackViaAi} />
+              <TrackMixerRail />
               <PlaylistCanvas onOpenTrack={handleOpenTrack} />
             </div>
           )}
 
           {lens === 'shape' && (
             <div className="flex flex-1 overflow-hidden">
-              <TrackMixerRail onAddTrack={handleAddTrackViaAi} />
+              <TrackMixerRail />
               <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
                 <ShapeLens onAskAiEditBars={handleAskAiEditBars} />
               </div>
