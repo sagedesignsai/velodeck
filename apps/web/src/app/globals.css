@@ -225,4 +225,29 @@
     outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
+
+  .studio-stage-ambience {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background-image:
+      radial-gradient(
+        ellipse at center,
+        transparent 55%,
+        color-mix(in oklab, var(--foreground) 9%, transparent) 100%
+      ),
+      repeating-linear-gradient(
+        0deg,
+        color-mix(in oklab, var(--foreground) 1.5%, transparent) 0 1px,
+        transparent 1px 3px
+      );
+    opacity: 0.7;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .studio-stage-ambience {
+      opacity: 0.55;
+    }
+  }
 }

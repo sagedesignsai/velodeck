@@ -9,6 +9,7 @@ import {
   type TextStyleOptions,
 } from 'pixi.js';
 import { resolveStagePalette, type StagePalette } from './colors';
+import { StageAmbience } from './StageAmbience';
 import { StageFallback } from './StageFallback';
 import { usePixiApp, type StageSize } from './use-pixi-app';
 
@@ -1191,6 +1192,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
         ref={hostRef}
         style={{ position: 'absolute', inset: 0 }}
       />
+      <StageAmbience />
       {failed && <StageFallback />}
     </div>
   );

@@ -7,6 +7,7 @@ export function StageFallback() {
       style={{
         position: 'absolute',
         inset: 0,
+        zIndex: 2,
         display: 'grid',
         placeItems: 'center',
         gap: 8,

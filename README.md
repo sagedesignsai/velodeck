@@ -67,6 +67,11 @@ keyboard editing too — arrows seek and select tracks in Arrange (`Enter` opens
 selected track in Shape), and arrow keys, `[`/`]`, and `Delete` edit the selected note
 in the piano roll.
 
+The Pixi stages use a subtle vignette/grain ambience layer so the WebGL canvas sits
+inside the same cinematic studio surface as the surrounding chrome. The Co-Producer
+dock is resizable by pointer or keyboard, closes with `Esc`, and offers starter
+prompts for common arrangement edits.
+
 ## Common Scripts
 - `pnpm typecheck` — Typecheck all TypeScript packages via Turborepo
 - `pnpm build` — Build all apps and packages
