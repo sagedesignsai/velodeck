@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Application,
   Container,
@@ -9,6 +9,7 @@ import {
   type TextStyleOptions,
 } from 'pixi.js';
 import { resolveStagePalette, type StagePalette } from './colors';
+import { StageFallback } from './StageFallback';
 import { usePixiApp, type StageSize } from './use-pixi-app';
 
 export interface StagePad {
@@ -66,7 +67,6 @@ export function DrumPadStage(props: DrumPadStageProps) {
   const sceneRef = useRef<PadScene | null>(null);
   const paletteRef = useRef<StagePalette | null>(null);
   const flashRef = useRef<Map<string, number>>(new Map());
-  const [unsupported, setUnsupported] = useState(false);
 
   function computeLayout(
     size: StageSize,
@@ -277,7 +277,8 @@ export function DrumPadStage(props: DrumPadStageProps) {
   }, {
     canvasRef,
     role: 'application',
-    ariaLabel: '16-pad drum rack. Tap pads or use the mapped keyboard keys.',
+    ariaLabel:
+      '16-pad drum rack. Tap pads or use the mapped keyboard keys 1-4, Q-R, A-F, and Z-V.',
   });
 
   useEffect(() => {
@@ -322,6 +323,7 @@ export function DrumPadStage(props: DrumPadStageProps) {
     function onPointerDown(event: PointerEvent) {
       const scene = sceneRef.current;
       if (!scene) return;
+      canvas!.focus({ preventScroll: true });
       const rect = canvas!.getBoundingClientRect();
       const x = event.clientX - rect.left;
       const y = event.clientY - rect.top;
@@ -337,7 +339,7 @@ export function DrumPadStage(props: DrumPadStageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const failed = unsupported || pixiUnsupported;
+  const failed = pixiUnsupported;
 
   return (
     <div
@@ -355,23 +357,7 @@ export function DrumPadStage(props: DrumPadStageProps) {
         ref={hostRef}
         style={{ position: 'absolute', inset: 0 }}
       />
-      {failed && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            display: 'grid',
-            placeItems: 'center',
-            padding: 16,
-            textAlign: 'center',
-            fontSize: 12,
-            color: 'var(--studio-muted)',
-          }}
-        >
-          WebGL is unavailable — switch back to the legacy stage with{' '}
-          <code>?stage=legacy</code>.
-        </div>
-      )}
+      {failed && <StageFallback />}
     </div>
   );
 }

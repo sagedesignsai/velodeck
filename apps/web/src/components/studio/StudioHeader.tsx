@@ -73,6 +73,15 @@ export function StudioHeader({
           {title}
         </span>
 
+        {isDirty && !isGuest && (
+          <span
+            role="status"
+            aria-label="Unsaved changes"
+            title="Unsaved changes"
+            className="size-1.5 shrink-0 rounded-full bg-primary"
+          />
+        )}
+
         {isGuest && (
           <Badge variant="outline" className="hidden border-track-drums/40 text-track-drums md:inline-flex">
             Sandbox Mode
@@ -101,17 +110,22 @@ export function StudioHeader({
           </SelectContent>
         </Select>
 
-        <div className="hidden items-center gap-1 rounded-md border border-studio-border bg-studio-elevated px-1.5 py-0.5 sm:flex">
+        <div
+          role="group"
+          aria-label="Tempo"
+          className="hidden items-center gap-1 rounded-md border border-studio-border bg-studio-elevated px-1.5 py-0.5 sm:flex"
+        >
           <Button
             variant="ghost"
             size="icon"
             className="size-6"
             onClick={() => setBpm(bpm - 1)}
             aria-label="Decrease BPM"
+            title="Decrease tempo"
           >
             <Minus className="size-3" />
           </Button>
-          <span className="min-w-[54px] text-center font-mono text-xs font-semibold">
+          <span className="min-w-[54px] text-center font-mono text-xs font-semibold tabular-nums">
             {bpm} BPM
           </span>
           <Button
@@ -120,6 +134,7 @@ export function StudioHeader({
             className="size-6"
             onClick={() => setBpm(bpm + 1)}
             aria-label="Increase BPM"
+            title="Increase tempo"
           >
             <Plus className="size-3" />
           </Button>
@@ -144,6 +159,8 @@ export function StudioHeader({
           variant="outline"
           className="h-8 gap-1.5 border-studio-border bg-studio-elevated text-xs"
           onClick={onToggleAi}
+          aria-keyshortcuts="Control+J Meta+J"
+          title="Toggle AI Co-Producer (Ctrl/Cmd+J)"
         >
           <Sparkles className="size-3.5 text-primary" />
           <span className="hidden sm:inline">AI Co-Producer</span>
@@ -154,6 +171,8 @@ export function StudioHeader({
           disabled={isSaving}
           className="h-8 gap-1.5 text-xs font-semibold"
           onClick={onSaveProject}
+          aria-keyshortcuts="Control+S Meta+S"
+          title="Save project (Ctrl/Cmd+S)"
         >
           <Save className="size-3.5" />
           <span>

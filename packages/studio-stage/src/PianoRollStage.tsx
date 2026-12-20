@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Application,
   Container,
@@ -9,6 +9,7 @@ import {
   type TextStyleOptions,
 } from 'pixi.js';
 import { resolveStagePalette, type StagePalette } from './colors';
+import { StageFallback } from './StageFallback';
 import { usePixiApp, type StageSize } from './use-pixi-app';
 
 export interface StageNote {
@@ -180,7 +181,6 @@ export function PianoRollStage(props: PianoRollStageProps) {
   const interactionRef = useRef<Interaction | null>(null);
   const playheadBeatRef = useRef(0);
   const rafRef = useRef<number | null>(null);
-  const [unsupported, setUnsupported] = useState(false);
 
   // ---------------------------------------------------------------------------
   // Layout & hit-testing helpers (read refs only so listeners can stay stable)
@@ -594,6 +594,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
   function handlePointerDown(event: PointerEvent): void {
     const canvas = canvasRef.current;
     if (!canvas || !sceneRef.current) return;
+    canvas.focus({ preventScroll: true });
     const { x, y } = getPoint(event);
     const layout = getLayout();
     const props = propsRef.current;
@@ -876,6 +877,101 @@ export function PianoRollStage(props: PianoRollStageProps) {
     event.preventDefault();
   }
 
+  function handleKeyDown(event: KeyboardEvent): void {
+    const props = propsRef.current;
+    const notes = props.notes;
+    const selected = selectedRef.current;
+    const key = event.key;
+
+    if (key === 'Escape') {
+      if (selected != null) {
+        event.preventDefault();
+        selectedRef.current = null;
+        scheduleRedraw();
+      }
+      return;
+    }
+
+    if (selected == null) {
+      if (key.startsWith('Arrow')) {
+        event.preventDefault();
+        const layout = getLayout();
+        const view = viewRef.current;
+        if (key === 'ArrowUp' || key === 'ArrowDown') {
+          const delta = ROW_HEIGHT * 4 * (key === 'ArrowUp' ? -1 : 1);
+          view.scrollY = clamp(view.scrollY + delta, 0, layout.maxScrollY);
+        } else {
+          const delta = layout.pxPerBeat * (key === 'ArrowLeft' ? -1 : 1);
+          view.scrollX = clamp(view.scrollX + delta, 0, layout.maxScrollX);
+        }
+        scheduleRedraw();
+      }
+      return;
+    }
+
+    const note = notes[selected];
+    if (!note) {
+      selectedRef.current = null;
+      scheduleRedraw();
+      return;
+    }
+
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      event.preventDefault();
+      const layout = getLayout();
+      const step = event.shiftKey ? 1 : SNAP;
+      const delta = key === 'ArrowLeft' ? -step : step;
+      const maxStart = Math.max(0, layout.totalBeats - note.durationBeats);
+      const startBeat = clamp(snapBeat(note.startBeat + delta), 0, maxStart);
+      if (startBeat === note.startBeat) return;
+      props.onNotesChange(
+        notes.map((candidate, index) =>
+          index === selected ? { ...candidate, startBeat } : candidate,
+        ),
+      );
+      scheduleRedraw();
+      return;
+    }
+
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      event.preventDefault();
+      const semitones = (key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 12 : 1);
+      const pitch = clamp(note.pitch + semitones, MIN_MIDI, MAX_MIDI);
+      if (pitch === note.pitch) return;
+      props.onNotesChange(
+        notes.map((candidate, index) =>
+          index === selected ? { ...candidate, pitch } : candidate,
+        ),
+      );
+      props.onAudition(pitch, Math.round(note.velocity));
+      scheduleRedraw();
+      return;
+    }
+
+    if (key === 'Delete' || key === 'Backspace') {
+      event.preventDefault();
+      selectedRef.current = null;
+      props.onNotesChange(notes.filter((_, index) => index !== selected));
+      scheduleRedraw();
+      return;
+    }
+
+    if (key === '[' || key === ']') {
+      event.preventDefault();
+      const layout = getLayout();
+      const delta = (key === ']' ? 1 : -1) * SNAP;
+      const maxDuration = Math.max(SNAP, layout.totalBeats - note.startBeat);
+      const durationBeats = clamp(snapBeat(note.durationBeats + delta), SNAP, maxDuration);
+      if (durationBeats === note.durationBeats) return;
+      props.onNotesChange(
+        notes.map((candidate, index) =>
+          index === selected ? { ...candidate, durationBeats } : candidate,
+        ),
+      );
+      scheduleRedraw();
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Pixi lifecycle
   // ---------------------------------------------------------------------------
@@ -970,7 +1066,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
     canvasRef,
     role: 'application',
     ariaLabel:
-      'Piano roll editor. Scroll to pan, Ctrl or Cmd plus scroll to zoom, right-click to erase.',
+      'Piano roll editor. Select a note, then use arrow keys to move it, Shift plus arrows for larger steps, brackets to resize, Delete to remove. Scroll to pan, Ctrl or Cmd plus scroll to zoom, right-click to erase.',
   });
 
   // Resolve CSS theme colors once on mount and whenever theme/track changes.
@@ -1054,6 +1150,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
     const onPointerLeave = () => handlePointerLeave();
     const onWheel = (event: WheelEvent) => handleWheel(event);
     const onContextMenu = (event: MouseEvent) => handleContextMenu(event);
+    const onKeyDown = (event: KeyboardEvent) => handleKeyDown(event);
 
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
@@ -1062,6 +1159,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('contextmenu', onContextMenu);
+    canvas.addEventListener('keydown', onKeyDown);
     return () => {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
@@ -1070,11 +1168,12 @@ export function PianoRollStage(props: PianoRollStageProps) {
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('keydown', onKeyDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const failed = unsupported || pixiUnsupported;
+  const failed = pixiUnsupported;
 
   return (
     <div
@@ -1092,23 +1191,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
         ref={hostRef}
         style={{ position: 'absolute', inset: 0 }}
       />
-      {failed && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            display: 'grid',
-            placeItems: 'center',
-            padding: 16,
-            textAlign: 'center',
-            fontSize: 12,
-            color: 'var(--studio-muted)',
-          }}
-        >
-          WebGL is unavailable — switch back to the legacy stage with{' '}
-          <code>?stage=legacy</code>.
-        </div>
-      )}
+      {failed && <StageFallback />}
     </div>
   );
 }

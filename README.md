@@ -61,6 +61,12 @@ The studio lens bar switches between **Vibe** (direction and starters), **Arrang
 (timeline), **Shape** (piano roll and drum pads), and **Deliver** (stem exports, DAW
 guide, and checkpoints). Arrange and Shape share the selected-track inspector.
 
+Keyboard control: `Space` plays/stops, `Ctrl/Cmd+J` toggles the AI Co-Producer,
+`Ctrl/Cmd+S` saves, and `Alt+1`–`Alt+4` switch lenses. Focused Pixi stages support
+keyboard editing too — arrows seek and select tracks in Arrange (`Enter` opens the
+selected track in Shape), and arrow keys, `[`/`]`, and `Delete` edit the selected note
+in the piano roll.
+
 ## Common Scripts
 - `pnpm typecheck` — Typecheck all TypeScript packages via Turborepo
 - `pnpm build` — Build all apps and packages

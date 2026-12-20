@@ -49,6 +49,8 @@ export function usePixiApp(
     if (optionsRef.current.ariaLabel) {
       canvas.setAttribute('aria-label', optionsRef.current.ariaLabel);
     }
+    canvas.tabIndex = 0;
+    canvas.className = 'studio-stage-canvas';
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
@@ -62,6 +64,12 @@ export function usePixiApp(
     let app: Application | null = null;
     let observer: ResizeObserver | null = null;
     let tickerFn: ((ticker: { deltaMS: number }) => void) | null = null;
+
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      if (!disposed) setUnsupported(true);
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost);
 
     const measure = (): StageSize => {
       const rect = container.getBoundingClientRect();
@@ -124,6 +132,7 @@ export function usePixiApp(
         app.destroy({ removeView: false }, { children: true, texture: true });
         app = null;
       }
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.remove();
       if (userCanvasRef && userCanvasRef.current === canvas) {
         userCanvasRef.current = null;

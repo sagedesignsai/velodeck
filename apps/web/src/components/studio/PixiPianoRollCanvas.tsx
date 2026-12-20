@@ -46,11 +46,17 @@ export function PixiPianoRollCanvas({ onAskAiEditBars }: PixiPianoRollCanvasProp
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-studio-border bg-studio-card px-3">
+      <div
+        role="toolbar"
+        aria-label="Piano roll tools"
+        className="flex h-10 shrink-0 items-center justify-between border-b border-studio-border bg-studio-card px-3"
+      >
         <div className="flex items-center gap-1.5">
           <Button
             size="xs"
             variant={tool === 'draw' ? 'secondary' : 'ghost'}
+            aria-pressed={tool === 'draw'}
+            title="Draw notes"
             onClick={() => {
               setTool('draw');
               setLassoBars(null);
@@ -62,6 +68,8 @@ export function PixiPianoRollCanvas({ onAskAiEditBars }: PixiPianoRollCanvasProp
           <Button
             size="xs"
             variant={tool === 'erase' ? 'secondary' : 'ghost'}
+            aria-pressed={tool === 'erase'}
+            title="Erase notes"
             onClick={() => {
               setTool('erase');
               setLassoBars(null);
@@ -74,6 +82,8 @@ export function PixiPianoRollCanvas({ onAskAiEditBars }: PixiPianoRollCanvasProp
             size="xs"
             variant={tool === 'lasso' ? 'secondary' : 'ghost'}
             className={cn(tool === 'lasso' && 'text-primary')}
+            aria-pressed={tool === 'lasso'}
+            title="Select bars for AI edits"
             onClick={() => setTool('lasso')}
           >
             <BoxSelect className="size-3" />
@@ -83,6 +93,8 @@ export function PixiPianoRollCanvas({ onAskAiEditBars }: PixiPianoRollCanvasProp
             size="xs"
             variant={scaleLock ? 'secondary' : 'ghost'}
             className={cn(scaleLock && 'text-primary')}
+            aria-pressed={scaleLock}
+            title="Lock drawing to the session scale"
             onClick={() => setScaleLock((v) => !v)}
           >
             <Lock className="size-3" />
@@ -100,8 +112,8 @@ export function PixiPianoRollCanvas({ onAskAiEditBars }: PixiPianoRollCanvasProp
             Ask AI to Edit Bars {lassoBars[0]}–{lassoBars[1]}
           </Button>
         ) : (
-          <span className="hidden text-[10px] text-studio-muted sm:block">
-            Drag notes to move · drag edge to resize · scroll to pan · ⌘/Ctrl + scroll to zoom
+          <span className="hidden text-[10px] text-studio-muted lg:block">
+            Drag to move · edge to resize · arrows edit selected · [ ] resize · scroll to pan · ⌘/Ctrl + scroll to zoom
           </span>
         )}
       </div>

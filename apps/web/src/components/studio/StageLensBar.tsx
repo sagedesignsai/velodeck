@@ -54,7 +54,7 @@ export function StageLensBar({ activeLens, onSelectLens }: StageLensBarProps) {
       className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-studio-border bg-studio-card px-2 sm:px-3"
     >
       <div className="flex items-center gap-1" role="group" aria-label="Studio lenses">
-        {LENSES.map((lens) => {
+        {LENSES.map((lens, index) => {
           const Icon = lens.icon;
           const isActive = lens.id === activeLens;
           return (
@@ -64,10 +64,11 @@ export function StageLensBar({ activeLens, onSelectLens }: StageLensBarProps) {
               size="xs"
               variant={isActive ? 'secondary' : 'ghost'}
               aria-pressed={isActive}
-              title={lens.hint}
+              aria-keyshortcuts={`Alt+${index + 1}`}
+              title={`${lens.hint} (Alt+${index + 1})`}
               onClick={() => onSelectLens(lens.id)}
               className={cn(
-                'h-7 gap-1.5 px-2.5 text-xs font-medium',
+                'h-7 gap-1.5 px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                 isActive
                   ? 'bg-studio-elevated text-studio-fg ring-1 ring-inset ring-studio-border hover:bg-studio-elevated'
                   : 'text-studio-muted hover:bg-studio-elevated/60 hover:text-studio-fg',

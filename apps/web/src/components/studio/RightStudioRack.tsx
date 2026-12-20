@@ -110,7 +110,8 @@ export function RightStudioRack({
           size="icon"
           className="size-7"
           onClick={() => setCollapsed(false)}
-          aria-label="Expand Rack"
+          aria-label="Expand rack"
+          title="Expand rack"
         >
           <ChevronRight className="size-4 rotate-180" />
         </Button>
@@ -119,17 +120,31 @@ export function RightStudioRack({
   }
 
   return (
-    <aside className="flex w-[310px] shrink-0 flex-col border-l border-studio-border bg-studio-card">
-      <div className="flex h-9 items-center justify-between border-b border-studio-border px-3">
-        <span className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
-          Studio Rack
-        </span>
+    <aside
+      aria-label="Studio rack"
+      className="flex w-[310px] shrink-0 flex-col border-l border-studio-border bg-studio-card"
+    >
+      <div className="flex h-9 items-center justify-between gap-2 border-b border-studio-border px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+            Studio Rack
+          </span>
+          {activeTrack && (
+            <>
+              <span aria-hidden="true" className="h-3 w-px bg-studio-border" />
+              <span className="truncate text-[11px] font-medium text-studio-fg">
+                {activeTrack.name}
+              </span>
+            </>
+          )}
+        </div>
         <Button
           variant="ghost"
           size="icon"
           className="size-7"
           onClick={() => setCollapsed(true)}
-          aria-label="Collapse Rack"
+          aria-label="Collapse rack"
+          title="Collapse rack"
         >
           <ChevronRight className="size-4" />
         </Button>
@@ -204,6 +219,7 @@ export function RightStudioRack({
                   size="sm"
                   className="w-full gap-1.5 border-studio-border bg-studio-elevated text-xs"
                   onClick={() => onAskAiAboutSound(activeTrack.name)}
+                  title={`Ask the Co-Producer about ${activeTrack.name}`}
                 >
                   <Sparkles className="size-3.5 text-primary" />
                   Describe Sound Change
@@ -214,6 +230,7 @@ export function RightStudioRack({
                   variant="outline"
                   className="w-full gap-1.5 border-studio-border bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated"
                   onClick={handleExportMidi}
+                  title={`Export ${activeTrack.name} MIDI stem`}
                 >
                   <FileMusic className="size-3.5 text-track-drums" />
                   Export MIDI Stem (.mid)
@@ -224,6 +241,7 @@ export function RightStudioRack({
                   disabled={renderingWav}
                   className="w-full gap-1.5 bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated border border-studio-border"
                   onClick={handleExportWav}
+                  title={`Export ${activeTrack.name} WAV stem`}
                 >
                   <Download className="size-3.5 text-primary" />
                   {renderingWav ? 'Rendering 48kHz WAV...' : 'Export Audio Stem (.wav)'}

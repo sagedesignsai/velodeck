@@ -27,7 +27,9 @@ export function MacroKnob({ label, value, color, onChange }: MacroKnobProps) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(clamped * 100)}
-        className="relative flex size-14 cursor-ns-resize items-center justify-center rounded-full bg-studio-bg/70 hover:bg-studio-bg"
+        aria-valuetext={`${Math.round(clamped * 100)}%`}
+        title={`${label}: ${Math.round(clamped * 100)}% (drag or use arrow keys)`}
+        className="relative flex size-14 cursor-ns-resize items-center justify-center rounded-full bg-studio-bg/70 hover:bg-studio-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           dragRef.current = { startY: e.clientY, startVal: clamped };
@@ -41,11 +43,25 @@ export function MacroKnob({ label, value, color, onChange }: MacroKnobProps) {
         onPointerUp={() => {
           dragRef.current = null;
         }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+        }}
+        onLostPointerCapture={() => {
+          dragRef.current = null;
+        }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+            e.preventDefault();
             onChange(Math.min(1, Number((clamped + 0.05).toFixed(2))));
           } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+            e.preventDefault();
             onChange(Math.max(0, Number((clamped - 0.05).toFixed(2))));
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            onChange(0);
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            onChange(1);
           }
         }}
       >

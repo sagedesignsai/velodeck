@@ -34,6 +34,7 @@ export function TransportBar({
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const isRecording = useStudioStore((s) => s.isRecording);
   const bpm = useStudioStore((s) => s.bpm);
+  const loopBars = useStudioStore((s) => s.loopBars);
   const currentBeat = useStudioStore((s) => s.currentBeat);
   const masterVolume = useStudioStore((s) => s.masterVolume);
   const checkpoints = useStudioStore((s) => s.checkpoints);
@@ -48,13 +49,21 @@ export function TransportBar({
   const beatNum = Math.floor(currentBeat % 4) + 1;
 
   return (
-    <footer className="flex h-12 shrink-0 items-center justify-between gap-3 border-t border-studio-border bg-studio-card px-3">
+    <footer
+      aria-label="Transport"
+      className="flex h-12 shrink-0 items-center justify-between gap-3 border-t border-studio-border bg-studio-card px-3"
+    >
       <div className="flex items-center gap-1.5">
         <Button
           size="sm"
           variant={editorOpen ? 'secondary' : 'ghost'}
-          className="h-8 gap-1.5 text-xs"
+          className={cn(
+            'h-8 gap-1.5 text-xs',
+            editorOpen && 'ring-1 ring-inset ring-studio-border',
+          )}
           onClick={onToggleEditor}
+          aria-pressed={editorOpen}
+          title={editorOpen ? 'Return to Arrange' : 'Open Shape editor'}
         >
           <PanelBottom className="size-3.5" />
           <span className="hidden sm:inline">Keys / Pads</span>
@@ -63,8 +72,14 @@ export function TransportBar({
         <Button
           size="sm"
           variant={aiOpen ? 'secondary' : 'ghost'}
-          className={cn('h-8 gap-1.5 text-xs', aiOpen && 'text-primary')}
+          className={cn(
+            'h-8 gap-1.5 text-xs',
+            aiOpen && 'text-primary ring-1 ring-inset ring-studio-border',
+          )}
           onClick={onToggleAi}
+          aria-pressed={aiOpen}
+          aria-keyshortcuts="Control+J Meta+J"
+          title="Toggle AI Co-Producer (Ctrl/Cmd+J)"
         >
           <Sparkles className="size-3.5 text-primary" />
           <span className="hidden sm:inline">AI Chat</span>
@@ -75,6 +90,7 @@ export function TransportBar({
           variant="ghost"
           className="h-8 gap-1.5 text-xs lg:hidden"
           onClick={onToggleMobileRack}
+          title="Open studio rack"
         >
           <Sliders className="size-3.5" />
           <span className="hidden sm:inline">Rack</span>
@@ -87,7 +103,9 @@ export function TransportBar({
           variant={isRecording ? 'destructive' : 'ghost'}
           className="size-8"
           onClick={toggleRecord}
-          aria-label="Toggle Pad Recording"
+          aria-label="Toggle pad recording"
+          aria-pressed={isRecording}
+          title="Toggle pad recording"
         >
           <Circle className={cn('size-3.5', isRecording && 'fill-current')} />
         </Button>
@@ -97,7 +115,8 @@ export function TransportBar({
           variant="ghost"
           className="size-8"
           onClick={stop}
-          aria-label="Rewind"
+          aria-label="Stop and return to start"
+          title="Stop and return to start"
         >
           <SkipBack className="size-4" />
         </Button>
@@ -108,16 +127,26 @@ export function TransportBar({
           className="size-9 rounded-full font-bold"
           onClick={togglePlay}
           aria-label={isPlaying ? 'Stop' : 'Play'}
+          aria-keyshortcuts="Space"
+          title={isPlaying ? 'Stop (Space)' : 'Play (Space)'}
         >
           {isPlaying ? <Square className="size-4" /> : <Play className="size-4" />}
         </Button>
 
-        <div className="hidden items-center gap-2 rounded-md border border-studio-border bg-studio-bg px-2.5 py-1 font-mono text-xs sm:flex">
-          <span className="text-studio-fg">
+        <div
+          role="group"
+          aria-label="Playback position"
+          className="hidden items-center gap-2 rounded-md border border-studio-border bg-studio-bg px-2.5 py-1 font-mono text-xs sm:flex"
+        >
+          <span className="tabular-nums text-studio-fg">
             {barNum}:{beatNum}
           </span>
-          <span className="text-studio-muted">|</span>
-          <span className="text-studio-muted">{bpm} BPM</span>
+          <span aria-hidden="true" className="text-studio-muted">|</span>
+          <span className="tabular-nums text-studio-muted">{bpm} BPM</span>
+          <span aria-hidden="true" className="hidden text-studio-muted md:inline">|</span>
+          <span className="hidden tabular-nums text-studio-muted md:inline">
+            {loopBars} bars
+          </span>
         </div>
       </div>
 
@@ -143,6 +172,7 @@ export function TransportBar({
             variant="outline"
             className="h-8 gap-1 border-studio-border text-xs"
             onClick={() => restoreCheckpoint(latestCheckpoint.id)}
+            title={`Restore ${latestCheckpoint.label}`}
           >
             <RotateCcw className="size-3" />
             <span className="hidden sm:inline">Undo AI</span>

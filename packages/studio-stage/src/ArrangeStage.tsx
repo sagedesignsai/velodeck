@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Application,
   Container,
@@ -9,6 +9,7 @@ import {
   type TextStyleOptions,
 } from 'pixi.js';
 import { resolveCssColor, resolveStagePalette, type StagePalette } from './colors';
+import { StageFallback } from './StageFallback';
 import { usePixiApp, type StageSize } from './use-pixi-app';
 import type { StageNote } from './PianoRollStage';
 
@@ -102,7 +103,6 @@ export function ArrangeStage(props: ArrangeStageProps) {
   const hoverRowRef = useRef<number | null>(null);
   const interactionRef = useRef<SeekInteraction | null>(null);
   const rafRef = useRef<number | null>(null);
-  const [unsupported, setUnsupported] = useState(false);
 
   // ---------------------------------------------------------------------------
   // Layout & hit-testing
@@ -527,6 +527,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
   function handlePointerDown(event: PointerEvent): void {
     const canvas = canvasRef.current;
     if (!canvas || !sceneRef.current || event.button !== 0) return;
+    canvas.focus({ preventScroll: true });
     const { x, y } = getPoint(event);
     const layout = getLayout();
 
@@ -639,6 +640,74 @@ export function ArrangeStage(props: ArrangeStageProps) {
     event.preventDefault();
   }
 
+  function handleKeyDown(event: KeyboardEvent): void {
+    const propsNow = propsRef.current;
+    const layout = getLayout();
+    const view = viewRef.current;
+    const key = event.key;
+
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      event.preventDefault();
+      const step = event.shiftKey ? 1 : 0.25;
+      const maxBeat = Math.max(0, propsNow.loopBars * 4 - 0.25);
+      const next = clamp(
+        snapBeat(playheadBeatRef.current + (key === 'ArrowLeft' ? -step : step)),
+        0,
+        maxBeat,
+      );
+      propsNow.onSeekBeat(next);
+      return;
+    }
+
+    if (key === 'Home') {
+      event.preventDefault();
+      propsNow.onSeekBeat(0);
+      return;
+    }
+
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      event.preventDefault();
+      const tracks = propsNow.tracks;
+      if (tracks.length === 0) return;
+      const currentIndex = Math.max(
+        0,
+        tracks.findIndex((track) => track.id === propsNow.selectedTrackId),
+      );
+      const nextIndex = clamp(
+        currentIndex + (key === 'ArrowUp' ? -1 : 1),
+        0,
+        tracks.length - 1,
+      );
+      if (nextIndex !== currentIndex) {
+        propsNow.onSelectTrack(tracks[nextIndex]!.id);
+      }
+      return;
+    }
+
+    if (key === 'Enter') {
+      event.preventDefault();
+      if (propsNow.selectedTrackId) {
+        propsNow.onOpenTrack?.(propsNow.selectedTrackId);
+      }
+      return;
+    }
+
+    if (key === '+' || key === '=' || key === '-') {
+      event.preventDefault();
+      const factor = key === '-' ? 1 / 1.25 : 1.25;
+      const nextZoom = clamp(view.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+      const centerBeat = (view.scrollX + layout.width / 2) / layout.pxPerBeat;
+      const nextPxPerBeat = layout.basePxPerBeat * nextZoom;
+      view.zoom = nextZoom;
+      view.scrollX = clamp(
+        centerBeat * nextPxPerBeat - layout.width / 2,
+        0,
+        Math.max(0, layout.totalBeats * nextPxPerBeat - layout.width),
+      );
+      scheduleRedraw();
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Pixi lifecycle
   // ---------------------------------------------------------------------------
@@ -739,7 +808,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
       canvasRef,
       role: 'application',
       ariaLabel:
-        'Arrangement timeline. Click the ruler to seek, click a track to select it, double-click a track to edit it, Ctrl or Cmd plus scroll to zoom.',
+        'Arrangement timeline. Click the ruler to seek, click a track to select it, double-click a track to edit it, Ctrl or Cmd plus scroll to zoom. Keyboard: arrows seek, up and down select tracks, Enter opens the selected track, plus and minus zoom.',
     },
   );
 
@@ -815,6 +884,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
     const onDoubleClick = (event: MouseEvent) => handleDoubleClick(event);
     const onWheel = (event: WheelEvent) => handleWheel(event);
     const onContextMenu = (event: MouseEvent) => handleContextMenu(event);
+    const onKeyDown = (event: KeyboardEvent) => handleKeyDown(event);
 
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
@@ -824,6 +894,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
     canvas.addEventListener('dblclick', onDoubleClick);
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('contextmenu', onContextMenu);
+    canvas.addEventListener('keydown', onKeyDown);
     return () => {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
@@ -833,11 +904,12 @@ export function ArrangeStage(props: ArrangeStageProps) {
       canvas.removeEventListener('dblclick', onDoubleClick);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('keydown', onKeyDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const failed = unsupported || pixiUnsupported;
+  const failed = pixiUnsupported;
 
   return (
     <div
@@ -852,23 +924,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
       }}
     >
       <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
-      {failed && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            display: 'grid',
-            placeItems: 'center',
-            padding: 16,
-            textAlign: 'center',
-            fontSize: 12,
-            color: 'var(--studio-muted)',
-          }}
-        >
-          WebGL is unavailable — switch back to the legacy stage with{' '}
-          <code>?stage=legacy</code>.
-        </div>
-      )}
+      {failed && <StageFallback />}
     </div>
   );
 }

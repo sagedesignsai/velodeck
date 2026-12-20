@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type {
@@ -43,6 +43,34 @@ import { AiCoProducerPanel } from './AiCoProducerPanel';
 
 interface StudioWorkspaceProps {
   initialProjectId?: string;
+}
+
+const LENS_SHORTCUTS: Record<string, StudioLens> = {
+  '1': 'vibe',
+  '2': 'arrange',
+  '3': 'shape',
+  '4': 'deliver',
+};
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target.closest('[contenteditable="true"]') !== null
+  );
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.closest(
+      'button, a, [role="button"], [role="slider"], [role="tab"], [role="combobox"], [role="menuitem"], [role="option"]',
+    ) !== null
+  );
 }
 
 export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {}) {
@@ -230,20 +258,44 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
     setAiOpen(true);
   }
 
+  function handleAddTrackViaAi() {
+    setContextChip('Add a new track');
+    setAiOpen(true);
+  }
+
+  const saveRef = useRef(handleSaveProject);
+  saveRef.current = handleSaveProject;
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      ) {
+      const editable = isEditableTarget(e.target);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void saveRef.current();
         return;
       }
-      if (e.code === 'Space') {
-        e.preventDefault();
-        togglePlay();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+
+      if (editable) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setAiOpen((v) => !v);
+        return;
+      }
+
+      if (e.altKey && !e.metaKey && !e.ctrlKey) {
+        const nextLens = LENS_SHORTCUTS[e.key];
+        if (nextLens) {
+          e.preventDefault();
+          setLens(nextLens);
+        }
+        return;
+      }
+
+      if (e.code === 'Space' && !isInteractiveTarget(e.target)) {
+        e.preventDefault();
+        togglePlay();
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -274,14 +326,14 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
 
           {lens === 'arrange' && (
             <div className="flex flex-1 overflow-hidden">
-              <TrackMixerRail />
+              <TrackMixerRail onAddTrack={handleAddTrackViaAi} />
               <PlaylistCanvas onOpenTrack={handleOpenTrack} />
             </div>
           )}
 
           {lens === 'shape' && (
             <div className="flex flex-1 overflow-hidden">
-              <TrackMixerRail />
+              <TrackMixerRail onAddTrack={handleAddTrackViaAi} />
               <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
                 <ShapeLens onAskAiEditBars={handleAskAiEditBars} />
               </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import { Grid, Piano } from 'lucide-react';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@velodeck/ui/components/tabs';
@@ -8,6 +9,8 @@ import { useStudioStore } from '@/stores/use-studio-store';
 import { PianoRollCanvas } from './PianoRollCanvas';
 import { DrumPadRack } from './DrumPadRack';
 import { TRACK_COLOR_MAP } from './track-colors';
+
+type ShapeTab = 'piano-roll' | 'drum-pads';
 
 interface ShapeLensProps {
   onAskAiEditBars: (trackId: string, barStart: number, barEnd: number) => void;
@@ -22,9 +25,30 @@ export function ShapeLens({ onAskAiEditBars }: ShapeLensProps) {
     ? TRACK_COLOR_MAP[activeTrack.role]
     : TRACK_COLOR_MAP.drums;
 
+  const [tab, setTab] = useState<ShapeTab>(() =>
+    activeTrack?.role === 'drums' ? 'drum-pads' : 'piano-roll',
+  );
+  const lastTrackIdRef = useRef<string | null>(activeTrack?.id ?? null);
+
+  useEffect(() => {
+    const nextId = activeTrack?.id ?? null;
+    if (lastTrackIdRef.current === nextId) return;
+    lastTrackIdRef.current = nextId;
+    if (activeTrack) {
+      setTab(activeTrack.role === 'drums' ? 'drum-pads' : 'piano-roll');
+    }
+  }, [activeTrack]);
+
   return (
-    <section className="flex h-full min-h-0 flex-col bg-studio-card">
-      <Tabs defaultValue="piano-roll" className="flex h-full min-h-0 flex-col gap-0">
+    <section
+      aria-label="Shape editor"
+      className="flex h-full min-h-0 flex-col bg-studio-card"
+    >
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(value as ShapeTab)}
+        className="flex h-full min-h-0 flex-col gap-0"
+      >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-studio-border px-3 py-1.5">
           <div className="flex min-w-0 items-center gap-3">
             <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-studio-muted">

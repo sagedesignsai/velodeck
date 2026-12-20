@@ -216,4 +216,13 @@
   html {
     @apply font-sans;
   }
+
+  .studio-stage-canvas {
+    outline: none;
+  }
+
+  .studio-stage-canvas:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
 }
