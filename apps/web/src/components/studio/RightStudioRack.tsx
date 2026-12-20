@@ -39,6 +39,8 @@ export function RightStudioRack({
   const guideSteps = useStudioStore((s) => s.guideSteps);
   const targetDaw = useStudioStore((s) => s.targetDaw);
   const updateTrackMacros = useStudioStore((s) => s.updateTrackMacros);
+  const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
+  const endEditHistory = useStudioStore((s) => s.endEditHistory);
   const toggleGuideStep = useStudioStore((s) => s.toggleGuideStep);
 
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
@@ -185,30 +187,40 @@ export function RightStudioRack({
                     value={macros.cutoff}
                     color={`var(${color.cssVar})`}
                     onChange={(cutoff) => updateTrackMacros(activeTrack.id, { cutoff })}
+                    onEditStart={beginEditHistory}
+                    onEditEnd={endEditHistory}
                   />
                   <MacroKnob
                     label="Punch"
                     value={macros.punch}
                     color={`var(${color.cssVar})`}
                     onChange={(punch) => updateTrackMacros(activeTrack.id, { punch })}
+                    onEditStart={beginEditHistory}
+                    onEditEnd={endEditHistory}
                   />
                   <MacroKnob
                     label="Decay"
                     value={macros.decay}
                     color={`var(${color.cssVar})`}
                     onChange={(decay) => updateTrackMacros(activeTrack.id, { decay })}
+                    onEditStart={beginEditHistory}
+                    onEditEnd={endEditHistory}
                   />
                   <MacroKnob
                     label="Drive"
                     value={macros.drive}
                     color={`var(${color.cssVar})`}
                     onChange={(drive) => updateTrackMacros(activeTrack.id, { drive })}
+                    onEditStart={beginEditHistory}
+                    onEditEnd={endEditHistory}
                   />
                   <MacroKnob
                     label="Space"
                     value={macros.space}
                     color={`var(${color.cssVar})`}
                     onChange={(space) => updateTrackMacros(activeTrack.id, { space })}
+                    onEditStart={beginEditHistory}
+                    onEditEnd={endEditHistory}
                   />
                 </div>
               </div>

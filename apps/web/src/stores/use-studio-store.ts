@@ -26,6 +26,33 @@ export interface StudioCheckpoint {
   tracks: SandboxTrackPreset[];
 }
 
+type StudioEditSnapshot = Pick<
+  StudioState,
+  | 'title'
+  | 'targetDaw'
+  | 'bpm'
+  | 'musicalKey'
+  | 'scale'
+  | 'loopBars'
+  | 'tracks'
+  | 'guideSteps'
+>;
+
+const MAX_EDIT_HISTORY = 50;
+
+function captureEditSnapshot(state: StudioState): StudioEditSnapshot {
+  return structuredClone({
+    title: state.title,
+    targetDaw: state.targetDaw,
+    bpm: state.bpm,
+    musicalKey: state.musicalKey,
+    scale: state.scale,
+    loopBars: state.loopBars,
+    tracks: state.tracks,
+    guideSteps: state.guideSteps,
+  });
+}
+
 export interface StudioState {
   projectId: string;
   title: string;
@@ -42,6 +69,8 @@ export interface StudioState {
   tracks: SandboxTrackPreset[];
   guideSteps: StudioGuideStep[];
   checkpoints: StudioCheckpoint[];
+  canUndo: boolean;
+  canRedo: boolean;
 
   isSandbox: boolean;
   isDirty: boolean;
@@ -60,6 +89,10 @@ export interface StudioState {
     isSandbox?: boolean;
   }) => void;
   applyVibeStarter: (starterId: string) => void;
+  undo: () => void;
+  redo: () => void;
+  beginEditHistory: () => void;
+  endEditHistory: () => void;
   setGuideSteps: (steps: StudioGuideStep[]) => void;
   setTracks: (tracks: SandboxTrackPreset[]) => void;
   markSaved: () => void;
@@ -111,6 +144,48 @@ export function getLiveBeat(): number {
 }
 
 export const useStudioStore = create<StudioState>((set, get) => {
+  const undoStack: StudioEditSnapshot[] = [];
+  const redoStack: StudioEditSnapshot[] = [];
+  let groupedSnapshot: StudioEditSnapshot | null = null;
+
+  function updateHistoryAvailability() {
+    set({ canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
+  }
+
+  function pushUndoSnapshot(snapshot: StudioEditSnapshot) {
+    undoStack.push(snapshot);
+    if (undoStack.length > MAX_EDIT_HISTORY) undoStack.shift();
+    redoStack.length = 0;
+    updateHistoryAvailability();
+  }
+
+  function recordEdit() {
+    if (groupedSnapshot) return;
+    pushUndoSnapshot(captureEditSnapshot(get()));
+  }
+
+  function applyEditSnapshot(snapshot: StudioEditSnapshot) {
+    const currentSelectedTrackId = get().selectedTrackId;
+    const selectedTrackId = snapshot.tracks.some(
+      (track) => track.id === currentSelectedTrackId,
+    )
+      ? currentSelectedTrackId
+      : snapshot.tracks[0]?.id ?? 'trk-drums';
+    const clampedBeat = Math.min(liveBeat, Math.max(0, snapshot.loopBars * 4 - 0.25));
+    if (clampedBeat !== liveBeat) {
+      liveBeat = clampedBeat;
+      for (const listener of playheadListeners) listener(clampedBeat);
+    }
+    scheduler.setTracks(snapshot.tracks);
+    scheduler.updateConfig({ bpm: snapshot.bpm, loopBars: snapshot.loopBars });
+    set({
+      ...snapshot,
+      selectedTrackId,
+      currentBeat: Math.floor(clampedBeat),
+      isDirty: true,
+    });
+  }
+
   scheduler.setTracks(DEMO_AMAPIANO_113BPM.tracks);
   scheduler.updateConfig({
     bpm: DEMO_AMAPIANO_113BPM.bpm,
@@ -145,12 +220,17 @@ export const useStudioStore = create<StudioState>((set, get) => {
     tracks: DEMO_AMAPIANO_113BPM.tracks,
     guideSteps: DEMO_AMAPIANO_113BPM.guideSteps,
     checkpoints: [],
+    canUndo: false,
+    canRedo: false,
     isSandbox: true,
     isDirty: false,
     isSaving: false,
 
     hydrateProject: (payload) => {
       scheduler.stop();
+      undoStack.length = 0;
+      redoStack.length = 0;
+      groupedSnapshot = null;
       liveBeat = 0;
       for (const listener of playheadListeners) listener(0);
       const loopBars = Math.max(
@@ -177,6 +257,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
         tracks: payload.tracks,
         guideSteps: payload.guideSteps,
         checkpoints: [],
+        canUndo: false,
+        canRedo: false,
         isSandbox: payload.isSandbox ?? false,
         isDirty: false,
       });
@@ -185,6 +267,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     applyVibeStarter: (starterId) => {
       const starter = getVibeStarterPreset(starterId);
       if (!starter) return;
+      recordEdit();
       const previousTracks = get().tracks;
       const tracks = structuredClone(starter.tracks);
       const guideSteps = structuredClone(starter.guideSteps);
@@ -220,8 +303,41 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }));
     },
 
-    setGuideSteps: (guideSteps) => set({ guideSteps, isDirty: true }),
+    undo: () => {
+      const previous = undoStack.pop();
+      if (!previous) return;
+      redoStack.push(captureEditSnapshot(get()));
+      applyEditSnapshot(previous);
+      updateHistoryAvailability();
+    },
+
+    redo: () => {
+      const next = redoStack.pop();
+      if (!next) return;
+      undoStack.push(captureEditSnapshot(get()));
+      applyEditSnapshot(next);
+      updateHistoryAvailability();
+    },
+
+    beginEditHistory: () => {
+      if (!groupedSnapshot) groupedSnapshot = captureEditSnapshot(get());
+    },
+
+    endEditHistory: () => {
+      if (!groupedSnapshot) return;
+      const before = groupedSnapshot;
+      groupedSnapshot = null;
+      if (JSON.stringify(before) !== JSON.stringify(captureEditSnapshot(get()))) {
+        pushUndoSnapshot(before);
+      }
+    },
+
+    setGuideSteps: (guideSteps) => {
+      recordEdit();
+      set({ guideSteps, isDirty: true });
+    },
     setTracks: (tracks) => {
+      recordEdit();
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });
     },
@@ -264,27 +380,37 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     setTitle: (title) => {
+      if (get().title === title.slice(0, STUDIO_MAX_TITLE_LENGTH)) return;
+      recordEdit();
       set({ title: title.slice(0, STUDIO_MAX_TITLE_LENGTH), isDirty: true });
     },
 
     setBpm: (bpm) => {
       const clamped = clampStudioBpm(bpm);
+      if (get().bpm === clamped) return;
+      recordEdit();
       scheduler.updateConfig({ bpm: clamped });
       set({ bpm: clamped, isDirty: true });
     },
 
     setMusicalKey: (musicalKey) => {
       if (!(STUDIO_MUSICAL_KEYS as readonly string[]).includes(musicalKey)) return;
+      if (get().musicalKey === musicalKey) return;
+      recordEdit();
       set({ musicalKey, isDirty: true });
     },
 
     setScale: (scale) => {
       if (!STUDIO_SCALE_OPTIONS.some((option) => option.value === scale)) return;
+      if (get().scale === scale) return;
+      recordEdit();
       set({ scale, isDirty: true });
     },
 
     setLoopBars: (bars) => {
       const loopBars = Math.max(1, Math.min(16, Math.round(bars)));
+      if (get().loopBars === loopBars) return;
+      recordEdit();
       const maxBeat = Math.max(0, loopBars * 4 - 0.25);
       const clampedBeat = Math.min(liveBeat, maxBeat);
       scheduler.updateConfig({ loopBars });
@@ -301,7 +427,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
     },
 
-    setTargetDaw: (targetDaw) => set({ targetDaw, isDirty: true }),
+    setTargetDaw: (targetDaw) => {
+      if (get().targetDaw === targetDaw) return;
+      recordEdit();
+      set({ targetDaw, isDirty: true });
+    },
 
     setMasterVolume: (masterVolume) => {
       scheduler.setMasterVolume(masterVolume);
@@ -311,6 +441,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     selectTrack: (selectedTrackId) => set({ selectedTrackId }),
 
     toggleMute: (trackId) => {
+      recordEdit();
       const tracks = get().tracks.map((t) =>
         t.id === trackId ? { ...t, muted: !t.muted } : t,
       );
@@ -319,6 +450,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     toggleSolo: (trackId) => {
+      recordEdit();
       const tracks = get().tracks.map((t) =>
         t.id === trackId ? { ...t, solo: !t.solo } : t,
       );
@@ -327,6 +459,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     setTrackVolume: (trackId, volume) => {
+      if (get().tracks.find((track) => track.id === trackId)?.volume === volume) return;
+      recordEdit();
       const tracks = get().tracks.map((t) =>
         t.id === trackId ? { ...t, volume } : t,
       );
@@ -335,6 +469,19 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     updateTrackMacros: (trackId, macros) => {
+      const activeTrack = get().tracks.find((track) => track.id === trackId);
+      if (!activeTrack || (!activeTrack.synthPatch && !activeTrack.drumKit)) return;
+      const currentMacros =
+        activeTrack.synthPatch?.macros ?? activeTrack.drumKit?.macros;
+      if (
+        currentMacros &&
+        Object.entries(macros).every(
+          ([key, value]) => currentMacros[key as keyof SynthMacros] === value,
+        )
+      ) {
+        return;
+      }
+      recordEdit();
       const tracks = get().tracks.map((t) => {
         if (t.id !== trackId) return t;
         if (t.synthPatch) {
@@ -362,6 +509,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     patchSynthPreset: (trackId, synthPatch) => {
+      recordEdit();
       const tracks = get().tracks.map((t) =>
         t.id === trackId ? { ...t, synthPatch } : t,
       );
@@ -370,6 +518,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     replaceTrackNotes: (trackId, notes) => {
+      recordEdit();
       const tracks = get().tracks.map((t) =>
         t.id === trackId ? { ...t, notes } : t,
       );
@@ -378,6 +527,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     patchBarRange: (trackId, barStart, barEnd, newNotes, checkpointLabel) => {
+      recordEdit();
       const prevTracks = get().tracks;
       const checkpoint: StudioCheckpoint = {
         id: crypto.randomUUID(),
@@ -410,12 +560,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
     restoreCheckpoint: (checkpointId) => {
       const found = get().checkpoints.find((c) => c.id === checkpointId);
       if (!found) return;
+      recordEdit();
       const restored = structuredClone(found.tracks);
       scheduler.setTracks(restored);
       set({ tracks: restored, isDirty: true });
     },
 
     toggleGuideStep: (stepId) => {
+      if (!get().guideSteps.some((step) => step.id === stepId)) return;
+      recordEdit();
       set((s) => ({
         guideSteps: s.guideSteps.map((st) =>
           st.id === stepId ? { ...st, completed: !st.completed } : st,

@@ -7,6 +7,8 @@ import {
   Sparkles,
   PanelBottom,
   RotateCcw,
+  Undo2,
+  Redo2,
   Volume2,
   Sliders,
   Circle,
@@ -38,11 +40,15 @@ export function TransportBar({
   const currentBeat = useStudioStore((s) => s.currentBeat);
   const masterVolume = useStudioStore((s) => s.masterVolume);
   const checkpoints = useStudioStore((s) => s.checkpoints);
+  const canUndo = useStudioStore((s) => s.canUndo);
+  const canRedo = useStudioStore((s) => s.canRedo);
   const togglePlay = useStudioStore((s) => s.togglePlay);
   const toggleRecord = useStudioStore((s) => s.toggleRecord);
   const stop = useStudioStore((s) => s.stop);
   const setMasterVolume = useStudioStore((s) => s.setMasterVolume);
   const restoreCheckpoint = useStudioStore((s) => s.restoreCheckpoint);
+  const undo = useStudioStore((s) => s.undo);
+  const redo = useStudioStore((s) => s.redo);
 
   const latestCheckpoint = checkpoints[checkpoints.length - 1];
   const barNum = Math.floor(currentBeat / 4) + 1;
@@ -151,6 +157,30 @@ export function TransportBar({
       </div>
 
       <div className="flex items-center gap-2">
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-8"
+          onClick={undo}
+          disabled={!canUndo}
+          aria-label="Undo edit"
+          aria-keyshortcuts="Control+Z Meta+Z"
+          title="Undo (Ctrl/Cmd+Z)"
+        >
+          <Undo2 className="size-4" />
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-8"
+          onClick={redo}
+          disabled={!canRedo}
+          aria-label="Redo edit"
+          aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+          title="Redo (Ctrl/Cmd+Shift+Z)"
+        >
+          <Redo2 className="size-4" />
+        </Button>
         <div className="hidden items-center gap-1.5 md:flex">
           <Volume2 className="size-3.5 text-studio-muted" />
           <div className="w-20">
@@ -172,10 +202,10 @@ export function TransportBar({
             variant="outline"
             className="h-8 gap-1 border-studio-border text-xs"
             onClick={() => restoreCheckpoint(latestCheckpoint.id)}
-            title={`Restore ${latestCheckpoint.label}`}
+            title={`Restore checkpoint: ${latestCheckpoint.label}`}
           >
             <RotateCcw className="size-3" />
-            <span className="hidden sm:inline">Undo AI</span>
+            <span className="hidden sm:inline">Restore AI</span>
           </Button>
         )}
       </div>

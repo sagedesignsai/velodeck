@@ -31,6 +31,8 @@ export function TrackMixerRail({ onAddTrack }: TrackMixerRailProps) {
   const toggleMute = useStudioStore((s) => s.toggleMute);
   const toggleSolo = useStudioStore((s) => s.toggleSolo);
   const setTrackVolume = useStudioStore((s) => s.setTrackVolume);
+  const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
+  const endEditHistory = useStudioStore((s) => s.endEditHistory);
 
   return (
     <aside
@@ -134,6 +136,9 @@ export function TrackMixerRail({ onAddTrack }: TrackMixerRailProps) {
                     value={[Math.round(track.volume * 100)]}
                     max={100}
                     step={1}
+                    onPointerDown={beginEditHistory}
+                    onPointerUp={endEditHistory}
+                    onPointerCancel={endEditHistory}
                     onValueChange={(vals) => {
                       const v = Array.isArray(vals) ? vals[0] : vals;
                       if (typeof v === 'number') setTrackVolume(track.id, v / 100);

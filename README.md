@@ -65,7 +65,8 @@ changes flow into the transport, piano roll scale lock, scheduler, and AI contex
 Tempo, key, scale, and loop length are saved with authenticated projects.
 
 Keyboard control: `Space` plays/stops, `Ctrl/Cmd+J` toggles the AI Co-Producer,
-`Ctrl/Cmd+S` saves, and `Alt+1`–`Alt+4` switch lenses. Focused Pixi stages support
+`Ctrl/Cmd+S` saves, `Ctrl/Cmd+Z` undoes, `Ctrl/Cmd+Shift+Z` redoes (`Ctrl+Y` also
+redoes on Windows), and `Alt+1`–`Alt+4` switch lenses. Focused Pixi stages support
 keyboard editing too — arrows seek and select tracks in Arrange (`Enter` opens the
 selected track in Shape), and arrow keys, `[`/`]`, and `Delete` edit the selected note
 in the piano roll.

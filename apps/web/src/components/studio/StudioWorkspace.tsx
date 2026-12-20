@@ -283,6 +283,19 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
 
       if (editable) return;
 
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        (e.key.toLowerCase() === 'z' || (e.ctrlKey && e.key.toLowerCase() === 'y'))
+      ) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'y' || e.shiftKey) {
+          useStudioStore.getState().redo();
+        } else {
+          useStudioStore.getState().undo();
+        }
+        return;
+      }
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setAiOpen((v) => !v);

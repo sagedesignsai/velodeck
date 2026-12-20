@@ -74,6 +74,8 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
   const guideSteps = useStudioStore((s) => s.guideSteps);
   const checkpoints = useStudioStore((s) => s.checkpoints);
   const setTitle = useStudioStore((s) => s.setTitle);
+  const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
+  const endEditHistory = useStudioStore((s) => s.endEditHistory);
   const setMusicalKey = useStudioStore((s) => s.setMusicalKey);
   const setScale = useStudioStore((s) => s.setScale);
   const setLoopBars = useStudioStore((s) => s.setLoopBars);
@@ -118,9 +120,11 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
                   <span className="sr-only">Session title</span>
                   <Input
                     value={title}
+                    onFocus={beginEditHistory}
                     onChange={(event) => setTitle(event.target.value)}
                     onBlur={() => {
                       if (!title.trim()) setTitle('Untitled Session');
+                      endEditHistory();
                     }}
                     maxLength={80}
                     placeholder="Untitled session"

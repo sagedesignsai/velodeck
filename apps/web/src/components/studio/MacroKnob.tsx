@@ -7,9 +7,18 @@ interface MacroKnobProps {
   value: number; // 0..1
   color: string;
   onChange: (next: number) => void;
+  onEditStart?: () => void;
+  onEditEnd?: () => void;
 }
 
-export function MacroKnob({ label, value, color, onChange }: MacroKnobProps) {
+export function MacroKnob({
+  label,
+  value,
+  color,
+  onChange,
+  onEditStart,
+  onEditEnd,
+}: MacroKnobProps) {
   const dragRef = useRef<{ startY: number; startVal: number } | null>(null);
   const clamped = Math.max(0, Math.min(1, value));
   const radius = 22;
@@ -33,6 +42,7 @@ export function MacroKnob({ label, value, color, onChange }: MacroKnobProps) {
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           dragRef.current = { startY: e.clientY, startVal: clamped };
+          onEditStart?.();
         }}
         onPointerMove={(e) => {
           if (!dragRef.current) return;
@@ -42,12 +52,15 @@ export function MacroKnob({ label, value, color, onChange }: MacroKnobProps) {
         }}
         onPointerUp={() => {
           dragRef.current = null;
+          onEditEnd?.();
         }}
         onPointerCancel={() => {
           dragRef.current = null;
+          onEditEnd?.();
         }}
         onLostPointerCapture={() => {
           dragRef.current = null;
+          onEditEnd?.();
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
