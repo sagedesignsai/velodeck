@@ -52,6 +52,7 @@ export interface StudioState {
     title: string;
     targetDaw: TargetDaw;
     bpm: number;
+    loopBars?: number;
     musicalKey: string;
     scale: string;
     tracks: SandboxTrackPreset[];
@@ -152,7 +153,13 @@ export const useStudioStore = create<StudioState>((set, get) => {
       scheduler.stop();
       liveBeat = 0;
       for (const listener of playheadListeners) listener(0);
-      const loopBars = Math.max(4, ...payload.tracks.map((t) => t.bars || 4));
+      const loopBars = Math.max(
+        1,
+        Math.min(
+          16,
+          payload.loopBars ?? Math.max(4, ...payload.tracks.map((t) => t.bars || 4)),
+        ),
+      );
       scheduler.setTracks(payload.tracks);
       scheduler.updateConfig({ bpm: payload.bpm, loopBars });
       set({
@@ -308,7 +315,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         t.id === trackId ? { ...t, muted: !t.muted } : t,
       );
       scheduler.setTracks(tracks);
-      set({ tracks });
+      set({ tracks, isDirty: true });
     },
 
     toggleSolo: (trackId) => {
@@ -316,7 +323,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         t.id === trackId ? { ...t, solo: !t.solo } : t,
       );
       scheduler.setTracks(tracks);
-      set({ tracks });
+      set({ tracks, isDirty: true });
     },
 
     setTrackVolume: (trackId, volume) => {
@@ -324,7 +331,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         t.id === trackId ? { ...t, volume } : t,
       );
       scheduler.setTracks(tracks);
-      set({ tracks });
+      set({ tracks, isDirty: true });
     },
 
     updateTrackMacros: (trackId, macros) => {
@@ -351,7 +358,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         return t;
       });
       scheduler.setTracks(tracks);
-      set({ tracks });
+      set({ tracks, isDirty: true });
     },
 
     patchSynthPreset: (trackId, synthPatch) => {
@@ -359,7 +366,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         t.id === trackId ? { ...t, synthPatch } : t,
       );
       scheduler.setTracks(tracks);
-      set({ tracks });
+      set({ tracks, isDirty: true });
     },
 
     replaceTrackNotes: (trackId, notes) => {
@@ -393,7 +400,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
 
       scheduler.setTracks(tracks);
-      set((s) => ({ tracks, checkpoints: [...s.checkpoints, checkpoint] }));
+      set((s) => ({
+        tracks,
+        checkpoints: [...s.checkpoints, checkpoint],
+        isDirty: true,
+      }));
     },
 
     restoreCheckpoint: (checkpointId) => {
@@ -401,7 +412,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (!found) return;
       const restored = structuredClone(found.tracks);
       scheduler.setTracks(restored);
-      set({ tracks: restored });
+      set({ tracks: restored, isDirty: true });
     },
 
     toggleGuideStep: (stepId) => {
@@ -409,6 +420,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         guideSteps: s.guideSteps.map((st) =>
           st.id === stepId ? { ...st, completed: !st.completed } : st,
         ),
+        isDirty: s.isSandbox ? true : s.isDirty,
       }));
     },
 

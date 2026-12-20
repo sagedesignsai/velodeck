@@ -109,6 +109,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           title: string;
           targetDaw: TargetDaw;
           bpm: number;
+          loopBars: number;
           musicalKey: string;
           scale: string;
         };
@@ -155,6 +156,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
         title: data.project.title,
         targetDaw: data.project.targetDaw,
         bpm: data.project.bpm,
+        loopBars: data.project.loopBars,
         musicalKey: data.project.musicalKey,
         scale: data.project.scale,
         tracks: loadedTracks,
@@ -192,6 +194,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             title,
             targetDaw: state.targetDaw,
             bpm: state.bpm,
+            loopBars: state.loopBars,
             musicalKey: state.musicalKey,
             scale: state.scale,
           }),
@@ -211,6 +214,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           title,
           targetDaw: state.targetDaw,
           bpm: state.bpm,
+          loopBars: state.loopBars,
           musicalKey: state.musicalKey,
           scale: state.scale,
           tracks: state.tracks.map((t) => ({

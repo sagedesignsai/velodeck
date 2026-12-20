@@ -15,6 +15,7 @@ const CreateProjectSchema = z.object({
   title: z.string().min(1).max(80),
   targetDaw: TargetDawSchema.default('fl_desktop'),
   bpm: z.number().int().min(40).max(240).default(120),
+  loopBars: z.number().int().min(1).max(16).default(4),
   musicalKey: z.string().min(1).max(8).default('F'),
   scale: z.string().min(1).max(32).default('minor'),
   timeSignature: z.string().default('4/4'),

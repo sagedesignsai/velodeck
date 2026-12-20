@@ -91,6 +91,7 @@ export const projects = pgTable('projects', {
   title: text('title').notNull(),
   targetDaw: targetDawEnum('target_daw').notNull().default('fl_desktop'),
   bpm: integer('bpm').notNull().default(120),
+  loopBars: integer('loop_bars').notNull().default(4),
   musicalKey: text('musical_key').notNull().default('C'),
   scale: text('scale').notNull().default('minor'),
   timeSignature: text('time_signature').notNull().default('4/4'),

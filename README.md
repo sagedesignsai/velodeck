@@ -62,6 +62,7 @@ The studio lens bar switches between **Vibe** (direction and starters), **Arrang
 guide, and checkpoints). Arrange and Shape share the selected-track inspector. Vibe
 also edits the session title, tempo, key, scale, and playback loop length; those
 changes flow into the transport, piano roll scale lock, scheduler, and AI context.
+Tempo, key, scale, and loop length are saved with authenticated projects.
 
 Keyboard control: `Space` plays/stops, `Ctrl/Cmd+J` toggles the AI Co-Producer,
 `Ctrl/Cmd+S` saves, and `Alt+1`–`Alt+4` switch lenses. Focused Pixi stages support

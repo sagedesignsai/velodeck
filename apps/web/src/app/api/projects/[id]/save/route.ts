@@ -16,6 +16,7 @@ const SaveStudioSchema = z.object({
   title: z.string().min(1).max(80).optional(),
   targetDaw: TargetDawSchema,
   bpm: z.number().int().min(40).max(240),
+  loopBars: z.number().int().min(1).max(16),
   musicalKey: z.string().min(1).max(8),
   scale: z.string().min(1).max(32),
   tracks: z.array(
@@ -63,7 +64,8 @@ export async function POST(
     return Response.json({ error: 'Project not found' }, { status: 404 });
   }
 
-  const { title, targetDaw, bpm, musicalKey, scale, tracks, guideSteps } = parsed.data;
+  const { title, targetDaw, bpm, loopBars, musicalKey, scale, tracks, guideSteps } =
+    parsed.data;
 
   await db
     .update(projects)
@@ -71,6 +73,7 @@ export async function POST(
       ...(title ? { title } : {}),
       targetDaw,
       bpm,
+      loopBars,
       musicalKey,
       scale,
       updatedAt: new Date(),

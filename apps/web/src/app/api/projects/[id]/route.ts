@@ -9,6 +9,7 @@ const UpdateProjectSchema = z.object({
   title: z.string().min(1).max(80).optional(),
   targetDaw: TargetDawSchema.optional(),
   bpm: z.number().int().min(40).max(240).optional(),
+  loopBars: z.number().int().min(1).max(16).optional(),
   musicalKey: z.string().min(1).max(8).optional(),
   scale: z.string().min(1).max(32).optional(),
 });

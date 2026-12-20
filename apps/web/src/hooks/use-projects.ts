@@ -10,6 +10,7 @@ export interface ProjectSummary {
   title: string;
   targetDaw: TargetDaw;
   bpm: number;
+  loopBars: number;
   musicalKey: string;
   scale: string;
   timeSignature: string;
