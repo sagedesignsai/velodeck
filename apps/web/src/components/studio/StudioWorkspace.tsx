@@ -176,6 +176,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
     }
 
     const state = useStudioStore.getState();
+    const title = state.title.trim() || 'Untitled Session';
     setSaving(true);
     try {
       let targetId = state.projectId;
@@ -188,7 +189,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             ...getAuthHeaders(),
           },
           body: JSON.stringify({
-            title: state.title,
+            title,
             targetDaw: state.targetDaw,
             bpm: state.bpm,
             musicalKey: state.musicalKey,
@@ -207,7 +208,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           ...getAuthHeaders(),
         },
         body: JSON.stringify({
-          title: state.title,
+          title,
           targetDaw: state.targetDaw,
           bpm: state.bpm,
           musicalKey: state.musicalKey,

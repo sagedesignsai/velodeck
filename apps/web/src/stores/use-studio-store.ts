@@ -12,6 +12,12 @@ import {
   type TargetDaw,
 } from '@velodeck/shared';
 import { TransportScheduler } from '@velodeck/audio-engine';
+import {
+  STUDIO_MAX_TITLE_LENGTH,
+  STUDIO_MUSICAL_KEYS,
+  STUDIO_SCALE_OPTIONS,
+  clampStudioBpm,
+} from '@/lib/session-options';
 
 export interface StudioCheckpoint {
   id: string;
@@ -61,7 +67,11 @@ export interface StudioState {
   toggleRecord: () => void;
   seekToBeat: (beat: number) => void;
   stop: () => void;
+  setTitle: (title: string) => void;
   setBpm: (bpm: number) => void;
+  setMusicalKey: (key: string) => void;
+  setScale: (scale: string) => void;
+  setLoopBars: (bars: number) => void;
   setTargetDaw: (daw: TargetDaw) => void;
   setMasterVolume: (vol: number) => void;
   selectTrack: (trackId: string) => void;
@@ -246,10 +256,42 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ isPlaying: false, isRecording: false, currentBeat: 0 });
     },
 
+    setTitle: (title) => {
+      set({ title: title.slice(0, STUDIO_MAX_TITLE_LENGTH), isDirty: true });
+    },
+
     setBpm: (bpm) => {
-      const clamped = Math.max(40, Math.min(240, bpm));
+      const clamped = clampStudioBpm(bpm);
       scheduler.updateConfig({ bpm: clamped });
       set({ bpm: clamped, isDirty: true });
+    },
+
+    setMusicalKey: (musicalKey) => {
+      if (!(STUDIO_MUSICAL_KEYS as readonly string[]).includes(musicalKey)) return;
+      set({ musicalKey, isDirty: true });
+    },
+
+    setScale: (scale) => {
+      if (!STUDIO_SCALE_OPTIONS.some((option) => option.value === scale)) return;
+      set({ scale, isDirty: true });
+    },
+
+    setLoopBars: (bars) => {
+      const loopBars = Math.max(1, Math.min(16, Math.round(bars)));
+      const maxBeat = Math.max(0, loopBars * 4 - 0.25);
+      const clampedBeat = Math.min(liveBeat, maxBeat);
+      scheduler.updateConfig({ loopBars });
+      if (clampedBeat !== liveBeat) {
+        liveBeat = clampedBeat;
+        for (const listener of playheadListeners) {
+          listener(clampedBeat);
+        }
+      }
+      set({
+        loopBars,
+        currentBeat: Math.floor(clampedBeat),
+        isDirty: true,
+      });
     },
 
     setTargetDaw: (targetDaw) => set({ targetDaw, isDirty: true }),

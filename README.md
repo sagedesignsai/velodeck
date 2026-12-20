@@ -59,7 +59,9 @@ PixiJS v8 WebGL stage. Enable it globally with `NEXT_PUBLIC_STUDIO_STAGE=pixi` i
 engine, scheduler, and exporters remain unchanged and are shared by both renderers.
 The studio lens bar switches between **Vibe** (direction and starters), **Arrange**
 (timeline), **Shape** (piano roll and drum pads), and **Deliver** (stem exports, DAW
-guide, and checkpoints). Arrange and Shape share the selected-track inspector.
+guide, and checkpoints). Arrange and Shape share the selected-track inspector. Vibe
+also edits the session title, tempo, key, scale, and playback loop length; those
+changes flow into the transport, piano roll scale lock, scheduler, and AI context.
 
 Keyboard control: `Space` plays/stops, `Ctrl/Cmd+J` toggles the AI Co-Producer,
 `Ctrl/Cmd+S` saves, and `Alt+1`–`Alt+4` switch lenses. Focused Pixi stages support

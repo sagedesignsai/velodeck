@@ -1,11 +1,34 @@
 'use client';
 
-import { ArrowRight, CheckCircle2, Clock3, LayoutGrid, Layers3, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clock3,
+  LayoutGrid,
+  Layers3,
+  Pencil,
+  Sparkles,
+} from 'lucide-react';
 import { VIBE_STARTERS, dawMappings } from '@velodeck/shared';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
+import { Input } from '@velodeck/ui/components/input';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@velodeck/ui/components/select';
 import { cn } from '@velodeck/ui/lib/utils';
+import {
+  STUDIO_LOOP_BAR_OPTIONS,
+  STUDIO_MUSICAL_KEYS,
+  STUDIO_SCALE_OPTIONS,
+} from '@/lib/session-options';
 import { useStudioStore } from '@/stores/use-studio-store';
+import { TempoControl } from './TempoControl';
 import type { StudioLens } from './StageLensBar';
 import { TRACK_COLOR_MAP } from './track-colors';
 
@@ -43,7 +66,6 @@ const STARTER_ACCENTS: Record<
 
 export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensProps) {
   const title = useStudioStore((s) => s.title);
-  const bpm = useStudioStore((s) => s.bpm);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
   const targetDaw = useStudioStore((s) => s.targetDaw);
@@ -51,10 +73,25 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
   const tracks = useStudioStore((s) => s.tracks);
   const guideSteps = useStudioStore((s) => s.guideSteps);
   const checkpoints = useStudioStore((s) => s.checkpoints);
+  const setTitle = useStudioStore((s) => s.setTitle);
+  const setMusicalKey = useStudioStore((s) => s.setMusicalKey);
+  const setScale = useStudioStore((s) => s.setScale);
+  const setLoopBars = useStudioStore((s) => s.setLoopBars);
 
   const completedSteps = guideSteps.filter((step) => step.completed).length;
   const guideProgress =
     guideSteps.length > 0 ? Math.round((completedSteps / guideSteps.length) * 100) : 0;
+  const keyOptions = (STUDIO_MUSICAL_KEYS as readonly string[]).includes(musicalKey)
+    ? [...STUDIO_MUSICAL_KEYS]
+    : [musicalKey, ...STUDIO_MUSICAL_KEYS];
+  const scaleLabel =
+    STUDIO_SCALE_OPTIONS.find((option) => option.value === scale)?.label ?? scale;
+  const scaleOptions = STUDIO_SCALE_OPTIONS.some((option) => option.value === scale)
+    ? [...STUDIO_SCALE_OPTIONS]
+    : [{ value: scale, label: scale }, ...STUDIO_SCALE_OPTIONS];
+  const loopOptions = (STUDIO_LOOP_BAR_OPTIONS as readonly number[]).includes(loopBars)
+    ? [...STUDIO_LOOP_BAR_OPTIONS]
+    : [...STUDIO_LOOP_BAR_OPTIONS, loopBars].sort((a, b) => a - b);
 
   return (
     <div className="h-full overflow-y-auto bg-studio-bg">
@@ -76,9 +113,25 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
                 <span className="text-[11px] text-studio-muted">Direction &amp; mood</span>
               </div>
 
-              <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-studio-fg sm:text-3xl">
-                {title}
-              </h1>
+              <div className="group relative mt-4">
+                <label className="block">
+                  <span className="sr-only">Session title</span>
+                  <Input
+                    value={title}
+                    onChange={(event) => setTitle(event.target.value)}
+                    onBlur={() => {
+                      if (!title.trim()) setTitle('Untitled Session');
+                    }}
+                    maxLength={80}
+                    placeholder="Untitled session"
+                    className="h-auto w-full border-0 border-b border-transparent bg-transparent px-0 py-0 pr-8 font-display text-2xl font-semibold tracking-tight text-studio-fg shadow-none transition-colors placeholder:text-studio-muted/60 hover:border-studio-border focus-visible:border-primary focus-visible:ring-0 dark:bg-transparent sm:text-3xl"
+                  />
+                </label>
+                <Pencil
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-1 top-1/2 size-4 -translate-y-1/2 text-studio-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                />
+              </div>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-studio-muted">
                 Set the pocket, key, and energy of the session. Start from a curated
                 vibe or bring a reference to the Co-Producer.
@@ -86,13 +139,7 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
 
               <div className="mt-4 flex flex-wrap gap-2">
                 <Badge variant="secondary" className="font-mono text-[11px]">
-                  {bpm} BPM
-                </Badge>
-                <Badge variant="secondary" className="font-mono text-[11px]">
-                  {musicalKey} {scale}
-                </Badge>
-                <Badge variant="secondary" className="font-mono text-[11px]">
-                  {loopBars} bars
+                  4/4
                 </Badge>
                 <Badge variant="secondary" className="text-[11px]">
                   {dawMappings[targetDaw].label}
@@ -100,6 +147,110 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
                 <Badge variant="secondary" className="text-[11px]">
                   {tracks.length} stems
                 </Badge>
+              </div>
+
+              <div className="mt-5 grid gap-3 border-t border-studio-border pt-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                    Tempo
+                  </span>
+                  <TempoControl className="w-full justify-between" />
+                </div>
+
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                    Key
+                  </span>
+                  <Select
+                    value={musicalKey}
+                    onValueChange={(value) => {
+                      if (value) setMusicalKey(value);
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Session key"
+                      className="h-9 w-full border-studio-border bg-studio-bg text-xs"
+                    >
+                      <SelectValue>{musicalKey}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {keyOptions.map((key) => (
+                          <SelectItem key={key} value={key} className="text-xs">
+                            {key}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                    Scale
+                  </span>
+                  <Select
+                    value={scale}
+                    onValueChange={(value) => {
+                      if (value) setScale(value);
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Session scale"
+                      className="h-9 w-full border-studio-border bg-studio-bg text-xs"
+                    >
+                      <SelectValue>{scaleLabel}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {scaleOptions.map((option) => (
+                          <SelectItem
+                            key={option.value}
+                            value={option.value}
+                            className="text-xs"
+                          >
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                    Loop length
+                  </span>
+                  <Select
+                    value={String(loopBars)}
+                    onValueChange={(value) => {
+                      const next = Number(value);
+                      if (Number.isFinite(next)) setLoopBars(next);
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Loop length in bars"
+                      className="h-9 w-full border-studio-border bg-studio-bg text-xs"
+                    >
+                      <SelectValue>
+                        {loopBars} {loopBars === 1 ? 'bar' : 'bars'}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {loopOptions.map((bars) => (
+                          <SelectItem
+                            key={bars}
+                            value={String(bars)}
+                            className="text-xs"
+                          >
+                            {bars} {bars === 1 ? 'bar' : 'bars'}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -281,6 +432,7 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
                     size="sm"
                     variant={isCurrent ? 'secondary' : 'outline'}
                     className="mt-3 w-full gap-1.5 border-studio-border text-xs"
+                    aria-label={`${isCurrent ? 'Reload' : 'Load'} ${starter.title} starter`}
                     onClick={() => onApplyStarter(starter.id)}
                   >
                     {isCurrent ? 'Reload starter' : 'Load starter'}

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Sparkles, Save, Minus, Plus, FolderKanban } from 'lucide-react';
+import { Sparkles, Save, FolderKanban } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { dawMappings, type TargetDaw } from '@velodeck/shared';
 import { Badge } from '@velodeck/ui/components/badge';
@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@velodeck/ui/components/select';
 import { useStudioStore } from '@/stores/use-studio-store';
+import { TempoControl } from './TempoControl';
 
 interface StudioHeaderProps {
   onSaveProject: () => void;
@@ -40,10 +41,8 @@ export function StudioHeader({
 }: StudioHeaderProps) {
   const title = useStudioStore((s) => s.title);
   const targetDaw = useStudioStore((s) => s.targetDaw);
-  const bpm = useStudioStore((s) => s.bpm);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
-  const setBpm = useStudioStore((s) => s.setBpm);
   const setTargetDaw = useStudioStore((s) => s.setTargetDaw);
 
   return (
@@ -110,35 +109,7 @@ export function StudioHeader({
           </SelectContent>
         </Select>
 
-        <div
-          role="group"
-          aria-label="Tempo"
-          className="hidden items-center gap-1 rounded-md border border-studio-border bg-studio-elevated px-1.5 py-0.5 sm:flex"
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6"
-            onClick={() => setBpm(bpm - 1)}
-            aria-label="Decrease BPM"
-            title="Decrease tempo"
-          >
-            <Minus className="size-3" />
-          </Button>
-          <span className="min-w-[54px] text-center font-mono text-xs font-semibold tabular-nums">
-            {bpm} BPM
-          </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6"
-            onClick={() => setBpm(bpm + 1)}
-            aria-label="Increase BPM"
-            title="Increase tempo"
-          >
-            <Plus className="size-3" />
-          </Button>
-        </div>
+        <TempoControl className="hidden sm:inline-flex" />
 
         <Badge variant="secondary" className="hidden font-mono text-xs lg:inline-flex">
           {musicalKey} {scale}
