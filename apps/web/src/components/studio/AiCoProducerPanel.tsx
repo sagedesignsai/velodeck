@@ -1,8 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport } from 'ai';
+import {
+  convertFileListToFileUIParts,
+  DefaultChatTransport,
+  type FileUIPart,
+  type UIMessage,
+} from 'ai';
 import type {
   PreviewNote,
   SandboxTrackPreset,
@@ -23,10 +34,20 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import {
+  IconClockHour4,
+  IconCopy,
+  IconEdit,
+  IconHistory,
+  IconFileText,
+  IconPaperclip,
+  IconPlayerStop,
+  IconTrash,
+  IconX,
+} from '@tabler/icons-react';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
 import { Bubble, BubbleContent } from '@velodeck/ui/components/bubble';
-import { Message, MessageContent } from '@velodeck/ui/components/message';
 import {
   Chat,
   ChatTurn,
@@ -41,6 +62,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@velodeck/ui/components/sheet';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@velodeck/ui/components/popover';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { getAuthHeaders } from '@/lib/auth-client';
 import { TRACK_COLOR_MAP } from './track-colors';
@@ -52,6 +78,12 @@ interface AiCoProducerPanelProps {
   onClearContextChip: () => void;
   onRequireAuth: () => void;
   isGuest?: boolean;
+  sessionId: string;
+  initialMessages?: UIMessage[];
+  sessions?: ChatSessionSummary[];
+  onStartNewSession?: () => void;
+  onSelectSession?: (sessionId: string) => void;
+  onSessionTitleChange?: (sessionId: string, title: string) => void;
 }
 
 const MIN_DOCK_WIDTH = 340;
@@ -62,6 +94,170 @@ const QUICK_PROMPTS = [
   'Write a DAW guide for my target DAW',
 ] as const;
 
+interface ChatSessionSummary {
+  id: string;
+  title: string;
+  updatedAt: string | Date;
+  activeStreamId?: string | null;
+}
+
+function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
+  const tokenPattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|https?:\/\/[^\s)]+)/g;
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  let index = 0;
+
+  for (const match of text.matchAll(tokenPattern)) {
+    const token = match[0];
+    const start = match.index ?? 0;
+    if (start > cursor) nodes.push(text.slice(cursor, start));
+    if (token.startsWith('**')) {
+      nodes.push(<strong key={`${keyPrefix}-${index++}`} className="font-semibold text-studio-fg">{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('`')) {
+      nodes.push(<code key={`${keyPrefix}-${index++}`} className="rounded bg-studio-bg px-1 py-0.5 font-mono text-[0.9em] text-primary">{token.slice(1, -1)}</code>);
+    } else if (token.startsWith('*')) {
+      nodes.push(<em key={`${keyPrefix}-${index++}`}>{token.slice(1, -1)}</em>);
+    } else {
+      nodes.push(
+        <a
+          key={`${keyPrefix}-${index++}`}
+          href={token}
+          target="_blank"
+          rel="noreferrer"
+          className="text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+        >
+          {token}
+        </a>,
+      );
+    }
+    cursor = start + token.length;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes;
+}
+
+function MarkdownText({ text }: { text: string }) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const blocks: ReactNode[] = [];
+  let index = 0;
+  let cursor = 0;
+
+  while (cursor < lines.length) {
+    const line = lines[cursor] ?? '';
+    if (!line.trim()) {
+      cursor++;
+      continue;
+    }
+
+    if (line.trimStart().startsWith('```')) {
+      const codeLines: string[] = [];
+      cursor++;
+      while (cursor < lines.length && !lines[cursor]!.trimStart().startsWith('```')) {
+        codeLines.push(lines[cursor]!);
+        cursor++;
+      }
+      cursor++;
+      blocks.push(
+        <pre key={`code-${index++}`} className="my-2 overflow-x-auto rounded-md border border-studio-border bg-studio-bg p-3 text-[11px] leading-5">
+          <code className="font-mono text-studio-fg">{codeLines.join('\n')}</code>
+        </pre>,
+      );
+      continue;
+    }
+
+    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+    if (heading) {
+      blocks.push(
+        <div key={`heading-${index++}`} className="mb-1 mt-3 text-sm font-semibold leading-5 text-studio-fg first:mt-0">
+          {renderInlineMarkdown(heading[2]!, `heading-${index}`)}
+        </div>,
+      );
+      cursor++;
+      continue;
+    }
+
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items: string[] = [];
+      while (cursor < lines.length && /^\s*[-*]\s+/.test(lines[cursor]!)) {
+        items.push(lines[cursor]!.replace(/^\s*[-*]\s+/, ''));
+        cursor++;
+      }
+      blocks.push(
+        <ul key={`list-${index++}`} className="my-2 list-disc space-y-1 pl-5 marker:text-primary">
+          {items.map((item, itemIndex) => (
+            <li key={itemIndex}>{renderInlineMarkdown(item, `list-${index}-${itemIndex}`)}</li>
+          ))}
+        </ul>,
+      );
+      continue;
+    }
+
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      const items: string[] = [];
+      while (cursor < lines.length && /^\s*\d+[.)]\s+/.test(lines[cursor]!)) {
+        items.push(lines[cursor]!.replace(/^\s*\d+[.)]\s+/, ''));
+        cursor++;
+      }
+      blocks.push(
+        <ol key={`ordered-${index++}`} className="my-2 list-decimal space-y-1 pl-5 marker:text-studio-muted">
+          {items.map((item, itemIndex) => (
+            <li key={itemIndex}>{renderInlineMarkdown(item, `ordered-${index}-${itemIndex}`)}</li>
+          ))}
+        </ol>,
+      );
+      continue;
+    }
+
+    const paragraph: string[] = [line];
+    cursor++;
+    while (
+      cursor < lines.length &&
+      lines[cursor]!.trim() &&
+      !/^\s*([-*]\s+|\d+[.)]\s+|```)/.test(lines[cursor]!) &&
+      !/^#{1,3}\s+/.test(lines[cursor]!)
+    ) {
+      paragraph.push(lines[cursor]!);
+      cursor++;
+    }
+    blocks.push(
+      <p key={`paragraph-${index++}`} className="my-1.5 leading-[1.65] first:mt-0 last:mb-0">
+        {paragraph.map((paragraphLine, lineIndex) => (
+          <span key={lineIndex}>
+            {lineIndex > 0 && <br />}
+            {renderInlineMarkdown(paragraphLine, `paragraph-${index}-${lineIndex}`)}
+          </span>
+        ))}
+      </p>,
+    );
+  }
+  return <div className="text-[12px] text-studio-fg">{blocks}</div>;
+}
+
+function getChatErrorDetails(error: Error | undefined): {
+  message: string;
+  retryable: boolean;
+} {
+  if (!error) return { message: '', retryable: false };
+  try {
+    const payload = JSON.parse(error.message) as {
+      error?: unknown;
+      retryable?: unknown;
+    };
+    if (typeof payload.error === 'string') {
+      return {
+        message: payload.error,
+        retryable: payload.retryable === true,
+      };
+    }
+  } catch {
+    // Network failures and SDK stream errors are not JSON API envelopes.
+  }
+  return {
+    message: 'The response was interrupted. Check your connection and try again.',
+    retryable: true,
+  };
+}
+
 export function AiCoProducerPanel({
   open,
   onClose,
@@ -69,9 +265,19 @@ export function AiCoProducerPanel({
   onClearContextChip,
   onRequireAuth,
   isGuest = true,
+  sessionId,
+  initialMessages = [],
+  sessions = [],
+  onStartNewSession,
+  onSelectSession,
+  onSessionTitleChange,
 }: AiCoProducerPanelProps) {
   const [input, setInput] = useState('');
+  const [attachments, setAttachments] = useState<FileUIPart[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [guestTurns, setGuestTurns] = useState(0);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
   const [dockWidth, setDockWidth] = useState(420);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -92,8 +298,22 @@ export function AiCoProducerPanel({
   const setGuideSteps = useStudioStore((s) => s.setGuideSteps);
   const tracks = useStudioStore((s) => s.tracks);
   const appliedToolIdsRef = useRef<Set<string>>(new Set());
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const loadedSessionIdRef = useRef<string | null>(null);
+  const localMessageTimesRef = useRef(new Map<string, number>());
 
-  const { messages, sendMessage, status, error, regenerate } = useChat({
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    stop: chatStop,
+    status,
+    error,
+    regenerate,
+  } = useChat({
+    id: sessionId,
+    messages: initialMessages,
+    resume: !isGuest && initialMessages.length > 0,
     transport: new DefaultChatTransport({
       api: '/api/chat',
       headers: () => getAuthHeaders(),
@@ -110,6 +330,35 @@ export function AiCoProducerPanel({
       },
     }),
   });
+
+  useEffect(() => {
+    if (loadedSessionIdRef.current === sessionId) return;
+    loadedSessionIdRef.current = sessionId;
+    setMessages(initialMessages);
+  }, [initialMessages, sessionId, setMessages]);
+
+  useEffect(() => {
+    for (const message of messages) {
+      if (message.role === 'user' && !localMessageTimesRef.current.has(message.id)) {
+        localMessageTimesRef.current.set(message.id, Date.now());
+      }
+    }
+    const firstUserText = messages
+      .find((message) => message.role === 'user')
+      ?.parts.filter((part) => part.type === 'text')
+      .map((part) => (part.type === 'text' ? part.text : ''))
+      .join(' ')
+      .trim()
+      .slice(0, 48);
+    if (firstUserText && !isGuest) onSessionTitleChange?.(sessionId, firstUserText);
+  }, [isGuest, messages, onSessionTitleChange, sessionId]);
+
+  useEffect(() => {
+    setAttachments([]);
+    setAttachmentError(null);
+    setEditingMessageId(null);
+    setEditingText('');
+  }, [sessionId]);
 
   // Sync live tool outputs (patch_synth_preset, patch_bar_range) into Zustand store
   useEffect(() => {
@@ -135,9 +384,9 @@ export function AiCoProducerPanel({
             Number(output.barEnd ?? 4),
             output.notes as PreviewNote[],
           );
-        } else if (partType === 'tool-save_midi_artifacts' && Array.isArray(output.stems)) {
+        } else if (partType.startsWith('tool-generate_') && Array.isArray(output.previewStems)) {
           appliedToolIdsRef.current.add(toolCallId);
-          const stems = output.stems as Array<{
+          const stems = output.previewStems as Array<{
             trackRole: TrackRole;
             bars?: number;
             fileName: string;
@@ -166,13 +415,37 @@ export function AiCoProducerPanel({
   }, [messages, patchBarRange, patchSynthPreset, setGuideSteps, setTracks]);
 
   const isLoading = status === 'submitted' || status === 'streaming';
+  const statusLabel =
+    status === 'submitted'
+      ? 'Thinking'
+      : status === 'streaming'
+        ? 'Streaming'
+        : status === 'error'
+          ? 'Needs attention'
+          : 'Ready';
+  const errorDetails = getChatErrorDetails(error);
   const toolSteps = messages.flatMap((message) =>
     message.parts
       .filter((part) => part.type.startsWith('tool-'))
-      .map((part, index) => ({
-        key: `${message.id}-${index}`,
-        label: part.type.slice('tool-'.length).replaceAll('_', ' '),
-      })),
+      .map((part, index) => {
+        const toolState = 'state' in part ? String(part.state) : 'unknown';
+        const output =
+          'output' in part && part.output && typeof part.output === 'object'
+            ? (part.output as { success?: unknown })
+            : undefined;
+        return {
+          key: `${message.id}-${index}`,
+          label: part.type.slice('tool-'.length).replaceAll('_', ' '),
+          state:
+            toolState === 'output-error' || output?.success === false
+              ? 'failed'
+              : toolState === 'output-denied'
+                ? 'approval needed'
+                : toolState === 'output-available'
+                  ? 'done'
+                  : 'running',
+        };
+      }),
   );
 
   useEffect(() => {
@@ -238,45 +511,199 @@ export function AiCoProducerPanel({
     const payload = contextChip ? `[${contextChip}] ${trimmed}` : trimmed;
     if (isGuest) setGuestTurns((n) => n + 1);
     setInput('');
-    void sendMessage({ text: payload });
+    setAttachmentError(null);
+    void sendMessage({ text: payload, files: attachments });
+    setAttachments([]);
+  }
+
+  async function handlePickAttachments(files: FileList | null) {
+    if (!files?.length) return;
+    const incoming = Array.from(files);
+    const allowedTypes = new Set([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+      'application/pdf',
+    ]);
+    if (attachments.length + incoming.length > 3) {
+      setAttachmentError('Attach no more than 3 files per message.');
+      return;
+    }
+    if (incoming.some((file) => !allowedTypes.has(file.type))) {
+      setAttachmentError('Use PNG, JPEG, WebP, GIF, or PDF files.');
+      return;
+    }
+    if (incoming.some((file) => file.size > 2 * 1024 * 1024)) {
+      setAttachmentError('Each attachment must be 2 MB or smaller.');
+      return;
+    }
+    try {
+      const converted = await convertFileListToFileUIParts(
+        files,
+      );
+      setAttachments((current) => [...current, ...converted]);
+      setAttachmentError(null);
+    } catch {
+      setAttachmentError('The selected files could not be read.');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
+  async function stopResponse() {
+    if (!isGuest) {
+      try {
+        await fetch(`/api/chat/${encodeURIComponent(sessionId)}/stop`, {
+          method: 'POST',
+          headers: { ...getAuthHeaders() },
+        });
+      } catch {
+        // The local stop below still stops waiting for the response.
+      }
+    }
+    // useChat.stop is returned by useChat; request cancellation also stops its
+    // local reader while the server route aborts the provider stream.
+    chatStop();
+  }
+
+  function saveEditedMessage(messageId: string) {
+    const messageIndex = messages.findIndex((message) => message.id === messageId);
+    if (messageIndex < 0) return;
+    const current = messages[messageIndex]!;
+    const hasText = current.parts.some((part) => part.type === 'text');
+    const parts = hasText
+      ? current.parts.map((part) =>
+          part.type === 'text' ? { ...part, text: editingText } : part,
+        )
+      : [...current.parts, { type: 'text' as const, text: editingText }];
+    setMessages([...messages.slice(0, messageIndex), { ...current, parts }]);
+    setEditingMessageId(null);
+    setEditingText('');
+    void regenerate({ messageId });
   }
 
   const chatBody = (
     <div className="flex h-full min-h-0 flex-col bg-studio-card text-studio-fg">
-      <div className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-studio-border px-4 sm:px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-md border border-primary/20 bg-primary/10 text-primary">
-            <Sparkles className="size-[18px]" />
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-studio-border px-2.5">
+        <span className="grid size-7 shrink-0 place-items-center rounded-md border border-primary/20 bg-primary/10 text-primary">
+          <Sparkles className="size-3.5" />
+        </span>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="truncate text-[12px] font-semibold tracking-tight">
+            Co-Producer
           </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-sm font-semibold tracking-tight">
-                Co-Producer
-              </span>
-              <span
-                className={
-                  isLoading
-                    ? 'size-1.5 shrink-0 animate-pulse rounded-full bg-primary'
-                    : 'size-1.5 shrink-0 rounded-full bg-studio-muted/50'
-                }
-                aria-hidden="true"
-              />
-            </div>
-            <div className="truncate text-[11px] text-studio-muted">
-              {targetDaw.replaceAll('_', ' ')} · {bpm} BPM · {musicalKey} {scale}
-            </div>
-          </div>
+          <span className="hidden truncate text-[10px] text-studio-muted sm:inline">
+            {targetDaw.replaceAll('_', ' ')} · {bpm} BPM · {musicalKey} {scale}
+          </span>
+          <span
+            className={`ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] ${
+              status === 'error'
+                ? 'border-destructive/30 bg-destructive/5 text-destructive'
+                : isLoading
+                  ? 'border-primary/30 bg-primary/[0.07] text-primary'
+                  : 'border-studio-border bg-studio-bg text-studio-muted'
+            }`}
+            aria-live="polite"
+          >
+            {isLoading ? (
+              <span className="size-1.5 animate-pulse rounded-full bg-primary" />
+            ) : status === 'error' ? (
+              <AlertCircle className="size-2.5" />
+            ) : (
+              <span className="size-1.5 rounded-full bg-emerald-400" />
+            )}
+            {statusLabel}
+          </span>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-8 shrink-0 text-studio-muted"
-          onClick={onClose}
-          aria-label="Close AI Co-Producer"
-          title="Close (Esc)"
-        >
-          <X className="size-4" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          {isLoading && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7 text-primary hover:bg-primary/10"
+              onClick={() => void stopResponse()}
+              aria-label="Stop response"
+              title="Stop response"
+            >
+              <IconPlayerStop className="size-3.5" />
+            </Button>
+          )}
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="relative size-7 text-studio-muted hover:text-studio-fg"
+                  aria-label="View past sessions"
+                  title="Past sessions"
+                />
+              }
+            >
+              <IconHistory className="size-4" />
+              {sessions.length > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 min-w-3.5 rounded-full bg-studio-elevated px-1 text-center text-[8px] leading-3 text-studio-muted">
+                  {sessions.length}
+                </span>
+              )}
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-64 border border-studio-border bg-studio-card p-1.5">
+              <div className="flex items-center justify-between px-2 py-1.5">
+                <span className="text-[11px] font-semibold">Past sessions</span>
+                <span className="text-[9px] text-studio-muted">{sessions.length}</span>
+              </div>
+              <div className="max-h-60 overflow-y-auto">
+                {sessions.length === 0 ? (
+                  <p className="px-2 py-3 text-[10px] leading-4 text-studio-muted">
+                    Your saved co-producer sessions will appear here.
+                  </p>
+                ) : (
+                  sessions.map((chatSession) => (
+                    <button
+                      key={chatSession.id}
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => onSelectSession?.(chatSession.id)}
+                      className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left transition-colors hover:bg-studio-elevated ${
+                        chatSession.id === sessionId ? 'bg-studio-elevated text-studio-fg' : 'text-studio-muted'
+                      }`}
+                    >
+                      <IconClockHour4 className="size-3 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate text-[10px]">
+                        {chatSession.title || 'Untitled session'}
+                      </span>
+                      {chatSession.id === sessionId && (
+                        <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+                      )}
+                    </button>
+                  ))
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 text-studio-muted hover:text-studio-fg"
+            onClick={onStartNewSession}
+            disabled={isLoading}
+            aria-label="Clear conversation and start a new session"
+            title="New session"
+          >
+            <IconTrash className="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 text-studio-muted hover:text-studio-fg"
+            onClick={onClose}
+            aria-label="Close AI Co-Producer"
+            title="Close (Esc)"
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
       </div>
 
       <button
@@ -284,7 +711,7 @@ export function AiCoProducerPanel({
         onClick={() => setActivityOpen((v) => !v)}
         aria-expanded={activityOpen}
         aria-controls="co-producer-activity"
-        className="flex h-9 shrink-0 items-center gap-2 border-b border-studio-border/70 px-4 text-[11px] text-studio-muted transition-colors hover:text-studio-fg sm:px-5"
+        className="flex h-7 shrink-0 items-center gap-2 border-b border-studio-border/70 px-3 text-[10px] text-studio-muted transition-colors hover:text-studio-fg"
       >
         <Activity
           className={`size-3.5 ${isLoading ? 'animate-pulse text-primary' : ''}`}
@@ -303,12 +730,21 @@ export function AiCoProducerPanel({
       {activityOpen && (
         <div
           id="co-producer-activity"
-          className="max-h-36 shrink-0 overflow-y-auto border-b border-studio-border/70 bg-studio-bg/40 px-4 py-2 text-[11px] text-studio-muted sm:px-5"
+          className="max-h-36 shrink-0 overflow-y-auto border-b border-studio-border/70 bg-studio-bg/40 px-3 py-2 text-[10px] text-studio-muted"
         >
           {toolSteps.map((step) => (
             <div key={step.key} className="flex items-center gap-2 py-1">
-              <Check className="size-3 shrink-0 text-primary" aria-hidden="true" />
-              <span className="truncate">{step.label}</span>
+              {step.state === 'running' ? (
+                <Activity className="size-3 shrink-0 animate-pulse text-primary" aria-hidden="true" />
+              ) : step.state === 'failed' ? (
+                <AlertCircle className="size-3 shrink-0 text-destructive" aria-hidden="true" />
+              ) : (
+                <Check className="size-3 shrink-0 text-primary" aria-hidden="true" />
+              )}
+              <span className="min-w-0 flex-1 truncate">{step.label}</span>
+              <span className={`shrink-0 text-[9px] ${step.state === 'failed' ? 'text-destructive' : 'text-studio-muted'}`}>
+                {step.state}
+              </span>
             </div>
           ))}
           {toolSteps.length === 0 &&
@@ -343,88 +779,261 @@ export function AiCoProducerPanel({
           </div>
         )}
 
-        {messages.map((m) => (
-          <ChatTurn key={m.id} messageId={m.id} fromUser={m.role === 'user'}>
-            <Message align={m.role === 'user' ? 'end' : 'start'}>
-              <MessageContent className="gap-2">
-                {m.parts.map((part, index) => {
-                  if (part.type === 'text') {
-                    return (
-                      <Bubble
-                        key={`${m.id}-text-${index}`}
-                        variant={m.role === 'user' ? 'default' : 'secondary'}
-                      >
-                        <BubbleContent className="whitespace-pre-wrap text-xs">
-                          {part.text}
-                        </BubbleContent>
-                      </Bubble>
-                    );
-                  }
-                  if (part.type === 'reasoning') {
-                    return (
-                      <Reasoning
-                        key={`${m.id}-reasoning-${index}`}
-                        text={part.text}
-                        streaming={status === 'streaming' && part.state === 'streaming'}
+        {messages.map((m) => {
+          const textParts = m.parts.filter((part) => part.type === 'text');
+          const messageText = textParts
+            .map((part) => (part.type === 'text' ? part.text : ''))
+            .join('\n');
+          const metadata = m.metadata as { createdAt?: string } | undefined;
+          const createdAt =
+            metadata?.createdAt ??
+            (localMessageTimesRef.current.has(m.id)
+              ? new Date(localMessageTimesRef.current.get(m.id)!).toISOString()
+              : undefined);
+          const sentTime = createdAt
+            ? new Intl.DateTimeFormat(undefined, {
+                hour: 'numeric',
+                minute: '2-digit',
+              }).format(new Date(createdAt))
+            : '';
+
+          return (
+            <ChatTurn key={m.id} messageId={m.id} fromUser={m.role === 'user'}>
+              {m.role === 'user' ? (
+                <div className="group flex w-full flex-col items-end gap-1">
+                  {editingMessageId === m.id ? (
+                    <div className="w-[min(92%,28rem)] rounded-lg border border-primary/35 bg-studio-elevated p-2 shadow-sm">
+                      <textarea
+                        autoFocus
+                        value={editingText}
+                        onChange={(event) => setEditingText(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && !event.shiftKey) {
+                            event.preventDefault();
+                            saveEditedMessage(m.id);
+                          }
+                          if (event.key === 'Escape') {
+                            setEditingMessageId(null);
+                            setEditingText('');
+                          }
+                        }}
+                        aria-label="Edit message"
+                        className="min-h-16 w-full resize-y bg-transparent px-1 py-1 text-xs leading-5 text-studio-fg outline-none"
                       />
-                    );
-                  }
-                  if (part.type.startsWith('tool-')) {
-                    const toolPart = part as unknown as Record<string, unknown>;
-                    const output = toolPart.output;
-                    const audioOutput = output as
-                      | { url?: string; audioBase64?: string }
-                      | undefined;
-                    return (
-                      <div
-                        key={`${m.id}-tool-${String(toolPart.toolCallId ?? index)}`}
-                        className="space-y-2"
-                      >
-                        <Tool
-                          title={part.type.slice('tool-'.length).replaceAll('_', ' ')}
-                          output={
-                            output === undefined
-                              ? undefined
-                              : JSON.stringify(
-                                  audioOutput?.audioBase64
-                                    ? { ...audioOutput, audioBase64: '[audio preview]' }
-                                    : output,
-                                  null,
-                                  2,
-                                )
-                          }
-                          state={
-                            toolPart.state === 'output-error'
-                              ? 'error'
-                              : toolPart.state === 'output-denied'
-                                ? 'denied'
-                                : undefined
-                          }
-                          streaming={
-                            status === 'streaming' &&
-                            toolPart.state !== 'output-available'
-                          }
-                        />
-                        {(audioOutput?.url || audioOutput?.audioBase64) && (
-                          <audio
-                            controls
-                            preload="none"
-                            className="h-9 w-full"
-                            src={
-                              audioOutput.url ??
-                              `data:${part.type.includes('sfx') ? 'audio/mpeg' : 'audio/wav'};base64,${audioOutput.audioBase64}`
-                            }
-                          />
-                        )}
+                      <div className="flex justify-end gap-1 border-t border-studio-border pt-1.5">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-2 text-[10px]"
+                          onClick={() => {
+                            setEditingMessageId(null);
+                            setEditingText('');
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="h-6 px-2 text-[10px]"
+                          disabled={!editingText.trim() || isLoading}
+                          onClick={() => saveEditedMessage(m.id)}
+                        >
+                          <Check className="mr-1 size-3" />
+                          Save &amp; retry
+                        </Button>
                       </div>
-                    );
-                  }
-                  return null;
-                })}
-              </MessageContent>
-            </Message>
-          </ChatTurn>
-        ))}
+                    </div>
+                  ) : (
+                    <>
+                      {m.parts.map((part, index) => {
+                        if (part.type === 'text') {
+                          return (
+                            <Bubble key={`${m.id}-text-${index}`} variant="default">
+                              <BubbleContent className="whitespace-pre-wrap text-xs leading-5">
+                                {part.text}
+                              </BubbleContent>
+                            </Bubble>
+                          );
+                        }
+                        if (part.type === 'file') {
+                          return part.mediaType.startsWith('image/') ? (
+                            <a
+                              key={`${m.id}-file-${index}`}
+                              href={part.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block max-w-56 overflow-hidden rounded-md border border-studio-border"
+                            >
+                              <img
+                                src={part.url}
+                                alt={part.filename ?? 'Chat attachment'}
+                                className="max-h-48 w-full object-cover"
+                              />
+                            </a>
+                          ) : (
+                            <a
+                              key={`${m.id}-file-${index}`}
+                              href={part.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex max-w-full items-center gap-2 rounded-md border border-studio-border bg-studio-bg px-2.5 py-2 text-[11px] text-studio-fg hover:border-primary/50"
+                            >
+                              <IconFileText className="size-4 shrink-0 text-primary" />
+                              <span className="truncate">{part.filename ?? 'PDF attachment'}</span>
+                            </a>
+                          );
+                        }
+                        return null;
+                      })}
+                      <div className="flex items-center gap-1 pr-1 text-[9px] text-studio-muted">
+                        <span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                          {sentTime}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Copy message"
+                          title="Copy message"
+                          className="rounded p-1 opacity-0 transition hover:bg-studio-elevated hover:text-studio-fg focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary group-hover:opacity-100"
+                          onClick={() => void navigator.clipboard.writeText(messageText)}
+                        >
+                          <IconCopy className="size-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Edit and retry message"
+                          title="Edit message"
+                          disabled={isLoading || !messageText}
+                          className="rounded p-1 opacity-0 transition hover:bg-studio-elevated hover:text-studio-fg focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary group-hover:opacity-100 disabled:pointer-events-none"
+                          onClick={() => {
+                            setEditingMessageId(m.id);
+                            setEditingText(messageText);
+                          }}
+                        >
+                          <IconEdit className="size-3" />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <article className="w-full min-w-0 px-1 py-1.5">
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[9px] font-medium text-primary">
+                    <Sparkles className="size-3" />
+                    VeloDeck
+                    {status === 'streaming' && m.id === messages[messages.length - 1]?.id && (
+                      <span className="ml-1 inline-flex items-center gap-1 text-studio-muted">
+                        <span className="size-1 animate-pulse rounded-full bg-primary" />
+                        writing
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {m.parts.map((part, index) => {
+                      if (part.type === 'text') {
+                        return <MarkdownText key={`${m.id}-text-${index}`} text={part.text} />;
+                      }
+                      if (part.type === 'reasoning') {
+                        return (
+                          <Reasoning
+                            key={`${m.id}-reasoning-${index}`}
+                            text={part.text}
+                            streaming={status === 'streaming' && part.state === 'streaming'}
+                          />
+                        );
+                      }
+                      if (part.type === 'file') {
+                        return part.mediaType.startsWith('image/') ? (
+                          <a
+                            key={`${m.id}-file-${index}`}
+                            href={part.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block max-w-56 overflow-hidden rounded-md border border-studio-border"
+                          >
+                            <img
+                              src={part.url}
+                              alt={part.filename ?? 'Chat attachment'}
+                              className="max-h-48 w-full object-cover"
+                            />
+                          </a>
+                        ) : (
+                          <a
+                            key={`${m.id}-file-${index}`}
+                            href={part.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex max-w-full items-center gap-2 rounded-md border border-studio-border bg-studio-bg px-2.5 py-2 text-[11px] text-studio-fg hover:border-primary/50"
+                          >
+                            <IconFileText className="size-4 shrink-0 text-primary" />
+                            <span className="truncate">{part.filename ?? 'PDF attachment'}</span>
+                          </a>
+                        );
+                      }
+                      if (part.type.startsWith('tool-')) {
+                        const toolPart = part as unknown as Record<string, unknown>;
+                        const output = toolPart.output;
+                        const outputFailed =
+                          output &&
+                          typeof output === 'object' &&
+                          'success' in output &&
+                          output.success === false;
+                        const audioOutput = output as
+                          | { url?: string; audioBase64?: string }
+                          | undefined;
+                        return (
+                          <div
+                            key={`${m.id}-tool-${String(toolPart.toolCallId ?? index)}`}
+                            className="space-y-2"
+                          >
+                            <Tool
+                              title={part.type.slice('tool-'.length).replaceAll('_', ' ')}
+                              output={
+                                output === undefined
+                                  ? undefined
+                                  : JSON.stringify(
+                                      audioOutput?.audioBase64
+                                        ? { ...audioOutput, audioBase64: '[audio preview]' }
+                                        : output,
+                                      null,
+                                      2,
+                                    )
+                              }
+                              state={
+                                toolPart.state === 'output-error' || outputFailed
+                                  ? 'error'
+                                  : toolPart.state === 'output-denied'
+                                    ? 'denied'
+                                    : toolPart.state === 'output-available'
+                                      ? 'complete'
+                                      : undefined
+                              }
+                              streaming={
+                                status === 'streaming' &&
+                                toolPart.state !== 'output-available'
+                              }
+                            />
+                            {(audioOutput?.url || audioOutput?.audioBase64) && (
+                              <audio
+                                controls
+                                preload="none"
+                                className="h-9 w-full"
+                                src={
+                                  audioOutput.url ??
+                                  `data:${part.type.includes('sfx') ? 'audio/mpeg' : 'audio/wav'};base64,${audioOutput.audioBase64}`
+                                }
+                              />
+                            )}
+                          </div>
+                        );
+                      }
+                      return null;
+                    })}
+                  </div>
+                </article>
+              )}
+            </ChatTurn>
+          );
+        })}
       </Chat>
 
       {error && (
@@ -434,16 +1043,18 @@ export function AiCoProducerPanel({
         >
           <AlertCircle className="size-4 shrink-0 text-destructive" />
           <p className="min-w-0 flex-1 text-xs leading-5 text-studio-fg">
-            The response was interrupted. Check your connection and try again.
+            {errorDetails.message}
           </p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            onClick={() => void regenerate()}
-          >
-            <RefreshCw className="mr-1.5 size-3" /> Retry
-          </Button>
+          {errorDetails.retryable && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void regenerate()}
+            >
+              <RefreshCw className="mr-1.5 size-3" /> Retry
+            </Button>
+          )}
         </div>
       )}
 
@@ -551,13 +1162,71 @@ export function AiCoProducerPanel({
           </div>
         )}
 
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {attachments.map((file, index) => (
+              <div
+                key={`${file.filename}-${index}`}
+                className="flex max-w-full items-center gap-1.5 rounded-md border border-studio-border bg-studio-bg px-2 py-1 text-[10px]"
+              >
+                {file.mediaType.startsWith('image/') ? (
+                  <img src={file.url} alt="" className="size-5 rounded object-cover" />
+                ) : (
+                  <IconFileText className="size-4 text-primary" />
+                )}
+                <span className="max-w-36 truncate">{file.filename ?? 'Attachment'}</span>
+                <button
+                  type="button"
+                  className="rounded p-0.5 text-studio-muted hover:text-studio-fg"
+                  aria-label={`Remove ${file.filename ?? 'attachment'}`}
+                  onClick={() =>
+                    setAttachments((current) =>
+                      current.filter((_, fileIndex) => fileIndex !== index),
+                    )
+                  }
+                >
+                  <IconX className="size-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {attachmentError && (
+          <p role="alert" className="px-1 text-[10px] text-destructive">
+            {attachmentError}
+          </p>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+          className="sr-only"
+          onChange={(event) => void handlePickAttachments(event.target.files)}
+          aria-label="Attach images or PDF files"
+        />
         <PromptInput
           value={input}
           onValueChange={setInput}
           onSubmit={() => handleSend(input)}
           placeholder="Ask for a sound, a new part, or a mix change…"
-          disabled={isLoading}
-          className="[&_[data-slot=input-group]]:border-studio-border [&_[data-slot=input-group]]:bg-studio-bg"
+          sendDisabled={isLoading}
+          leadingAction={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7 shrink-0 text-studio-muted hover:text-studio-fg"
+              aria-label="Attach images or PDF files"
+              disabled={attachments.length >= 3}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <IconPaperclip className="size-3.5" />
+            </Button>
+          }
+          className={`ai-prompt-shell min-w-0 flex-1 [&_[data-slot=input-group]]:border-studio-border [&_[data-slot=input-group]]:bg-studio-bg ${
+            isLoading ? 'is-busy' : ''
+          }`}
         />
         {isGuest && (
           <p className="px-1 text-[10px] text-studio-muted">

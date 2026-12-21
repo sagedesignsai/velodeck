@@ -10,9 +10,50 @@ function researchFailure(toolName: string, error: unknown) {
   });
   return {
     success: false,
-    error: 'This research service is unavailable or not configured. Try another research tool or continue without research.',
+    error: {
+      code: 'research_unavailable',
+      message:
+        'This research service is unavailable or not configured. Try another research tool or continue without research.',
+      retryable: true,
+    },
   };
 }
+
+const searchQuerySchema = z.string().trim().min(2).max(500);
+const publicHttpUrlSchema = z
+  .string()
+  .url()
+  .max(2_048)
+  .refine((value) => {
+    const url = new URL(value);
+    const hostname = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+    if (url.username || url.password) return false;
+    if (
+      hostname === 'localhost' ||
+      hostname.endsWith('.localhost') ||
+      hostname.endsWith('.local') ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    ) {
+      return false;
+    }
+    const ipv4 = hostname.split('.').map(Number);
+    if (ipv4.length === 4 && ipv4.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)) {
+      const [first, second] = ipv4;
+      if (
+        first === 0 ||
+        first === 10 ||
+        first === 127 ||
+        (first === 169 && second === 254) ||
+        (first === 172 && second! >= 16 && second <= 31) ||
+        (first === 192 && second === 168)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }, 'URL must be a public HTTP(S) URL without credentials.');
 
 export async function searchTavily(query: string, searchDepth: 'basic' | 'advanced' = 'basic') {
   const apiKey = process.env.TAVILY_API_KEY;
@@ -59,9 +100,9 @@ export function createResearchTools() {
   return {
     search_daw_guides: tool({
       description:
-        'Fast RAG search via Tavily for FL Studio, FL Mobile, or GarageBand stock plugin paths and mixing tips.',
+        'Search for current, factual DAW guidance, stock plugin paths, or mixing tips. Returns success=false when the provider cannot be used.',
       inputSchema: z.object({
-        query: z.string(),
+        query: searchQuerySchema,
         searchDepth: z.enum(['basic', 'advanced']).optional().default('basic'),
       }),
       execute: async ({ query, searchDepth }) => {
@@ -76,9 +117,9 @@ export function createResearchTools() {
 
     discover_music_references: tool({
       description:
-        'Semantic discovery via Exa for genre chord progressions, sound design concepts, and arrangement references.',
+        'Find genre, sound-design, and arrangement references. Returns success=false when the provider cannot be used.',
       inputSchema: z.object({
-        query: z.string(),
+        query: searchQuerySchema,
         numResults: z.number().int().min(1).max(10).optional().default(5),
       }),
       execute: async ({ query, numResults }) => {
@@ -93,9 +134,9 @@ export function createResearchTools() {
 
     scrape_production_doc: tool({
       description:
-        'Extract clean Markdown from a specific DAW manual or tutorial URL via Firecrawl.',
+        'Extract Markdown from a specific public DAW manual or tutorial URL. Do not use this tool for private or local URLs.',
       inputSchema: z.object({
-        url: z.string().url(),
+        url: publicHttpUrlSchema,
       }),
       execute: async ({ url }) => {
         try {
@@ -110,7 +151,7 @@ export function createResearchTools() {
     serper_web_search: tool({
       description: 'Lightweight Google SERP search fallback via Serper.',
       inputSchema: z.object({
-        query: z.string(),
+        query: searchQuerySchema,
       }),
       execute: async ({ query }) => {
         try {

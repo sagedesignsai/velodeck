@@ -147,6 +147,8 @@ function PromptInput({
   onSubmit,
   placeholder = "Ask VeloDeck to shape your sound...",
   disabled = false,
+  sendDisabled = false,
+  leadingAction,
   className,
 }: {
   value: string
@@ -154,6 +156,8 @@ function PromptInput({
   onSubmit: () => void
   placeholder?: string
   disabled?: boolean
+  sendDisabled?: boolean
+  leadingAction?: React.ReactNode
   className?: string
 }) {
   return (
@@ -180,6 +184,7 @@ function PromptInput({
           }}
         />
         <InputGroupAddon align="block-end">
+          {leadingAction}
           <span className="mr-auto text-[10px] text-muted-foreground">
             Enter to send · Shift+Enter for a new line
           </span>
@@ -188,7 +193,7 @@ function PromptInput({
             size="icon-sm"
             variant="default"
             className="rounded-full"
-            disabled={disabled || !value.trim()}
+            disabled={disabled || sendDisabled || !value.trim()}
             aria-label="Send message"
           >
             <span aria-hidden="true">↑</span>
@@ -280,17 +285,33 @@ function Tool({
 }: {
   title: string
   output?: string
-  state?: "error" | "denied"
+  state?: "error" | "denied" | "complete"
   streaming?: boolean
 }) {
   const failed = state === "error"
+  const complete = state === "complete"
   const line = (
     <TraceLine status={failed ? "error" : streaming ? "running" : undefined}>
       <TraceIcon>
-        {streaming ? <IconLoader2 className="animate-spin" /> : <IconTerminal2 />}
+        {streaming ? (
+          <IconLoader2 className="animate-spin" />
+        ) : complete ? (
+          <IconCircleCheck />
+        ) : (
+          <IconTerminal2 />
+        )}
       </TraceIcon>
       <TraceTitle>
-        {failed ? "Failed" : streaming ? "Running" : "Ran"} {title}
+        {failed
+          ? "Failed"
+          : state === "denied"
+            ? "Needs approval"
+            : streaming
+              ? "Running"
+              : complete
+                ? "Completed"
+                : "Tool call"}{' '}
+        {title}
       </TraceTitle>
     </TraceLine>
   )

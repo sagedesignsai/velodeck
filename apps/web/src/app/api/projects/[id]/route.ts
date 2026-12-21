@@ -3,7 +3,13 @@ import { z } from 'zod';
 import { TargetDawSchema } from '@velodeck/shared';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
-import { chatMessages, midiArtifacts, projects, studioGuides } from '@/db/schema';
+import {
+  chatMessages,
+  chatSessions,
+  midiArtifacts,
+  projects,
+  studioGuides,
+} from '@/db/schema';
 
 const UpdateProjectSchema = z.object({
   title: z.string().min(1).max(80).optional(),
@@ -34,7 +40,7 @@ export async function GET(
     return Response.json({ error: 'Not found' }, { status: 404 });
   }
 
-  const [artifacts, guides, messages] = await Promise.all([
+  const [artifacts, guides, chatSession] = await Promise.all([
     db
       .select()
       .from(midiArtifacts)
@@ -43,15 +49,32 @@ export async function GET(
     db.select().from(studioGuides).where(eq(studioGuides.projectId, id)),
     db
       .select()
-      .from(chatMessages)
-      .where(eq(chatMessages.projectId, id))
-      .orderBy(asc(chatMessages.createdAt)),
+      .from(chatSessions)
+      .where(and(eq(chatSessions.projectId, id), eq(chatSessions.userId, session.user.id))),
   ]);
+  const activeChatSession = chatSession.sort(
+    (left, right) => right.updatedAt.getTime() - left.updatedAt.getTime(),
+  )[0] ?? null;
+  const messages = await db
+    .select()
+    .from(chatMessages)
+    .where(
+      activeChatSession
+        ? and(
+            eq(chatMessages.projectId, id),
+            eq(chatMessages.sessionId, activeChatSession.id),
+          )
+        : eq(chatMessages.projectId, id),
+    )
+    .orderBy(asc(chatMessages.createdAt));
 
   return Response.json({
     project,
     artifacts,
     guide: guides[0] ?? null,
+    chatSession: activeChatSession
+      ? { id: activeChatSession.id, activeStreamId: activeChatSession.activeStreamId }
+      : null,
     messages,
   });
 }

@@ -6,6 +6,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import type {
@@ -132,8 +133,28 @@ export const studioGuides = pgTable('studio_guides', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const chatSessions = pgTable(
+  'chat_sessions',
+  {
+    id: text('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    title: text('title').notNull().default('New session'),
+    activeStreamId: text('active_stream_id'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+);
+
 export const chatMessages = pgTable('chat_messages', {
   id: text('id').primaryKey(),
+  sessionId: text('session_id').references(() => chatSessions.id, {
+    onDelete: 'cascade',
+  }),
   projectId: uuid('project_id')
     .notNull()
     .references(() => projects.id, { onDelete: 'cascade' }),
@@ -141,6 +162,40 @@ export const chatMessages = pgTable('chat_messages', {
   parts: jsonb('parts').$type<unknown[]>().notNull().default([]),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+export const chatStreams = pgTable('chat_streams', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id')
+    .notNull()
+    .references(() => chatSessions.id, { onDelete: 'cascade' }),
+  status: text('status').$type<'active' | 'completed' | 'stopped' | 'failed'>().notNull(),
+  lastSequence: integer('last_sequence').notNull().default(-1),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const chatStreamChunks = pgTable('chat_stream_chunks', {
+  streamId: text('stream_id')
+    .notNull()
+    .references(() => chatStreams.id, { onDelete: 'cascade' }),
+  sequence: integer('sequence').notNull(),
+  chunk: jsonb('chunk').$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => [uniqueIndex('chat_stream_chunks_stream_sequence_idx').on(table.streamId, table.sequence)]);
+
+export const userMemories = pgTable(
+  'user_memories',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    content: text('content').notNull().default(''),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('user_memories_user_path_idx').on(table.userId, table.path)],
+);
 
 export const usageLedger = pgTable('usage_ledger', {
   userId: text('user_id').primaryKey(),

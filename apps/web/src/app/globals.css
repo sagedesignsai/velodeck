@@ -5,6 +5,51 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@keyframes ai-prompt-border-drift {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.ai-prompt-shell {
+  position: relative;
+  isolation: isolate;
+  border-radius: 0.65rem;
+}
+
+.ai-prompt-shell.is-busy::before {
+  position: absolute;
+  z-index: 0;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    color-mix(in oklch, var(--primary) 28%, transparent) 90deg,
+    var(--primary) 160deg,
+    color-mix(in oklch, var(--primary) 30%, transparent) 220deg,
+    transparent 310deg
+  );
+  content: "";
+  pointer-events: none;
+  animation: ai-prompt-border-drift 2.4s linear infinite;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+.ai-prompt-shell > [data-slot="input-group"] {
+  position: relative;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-prompt-shell.is-busy::before {
+    animation: none;
+  }
+}
+
 @theme {
   --font-display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;

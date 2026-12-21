@@ -73,11 +73,22 @@ const createStem = (
   midiBase64: noteToMidi(notes, bpm, fileName.replace(/\.mid$/i, '')),
   previewNotes: notes,
 });
+export type GeneratedMidiStem = ReturnType<typeof createStem>;
+
+export interface MidiPersistenceResult {
+  success: boolean;
+  persisted: boolean;
+  packId?: string;
+  artifactIds?: string[];
+  failedFiles?: string[];
+  reason?: string;
+}
 
 const NOTE_NAMES: Record<string, number> = {
   C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
   'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
 };
+const PITCH_CLASS_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const SCALE_INTERVALS: Record<string, number[]> = {
   major: [0, 2, 4, 5, 7, 9, 11],
   minor: [0, 2, 3, 5, 7, 8, 10],
@@ -87,29 +98,91 @@ const SCALE_INTERVALS: Record<string, number[]> = {
   mixolydian: [0, 2, 4, 5, 7, 9, 10],
   pentatonic_minor: [0, 3, 5, 7, 10],
 };
+const CHORD_SYMBOL_SCHEMA = z
+  .string()
+  .trim()
+  .regex(/^[A-G](?:#|b)?(?:maj7|m7|dim|aug|m|min|7|6)?$/i);
+
+function normalizeNoteName(note: string): string {
+  const trimmed = note.trim();
+  return trimmed.length > 1
+    ? `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}`
+    : trimmed.toUpperCase();
+}
+
+function getKeyRoot(note: string): number {
+  const root = note.trim().match(/^[A-G](?:#|b)?/i)?.[0] ?? note;
+  return NOTE_NAMES[normalizeNoteName(root)] ?? 0;
+}
+
+function defaultChordProgression(key: string, scaleName: string): string[] {
+  const intervals = SCALE_INTERVALS[scaleName.trim().toLowerCase()] ?? SCALE_INTERVALS.minor!;
+  const root = getKeyRoot(key);
+  const degrees = [0, 5, 3, 4];
+  return degrees.map((degree) => {
+    const position = degree % intervals.length;
+    const octave = Math.floor(degree / intervals.length) * 12;
+    const rootInterval = intervals[position]! + octave;
+    const thirdPosition = (position + 2) % intervals.length;
+    const fifthPosition = (position + 4) % intervals.length;
+    const third = intervals[thirdPosition]! + (position + 2 >= intervals.length ? 12 : 0);
+    const fifth = intervals[fifthPosition]! + (position + 4 >= intervals.length ? 12 : 0);
+    const thirdInterval = third - intervals[position]!;
+    const fifthInterval = fifth - intervals[position]!;
+    const quality =
+      thirdInterval === 3 && fifthInterval === 6
+        ? 'dim'
+        : thirdInterval === 4 && fifthInterval === 8
+          ? 'aug'
+          : thirdInterval === 3
+            ? 'm'
+            : '';
+    return `${PITCH_CLASS_NAMES[(root + rootInterval) % 12]}${quality}`;
+  });
+}
 
 function chordPitches(symbol: string, octave = 3) {
   const match = symbol.trim().match(/^([A-G](?:#|b)?)(.*)$/i);
-  const rootName = match?.[1] ?? 'C';
+  const rootName = normalizeNoteName(match?.[1] ?? 'C');
   const quality = (match?.[2] ?? '').toLowerCase();
   const root = 12 * (octave + 1) + (NOTE_NAMES[rootName] ?? 0);
   const intervals =
     ['m7', 'min7'].includes(quality) ? [0, 3, 7, 10]
       : ['maj7', 'm7maj'].includes(quality) ? [0, 4, 7, 11]
+        : quality === 'dim' ? [0, 3, 6]
+          : quality === 'aug' ? [0, 4, 8]
         : ['m', 'min'].includes(quality) ? [0, 3, 7]
           : quality === '7' ? [0, 4, 7, 10]
             : quality === '6' ? [0, 4, 7, 9] : [0, 4, 7];
   return intervals.map((interval) => root + interval);
 }
 
-export function createMidiTools(context: {
-  targetDaw: z.infer<typeof TargetDawSchema>;
-  bpm: number;
-  musicalKey: string;
-  scale: string;
-}) {
+export function createMidiTools(
+  context: {
+    targetDaw: z.infer<typeof TargetDawSchema>;
+    bpm: number;
+    musicalKey: string;
+    scale: string;
+  },
+  options?: {
+    onGenerateStems?: (
+      stems: GeneratedMidiStem[],
+    ) => Promise<MidiPersistenceResult>;
+  },
+) {
   const { targetDaw, bpm, musicalKey, scale } = context;
   const mapping = dawMappings[targetDaw];
+  const finishGeneratedStems = async (stems: GeneratedMidiStem[]) => {
+    const persistence =
+      (await options?.onGenerateStems?.(stems)) ??
+      ({
+        success: true,
+        persisted: false,
+        reason: 'Generated for preview only.',
+      } satisfies MidiPersistenceResult);
+    const previewStems = stems.map(({ midiBase64: _midiBase64, ...stem }) => stem);
+    return { ...persistence, previewStems };
+  };
 
   return {
     lock_project_parameters: tool({
@@ -159,46 +232,57 @@ export function createMidiTools(context: {
                 createStem('drums', `01_${name}_${section}_C5.mid`, notes.filter((n) => n.pitch === pitch).map((n) => ({ ...n, pitch: 'defaultRootMidi' in mapping ? mapping.defaultRootMidi : 60 })), bpm, section),
               )
             : [createStem('drums', `01_Drums_${section}.mid`, notes, bpm, section)];
-        return { trackRole: 'drums', mode: mapping.drumMode, previewNotes: notes, stems };
+        const result = await finishGeneratedStems(stems);
+        return {
+          trackRole: 'drums',
+          mode: mapping.drumMode,
+          previewNotes: notes,
+          ...result,
+        };
       },
     }),
 
     generate_harmonic_midi: tool({
       description: 'Generate a chord progression MIDI stem and preview notes in the active key.',
       inputSchema: z.object({
-        chordProgression: z.array(z.string()).min(1).max(16).default(['Fm7', 'Dbmaj7', 'Eb6', 'Cm7']),
+        chordProgression: z.array(CHORD_SYMBOL_SCHEMA).min(1).max(16).optional(),
         rhythmStyle: z.enum(['sustained', 'chopped']).default('sustained'),
         bars: z.number().int().min(1).max(32).default(4),
       }),
       execute: async ({ chordProgression, rhythmStyle, bars }) => {
+        const progression = chordProgression ?? defaultChordProgression(musicalKey, scale);
         const notes: PreviewNote[] = [];
         for (let bar = 0; bar < bars; bar++) {
-          const pitches = chordPitches(chordProgression[bar % chordProgression.length]);
+          const pitches = chordPitches(progression[bar % progression.length]!);
           for (const hit of (rhythmStyle === 'chopped' ? [0, 1.5, 3] : [0])) {
             for (const pitch of pitches) {
               notes.push({ pitch, startBeat: bar * 4 + hit, durationBeats: rhythmStyle === 'chopped' ? 0.75 : 3.5, velocity: 84 });
             }
           }
         }
-        return { trackRole: 'chords', stems: [createStem('chords', '03_Chords.mid', notes, bpm)] };
+        const result = await finishGeneratedStems([
+          createStem('chords', '03_Chords.mid', notes, bpm),
+        ]);
+        return { trackRole: 'chords', ...result };
       },
     }),
 
     generate_bass_and_melody_midi: tool({
       description: 'Generate a scale-locked bass line and counter-melody MIDI stems.',
       inputSchema: z.object({
-        chordProgression: z.array(z.string()).min(1).max(16).default(['Fm7', 'Dbmaj7', 'Eb6', 'Cm7']),
+        chordProgression: z.array(CHORD_SYMBOL_SCHEMA).min(1).max(16).optional(),
         bars: z.number().int().min(1).max(32).default(4),
         style: z.string().default('amapiano'),
       }),
       execute: async ({ chordProgression, bars, style }) => {
+        const progression = chordProgression ?? defaultChordProgression(musicalKey, scale);
         const bass: PreviewNote[] = [];
         const melody: PreviewNote[] = [];
         const intervals = SCALE_INTERVALS[scale.toLowerCase()] ?? SCALE_INTERVALS.minor;
-        const keyRoot = NOTE_NAMES[musicalKey] ?? 0;
+        const keyRoot = getKeyRoot(musicalKey);
         const scalePitches = intervals.map((interval) => 60 + keyRoot + interval);
         for (let bar = 0; bar < bars; bar++) {
-          const root = chordPitches(chordProgression[bar % chordProgression.length], 2)[0]! - 12;
+          const root = chordPitches(progression[bar % progression.length]!, 2)[0]! - 12;
           for (const [offset, duration, velocity] of [[0, 0.75, 112], [1.5, 0.5, 102], [2.75, 0.5, 108]]) {
             bass.push({ pitch: root, startBeat: bar * 4 + offset!, durationBeats: duration!, velocity: velocity! });
           }
@@ -206,13 +290,11 @@ export function createMidiTools(context: {
             melody.push({ pitch: scalePitches[(bar + index) % scalePitches.length]!, startBeat: bar * 4 + offset, durationBeats: 0.5, velocity: 88 });
           });
         }
-        return {
-          style,
-          stems: [
-            createStem('bass', '02_Bass.mid', bass, bpm),
-            createStem('melody', '04_Melody.mid', melody, bpm),
-          ],
-        };
+        const result = await finishGeneratedStems([
+          createStem('bass', '02_Bass.mid', bass, bpm),
+          createStem('melody', '04_Melody.mid', melody, bpm),
+        ]);
+        return { style, ...result };
       },
     }),
   };

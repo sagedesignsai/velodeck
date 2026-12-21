@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { UIMessage } from 'ai';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type {
@@ -82,12 +83,18 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   const isGuest = !isAuthenticated;
+  const projectId = useStudioStore((s) => s.projectId);
 
   const [lens, setLens] = useState<StudioLens>('arrange');
   const [aiOpen, setAiOpen] = useState(false);
   const [mobileRackOpen, setMobileRackOpen] = useState(false);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [contextChip, setContextChip] = useState<string | null>(null);
+  const [chatSessionId, setChatSessionId] = useState<string | null>(null);
+  const [loadedChatMessages, setLoadedChatMessages] = useState<UIMessage[]>([]);
+  const [chatSessions, setChatSessions] = useState<
+    Array<{ id: string; title: string; updatedAt: string; activeStreamId?: string | null }>
+  >([]);
 
   const togglePlay = useStudioStore((s) => s.togglePlay);
   const selectTrack = useStudioStore((s) => s.selectTrack);
@@ -137,8 +144,41 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           };
         }>;
         guide: { steps: StudioGuideStep[] } | null;
+        chatSession: { id: string; activeStreamId: string | null } | null;
+        messages: Array<{
+          id: string;
+          role: 'user' | 'assistant';
+          parts: unknown[];
+          createdAt?: string;
+        }>;
       };
       if (cancelled || !data.project) return;
+      setChatSessionId(data.chatSession?.id ?? `velodeck:${data.project.id}`);
+      setLoadedChatMessages(
+        data.messages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          parts: message.parts,
+          ...(message.createdAt
+            ? { metadata: { createdAt: message.createdAt } }
+            : {}),
+        })) as UIMessage[],
+      );
+      const sessionsResponse = await fetch(
+        `/api/projects/${data.project.id}/chat-sessions`,
+        { headers: { ...getAuthHeaders() } },
+      );
+      if (sessionsResponse.ok && !cancelled) {
+        const sessionsData = (await sessionsResponse.json()) as {
+          sessions: Array<{
+            id: string;
+            title: string;
+            updatedAt: string;
+            activeStreamId: string | null;
+          }>;
+        };
+        setChatSessions(sessionsData.sessions);
+      }
 
       // Group by latest packId
       const latestPackId = data.artifacts[0]?.packId;
@@ -197,6 +237,58 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
       cancelled = true;
     };
   }, [initialProjectId, isAuthenticated, hydrateProject]);
+
+  async function handleStartNewChatSession() {
+    if (isGuest) {
+      setLoadedChatMessages([]);
+      setChatSessionId(`guest:${globalThis.crypto.randomUUID()}`);
+      return;
+    }
+    const response = await fetch(
+      `/api/projects/${encodeURIComponent(projectId)}/chat-sessions`,
+      {
+        method: 'POST',
+        headers: { ...getAuthHeaders() },
+      },
+    );
+    if (!response.ok) return;
+    const data = (await response.json()) as {
+      session: { id: string; title: string; updatedAt: string };
+    };
+    setChatSessionId(data.session.id);
+    setLoadedChatMessages([]);
+    setChatSessions((current) => [data.session, ...current]);
+  }
+
+  async function handleSelectChatSession(sessionId: string) {
+    if (isGuest || sessionId === chatSessionId) return;
+    const response = await fetch(
+      `/api/projects/${encodeURIComponent(projectId)}/chat-sessions/${encodeURIComponent(sessionId)}`,
+      { headers: { ...getAuthHeaders() } },
+    );
+    if (!response.ok) return;
+    const data = (await response.json()) as { messages: UIMessage[] };
+    setLoadedChatMessages(data.messages);
+    setChatSessionId(sessionId);
+  }
+
+  function handleChatSessionTitleChange(sessionId: string, title: string) {
+    setChatSessions((current) => {
+      const existing = current.find((item) => item.id === sessionId);
+      if (existing?.title === title) return current;
+      if (!existing) {
+        return [
+          { id: sessionId, title, updatedAt: new Date().toISOString() },
+          ...current,
+        ];
+      }
+      return current.map((item) =>
+        item.id === sessionId
+          ? { ...item, title, updatedAt: new Date().toISOString() }
+          : item,
+      );
+    });
+  }
 
   async function handleSaveProject() {
     if (isGuest) {
@@ -429,6 +521,12 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           onClearContextChip={() => setContextChip(null)}
           onRequireAuth={() => setAuthDialogOpen(true)}
           isGuest={isGuest}
+          sessionId={chatSessionId ?? `velodeck:${projectId}`}
+          initialMessages={loadedChatMessages}
+          sessions={chatSessions}
+          onStartNewSession={() => void handleStartNewChatSession()}
+          onSelectSession={(id) => void handleSelectChatSession(id)}
+          onSessionTitleChange={handleChatSessionTitleChange}
         />
       </div>
 
