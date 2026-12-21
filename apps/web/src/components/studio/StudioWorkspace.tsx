@@ -434,15 +434,15 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
       </div>
 
       <Dialog open={authDialogOpen} onOpenChange={setAuthDialogOpen}>
-        <DialogContent className="border-studio-border bg-studio-card text-studio-fg">
-          <DialogHeader>
+        <DialogContent className="border border-studio-border bg-studio-card text-studio-fg sm:max-w-lg">
+          <DialogHeader className="border-studio-border">
             <DialogTitle>Save &amp; Export Your VeloDeck Session</DialogTitle>
             <DialogDescription className="text-studio-muted">
               Sign in with BetterAuth to save your sandbox beat to Neon Postgres,
               unlock 15 monthly AI prompts, and export DAW-ready `.mid` &amp; `.wav` stems.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2">
+          <DialogFooter className="gap-2 border-studio-border">
             <Button variant="outline" onClick={() => setAuthDialogOpen(false)}>
               Keep Jamming
             </Button>

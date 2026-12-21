@@ -13,6 +13,7 @@ import type { SandboxTrackPreset } from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -95,19 +96,19 @@ export function SoundCatalogDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-[960px] flex-col gap-0 overflow-hidden border border-studio-border bg-studio-card p-0 text-studio-fg shadow-2xl">
-        <DialogHeader className="border-b border-studio-border px-5 py-4 pr-12 sm:px-7">
+      <DialogContent className="border-0 border-studio-border bg-studio-card text-studio-fg shadow-2xl sm:max-w-5xl sm:border">
+        <DialogHeader className="border-studio-border">
           <DialogTitle className="text-base font-semibold tracking-tight">
             Choose a sound
           </DialogTitle>
-          <DialogDescription className="mt-1 text-xs text-studio-muted">
+          <DialogDescription className="text-xs text-studio-muted">
             Preview a sound, then apply it to{' '}
             <span className="font-medium text-studio-fg">{track.name}</span>. Your notes and
             clips will stay as they are.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <DialogBody className="flex min-h-0 flex-1 flex-col overflow-hidden p-0 sm:p-0 md:flex-row">
           <nav
             aria-label="Sound categories"
             className="flex shrink-0 gap-1 overflow-x-auto border-b border-studio-border bg-studio-bg p-2 md:w-48 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r md:p-3"
@@ -276,7 +277,7 @@ export function SoundCatalogDialog({
               </Button>
             </div>
           </div>
-        </div>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

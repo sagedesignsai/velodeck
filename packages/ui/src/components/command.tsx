@@ -55,7 +55,7 @@ function CommandDialog({
       </DialogHeader>
       <DialogContent
         className={cn(
-          "top-1/3 translate-y-0 overflow-hidden rounded-none p-0",
+          "overflow-hidden sm:top-1/3 sm:max-h-[min(70dvh,600px)] sm:max-w-xl sm:translate-y-0",
           className
         )}
         showCloseButton={showCloseButton}

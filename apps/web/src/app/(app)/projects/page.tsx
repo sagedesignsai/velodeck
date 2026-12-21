@@ -16,6 +16,7 @@ import { dawMappings, VIBE_STARTERS, type TargetDaw } from '@velodeck/shared';
 import { Button, buttonVariants } from '@velodeck/ui/components/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -394,58 +395,60 @@ function ProjectsPageContent() {
       </section>
 
       <Dialog open={newDialogOpen} onOpenChange={setNewDialogOpen}>
-        <DialogContent className="rounded-2xl border-studio-border bg-studio-card text-studio-fg">
-          <DialogHeader>
+        <DialogContent className="border border-studio-border bg-studio-card text-studio-fg sm:max-w-2xl sm:rounded-2xl">
+          <DialogHeader className="border-studio-border">
             <DialogTitle>Create New Project</DialogTitle>
             <DialogDescription className="text-studio-muted">
               Set your initial BPM, key, and target DAW.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleCreateCustom} className="flex flex-col gap-4">
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="proj-title">Project Title</FieldLabel>
-                <Input
-                  id="proj-title"
-                  value={customTitle}
-                  onChange={(e) => setCustomTitle(e.target.value)}
-                  className="border-studio-border bg-studio-bg"
-                />
-              </Field>
-              <div className="grid grid-cols-3 gap-3">
+          <form onSubmit={handleCreateCustom} className="flex min-h-0 flex-1 flex-col">
+            <DialogBody>
+              <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="proj-bpm">BPM</FieldLabel>
+                  <FieldLabel htmlFor="proj-title">Project Title</FieldLabel>
                   <Input
-                    id="proj-bpm"
-                    type="number"
-                    min={40}
-                    max={240}
-                    value={customBpm}
-                    onChange={(e) => setCustomBpm(Number(e.target.value))}
+                    id="proj-title"
+                    value={customTitle}
+                    onChange={(e) => setCustomTitle(e.target.value)}
                     className="border-studio-border bg-studio-bg"
                   />
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="proj-key">Key</FieldLabel>
-                  <Input
-                    id="proj-key"
-                    value={customKey}
-                    onChange={(e) => setCustomKey(e.target.value)}
-                    className="border-studio-border bg-studio-bg"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="proj-scale">Scale</FieldLabel>
-                  <Input
-                    id="proj-scale"
-                    value={customScale}
-                    onChange={(e) => setCustomScale(e.target.value)}
-                    className="border-studio-border bg-studio-bg"
-                  />
-                </Field>
-              </div>
-            </FieldGroup>
-            <DialogFooter>
+                <div className="grid grid-cols-3 gap-3">
+                  <Field>
+                    <FieldLabel htmlFor="proj-bpm">BPM</FieldLabel>
+                    <Input
+                      id="proj-bpm"
+                      type="number"
+                      min={40}
+                      max={240}
+                      value={customBpm}
+                      onChange={(e) => setCustomBpm(Number(e.target.value))}
+                      className="border-studio-border bg-studio-bg"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="proj-key">Key</FieldLabel>
+                    <Input
+                      id="proj-key"
+                      value={customKey}
+                      onChange={(e) => setCustomKey(e.target.value)}
+                      className="border-studio-border bg-studio-bg"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="proj-scale">Scale</FieldLabel>
+                    <Input
+                      id="proj-scale"
+                      value={customScale}
+                      onChange={(e) => setCustomScale(e.target.value)}
+                      className="border-studio-border bg-studio-bg"
+                    />
+                  </Field>
+                </div>
+              </FieldGroup>
+            </DialogBody>
+            <DialogFooter className="border-studio-border">
               <Button
                 type="submit"
                 disabled={creatingId === 'custom'}
