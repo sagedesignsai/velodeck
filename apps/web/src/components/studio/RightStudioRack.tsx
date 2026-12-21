@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ChevronRight, Download, Sparkles, Sliders, ListChecks, FileMusic } from 'lucide-react';
+import { IconMusic } from '@tabler/icons-react';
 import {
   expandArrangementNotes,
   encodeMidiFromNotes,
@@ -16,6 +17,8 @@ import { ScrollArea } from '@velodeck/ui/components/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@velodeck/ui/components/tabs';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { MacroKnob } from './MacroKnob';
+import { SoundCatalogDialog } from './SoundCatalogDialog';
+import { TrackEffectsRack } from './TrackEffectsRack';
 import { TRACK_COLOR_MAP } from './track-colors';
 
 interface RightStudioRackProps {
@@ -31,6 +34,7 @@ export function RightStudioRack({
 }: RightStudioRackProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [renderingWav, setRenderingWav] = useState(false);
+  const [soundDialogOpen, setSoundDialogOpen] = useState(false);
 
   const tracks = useStudioStore((s) => s.tracks);
   const projectId = useStudioStore((s) => s.projectId);
@@ -187,6 +191,16 @@ export function RightStudioRack({
                   </Badge>
                 </div>
 
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3 w-full justify-start gap-2 border-studio-border bg-studio-bg text-xs text-studio-fg hover:bg-studio-card"
+                  onClick={() => setSoundDialogOpen(true)}
+                >
+                  <IconMusic className="size-3.5 text-primary" aria-hidden="true" />
+                  Browse sounds
+                </Button>
+
                 <div className="mt-4 grid grid-cols-3 gap-y-4 gap-x-2">
                   <MacroKnob
                     label="Cutoff"
@@ -230,6 +244,13 @@ export function RightStudioRack({
                   />
                 </div>
               </div>
+
+              <TrackEffectsRack
+                key={activeTrack.id}
+                trackId={activeTrack.id}
+                effects={activeTrack.effects ?? []}
+                accentColor={`var(${color.cssVar})`}
+              />
 
               <div className="flex flex-col gap-2">
                 <Button
@@ -314,6 +335,13 @@ export function RightStudioRack({
           </ScrollArea>
         </TabsContent>
       </Tabs>
+      {activeTrack && (
+        <SoundCatalogDialog
+          open={soundDialogOpen}
+          onOpenChange={setSoundDialogOpen}
+          track={activeTrack}
+        />
+      )}
     </aside>
   );
 }

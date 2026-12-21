@@ -56,6 +56,46 @@ export const FxNodeSchema = z.discriminatedUnion('type', [
 ]);
 export type FxNode = z.infer<typeof FxNodeSchema>;
 
+export const TrackEffectSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('filter'),
+    enabled: z.boolean().default(true),
+    mode: z.enum(['lowpass', 'highpass', 'bandpass']).default('lowpass'),
+    cutoffHz: z.number().min(40).max(18000).default(12000),
+    resonance: z.number().min(0.1).max(20).default(0.8),
+    mix: z.number().min(0).max(1).default(1),
+  }),
+  z.object({
+    type: z.literal('delay'),
+    enabled: z.boolean().default(true),
+    timeMs: z.number().min(20).max(1200).default(280),
+    feedback: z.number().min(0).max(0.85).default(0.3),
+    mix: z.number().min(0).max(1).default(0.2),
+  }),
+  z.object({
+    type: z.literal('reverb'),
+    enabled: z.boolean().default(true),
+    decaySec: z.number().min(0.2).max(6).default(1.4),
+    mix: z.number().min(0).max(1).default(0.2),
+  }),
+  z.object({
+    type: z.literal('chorus'),
+    enabled: z.boolean().default(true),
+    rateHz: z.number().min(0.05).max(8).default(0.8),
+    depthMs: z.number().min(1).max(30).default(9),
+    mix: z.number().min(0).max(1).default(0.25),
+  }),
+  z.object({
+    type: z.literal('tapeEcho'),
+    enabled: z.boolean().default(true),
+    timeMs: z.number().min(40).max(1200).default(360),
+    feedback: z.number().min(0).max(0.8).default(0.42),
+    toneHz: z.number().min(300).max(12000).default(4800),
+    mix: z.number().min(0).max(1).default(0.24),
+  }),
+]);
+export type TrackEffect = z.infer<typeof TrackEffectSchema>;
+
 /** Normalized 0..1 macro knobs exposed in the Right Rack Sound & FX tab */
 export const SynthMacrosSchema = z.object({
   cutoff: z.number().min(0).max(1).default(0.65),

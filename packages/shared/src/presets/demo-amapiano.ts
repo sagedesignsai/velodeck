@@ -5,7 +5,7 @@ import type {
   TargetDaw,
   TrackRole,
 } from '../schemas/midi';
-import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
+import type { DrumKitPatch, SynthPatch, TrackEffect } from '../schemas/synth';
 import type { StudioGuideStep } from '../schemas/guide';
 
 export interface SandboxTrackPreset {
@@ -21,6 +21,7 @@ export interface SandboxTrackPreset {
   arrangementClips?: ArrangementClip[];
   synthPatch?: SynthPatch;
   drumKit?: DrumKitPatch;
+  effects?: TrackEffect[];
 }
 
 export interface SandboxProjectPreset {

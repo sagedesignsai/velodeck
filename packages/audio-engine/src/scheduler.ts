@@ -3,10 +3,12 @@ import type {
   DrumKitPatch,
   PreviewNote,
   SynthPatch,
+  TrackEffect,
   TrackRole,
 } from '@velodeck/shared';
-import { triggerSynthNote } from './compiler';
+import { resolveEffectivePatch, triggerSynthNote } from './compiler';
 import { triggerDrumHit } from './drums';
+import { connectTrackEffects } from './effects';
 import { expandArrangementNotes } from './midi-export';
 
 export interface PlayableTrack {
@@ -20,6 +22,7 @@ export interface PlayableTrack {
   arrangementClips?: ArrangementClip[];
   synthPatch?: SynthPatch;
   drumKit?: DrumKitPatch;
+  effects?: TrackEffect[];
 }
 
 export interface TransportConfig {
@@ -48,6 +51,8 @@ export class TransportScheduler {
   private arrangementBars = 1;
   private playbackBars = 4;
   private tracks: PlayableTrack[] = [];
+  private trackOutputs = new Map<string, GainNode>();
+  private trackEffectCleanups: Array<() => void> = [];
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
@@ -81,6 +86,9 @@ export class TransportScheduler {
       notes: expandArrangementNotes(track.notes, track.arrangementClips),
       arrangementClips: undefined,
     }));
+    if (this.isPlaying && this.ctx && this.masterGain) {
+      this.rebuildTrackOutputs();
+    }
   }
 
   public updateConfig(partial: Partial<TransportConfig>): void {
@@ -123,19 +131,49 @@ export class TransportScheduler {
     if (!this.masterGain) return;
     const trackGain = ctx.createGain();
     trackGain.gain.value = track.volume;
-    trackGain.connect(this.masterGain);
+    const cleanup = connectTrackEffects(ctx, trackGain, this.masterGain, track.effects);
+    const resolvedPatch = track.synthPatch
+      ? resolveEffectivePatch(track.synthPatch)
+      : null;
+    const noteDurationSec = resolvedPatch
+      ? Math.max(0.35, resolvedPatch.attackSec + resolvedPatch.decaySec + 0.15)
+      : 0.35;
 
     if (track.role === 'drums') {
       triggerDrumHit(ctx, trackGain, midiNote, velocity, ctx.currentTime, track.drumKit);
     } else if (track.synthPatch) {
-      triggerSynthNote(ctx, trackGain, track.synthPatch, midiNote, velocity, ctx.currentTime, 0.35);
+      triggerSynthNote(
+        ctx,
+        trackGain,
+        track.synthPatch,
+        midiNote,
+        velocity,
+        ctx.currentTime,
+        noteDurationSec,
+      );
     }
+
+    const effectTailSec = (track.effects ?? []).reduce((longest, effect) => {
+      if (!effect.enabled) return longest;
+      if (effect.type === 'delay' || effect.type === 'tapeEcho') {
+        return Math.max(longest, (effect.timeMs / 1000) * 4);
+      }
+      if (effect.type === 'reverb') return Math.max(longest, effect.decaySec);
+      return longest;
+    }, 0);
+    const releaseSec = resolvedPatch?.releaseSec ?? 0;
+    const cleanupMs = Math.min(
+      12000,
+      (noteDurationSec + releaseSec + Math.max(0.9, effectTailSec) + 0.35) * 1000,
+    );
+    globalThis.setTimeout(cleanup, cleanupMs);
   }
 
   public start(startBeat = 0): void {
     if (this.isPlaying) return;
     const ctx = this.ensureContext();
     this.isPlaying = true;
+    this.rebuildTrackOutputs();
     this.currentStep = Math.floor(startBeat * 4);
     this.playbackStartBeat = startBeat;
     this.playbackStartTime = ctx.currentTime + 0.05;
@@ -161,6 +199,7 @@ export class TransportScheduler {
       this.rafId = null;
     }
     this.currentStep = 0;
+    this.releaseTrackOutputs();
     this.config.onBeat?.(0);
   }
 
@@ -191,9 +230,8 @@ export class TransportScheduler {
       );
       if (matching.length === 0) continue;
 
-      const trackGain = this.ctx.createGain();
-      trackGain.gain.value = track.volume;
-      trackGain.connect(this.masterGain);
+      const trackGain =
+        this.trackOutputs.get(track.id) ?? this.createTrackOutput(track);
 
       for (const note of matching) {
         const offsetSec = (note.startBeat - stepBeat) * secondsPerBeat;
@@ -213,5 +251,33 @@ export class TransportScheduler {
         }
       }
     }
+  }
+
+  private createTrackOutput(track: PlayableTrack): GainNode {
+    if (!this.ctx || !this.masterGain) {
+      throw new Error('Audio context must be initialized before creating track outputs');
+    }
+    const gain = this.ctx.createGain();
+    gain.gain.value = track.volume;
+    const cleanup = connectTrackEffects(
+      this.ctx,
+      gain,
+      this.masterGain,
+      track.effects,
+    );
+    this.trackEffectCleanups.push(cleanup);
+    this.trackOutputs.set(track.id, gain);
+    return gain;
+  }
+
+  private releaseTrackOutputs(): void {
+    for (const cleanup of this.trackEffectCleanups.splice(0).reverse()) cleanup();
+    this.trackOutputs.clear();
+  }
+
+  private rebuildTrackOutputs(): void {
+    if (!this.ctx || !this.masterGain) return;
+    this.releaseTrackOutputs();
+    for (const track of this.tracks) this.createTrackOutput(track);
   }
 }

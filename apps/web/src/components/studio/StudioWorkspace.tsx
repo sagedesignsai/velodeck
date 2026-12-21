@@ -12,7 +12,7 @@ import type {
   TargetDaw,
   TrackRole,
 } from '@velodeck/shared';
-import { ArrangementClipSchema } from '@velodeck/shared';
+import { ArrangementClipSchema, TrackEffectSchema } from '@velodeck/shared';
 import { useAuth } from '@/hooks/use-auth';
 import { getAuthHeaders } from '@/lib/auth-client';
 import {
@@ -126,6 +126,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             trackName?: string;
             volume?: number;
             arrangementClips?: unknown;
+            effects?: unknown;
           };
         }>;
         guide: { steps: StudioGuideStep[] } | null;
@@ -143,6 +144,9 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
         const parsedClips = ArrangementClipSchema.array().safeParse(
           a.dawMappingMeta?.arrangementClips,
         );
+        const parsedEffects = TrackEffectSchema.array().safeParse(
+          a.dawMappingMeta?.effects,
+        );
         return {
           id: a.id,
           name: a.dawMappingMeta?.trackName ?? a.fileName.replace(/\.mid$/i, ''),
@@ -154,6 +158,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           solo: false,
           notes: a.previewNotes ?? [],
           ...(parsedClips.success ? { arrangementClips: parsedClips.data } : {}),
+          ...(parsedEffects.success ? { effects: parsedEffects.data } : {}),
           ...(isDrum
             ? { drumKit: (a.synthPatch as DrumKitPatch) ?? undefined }
             : { synthPatch: (a.synthPatch as SynthPatch) ?? undefined }),
@@ -237,6 +242,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             arrangementClips: t.arrangementClips,
             synthPatch: t.synthPatch,
             drumKit: t.drumKit,
+            effects: t.effects,
           })),
           guideSteps: state.guideSteps,
         }),

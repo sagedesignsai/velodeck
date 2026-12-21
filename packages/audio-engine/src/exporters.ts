@@ -1,5 +1,6 @@
-import { triggerSynthNote } from './compiler';
+import { resolveEffectivePatch, triggerSynthNote } from './compiler';
 import { triggerDrumHit } from './drums';
+import { connectTrackEffects } from './effects';
 import { expandArrangementNotes } from './midi-export';
 import type { PlayableTrack } from './scheduler';
 
@@ -66,7 +67,19 @@ export async function renderTrackOffline(
   sampleRate = 48000,
 ): Promise<AudioBuffer> {
   const secondsPerBeat = 60 / bpm;
-  const tailSec = 1.0;
+  const effectTailSec = (track.effects ?? []).reduce((longest, effect) => {
+    if (!effect.enabled) return longest;
+    if (effect.type === 'delay' || effect.type === 'tapeEcho') {
+      return Math.max(longest, (effect.timeMs / 1000) * 4);
+    }
+    if (effect.type === 'reverb') return Math.max(longest, effect.decaySec);
+    return longest;
+  }, 0);
+  const synthReleaseSec =
+    track.role !== 'drums' && track.synthPatch
+      ? resolveEffectivePatch(track.synthPatch).releaseSec
+      : 0;
+  const tailSec = Math.max(1.0, effectTailSec + synthReleaseSec + 0.25);
   const notes = expandArrangementNotes(track.notes, track.arrangementClips);
   const arrangementEndBeat = (track.arrangementClips ?? []).reduce(
     (end, clip) => Math.max(end, clip.startBeat + clip.lengthBeats),
@@ -81,7 +94,7 @@ export async function renderTrackOffline(
 
   const trackGain = ctx.createGain();
   trackGain.gain.value = track.volume;
-  trackGain.connect(ctx.destination);
+  connectTrackEffects(ctx, trackGain, ctx.destination, track.effects);
 
   for (const note of notes) {
     const startTime = note.startBeat * secondsPerBeat;

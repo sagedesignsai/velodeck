@@ -7,6 +7,7 @@ import {
   StudioGuideStepSchema,
   SynthPatchSchema,
   TargetDawSchema,
+  TrackEffectSchema,
   TrackRoleSchema,
 } from '@velodeck/shared';
 import { auth } from '@/lib/auth';
@@ -32,6 +33,7 @@ const SaveStudioSchema = z.object({
       arrangementClips: z.array(ArrangementClipSchema).optional(),
       synthPatch: SynthPatchSchema.optional(),
       drumKit: DrumKitPatchSchema.optional(),
+      effects: z.array(TrackEffectSchema).optional(),
     }),
   ),
   guideSteps: z.array(StudioGuideStepSchema).optional(),
@@ -100,6 +102,7 @@ export async function POST(
           trackName: t.name,
           volume: t.volume,
           arrangementClips: t.arrangementClips ?? [],
+          effects: t.effects ?? [],
         },
       })),
     );

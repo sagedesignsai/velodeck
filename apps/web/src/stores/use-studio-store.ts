@@ -12,6 +12,8 @@ import {
   type TrackRole,
   type SynthMacros,
   type SynthPatch,
+  type DrumKitPatch,
+  type TrackEffect,
   type TargetDaw,
 } from '@velodeck/shared';
 import { TransportScheduler } from '@velodeck/audio-engine';
@@ -44,6 +46,49 @@ type StudioEditSnapshot = Pick<
 const MAX_EDIT_HISTORY = 50;
 const MAX_ARRANGEMENT_BEATS = 256;
 const ARRANGE_SNAP_BEATS = 0.25;
+
+const EFFECT_DEFAULTS: Record<TrackEffect['type'], TrackEffect> = {
+  filter: {
+    type: 'filter',
+    enabled: true,
+    mode: 'lowpass',
+    cutoffHz: 12000,
+    resonance: 0.8,
+    mix: 1,
+  },
+  delay: {
+    type: 'delay',
+    enabled: true,
+    timeMs: 280,
+    feedback: 0.3,
+    mix: 0.2,
+  },
+  reverb: {
+    type: 'reverb',
+    enabled: true,
+    decaySec: 1.4,
+    mix: 0.2,
+  },
+  chorus: {
+    type: 'chorus',
+    enabled: true,
+    rateHz: 0.8,
+    depthMs: 9,
+    mix: 0.25,
+  },
+  tapeEcho: {
+    type: 'tapeEcho',
+    enabled: true,
+    timeMs: 360,
+    feedback: 0.42,
+    toneHz: 4800,
+    mix: 0.24,
+  },
+};
+
+function getEffectDefaults(type: TrackEffect['type']): TrackEffect {
+  return structuredClone(EFFECT_DEFAULTS[type]);
+}
 
 function withArrangementClips(tracks: SandboxTrackPreset[]): SandboxTrackPreset[] {
   return tracks.map((track) => ({
@@ -155,6 +200,23 @@ export interface StudioState {
   setTrackVolume: (trackId: string, volume: number) => void;
   updateTrackMacros: (trackId: string, macros: Partial<SynthMacros>) => void;
   patchSynthPreset: (trackId: string, synthPatch: SynthPatch) => void;
+  applySoundPreset: (
+    trackId: string,
+    sound: { synthPatch?: SynthPatch; drumKit?: DrumKitPatch },
+  ) => void;
+  previewSoundPreset: (
+    trackId: string,
+    sound: { synthPatch?: SynthPatch; drumKit?: DrumKitPatch },
+    midiNote: number,
+  ) => void;
+  addTrackEffect: (trackId: string, type: TrackEffect['type']) => void;
+  updateTrackEffect: (
+    trackId: string,
+    index: number,
+    patch: Partial<Omit<TrackEffect, 'type'>>,
+  ) => void;
+  removeTrackEffect: (trackId: string, index: number) => void;
+  moveTrackEffect: (trackId: string, fromIndex: number, toIndex: number) => void;
   replaceTrackNotes: (trackId: string, notes: PreviewNote[]) => void;
   patchBarRange: (
     trackId: string,
@@ -443,6 +505,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ],
         muted: false,
         solo: false,
+        effects: [],
       };
 
       recordEdit();
@@ -894,6 +957,99 @@ export const useStudioStore = create<StudioState>((set, get) => {
       recordEdit();
       const tracks = get().tracks.map((t) =>
         t.id === trackId ? { ...t, synthPatch } : t,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    applySoundPreset: (trackId, sound) => {
+      const target = get().tracks.find((track) => track.id === trackId);
+      if (!target) return;
+      if (target.role === 'drums' ? !sound.drumKit : !sound.synthPatch) return;
+
+      recordEdit();
+      const tracks = get().tracks.map((track) => {
+        if (track.id !== trackId) return track;
+        return target.role === 'drums'
+          ? { ...track, drumKit: sound.drumKit, synthPatch: undefined }
+          : { ...track, synthPatch: sound.synthPatch, drumKit: undefined };
+      });
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    previewSoundPreset: (trackId, sound, midiNote) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      if (!track) return;
+      if (track.role === 'drums' ? !sound.drumKit : !sound.synthPatch) return;
+      scheduler.auditionPad({ ...track, ...sound }, midiNote, 108);
+    },
+
+    addTrackEffect: (trackId, type) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      if (!track) return;
+      recordEdit();
+      const defaults = getEffectDefaults(type);
+      const tracks = get().tracks.map((item) =>
+        item.id === trackId
+          ? { ...item, effects: [...(item.effects ?? []), defaults] }
+          : item,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    updateTrackEffect: (trackId, index, patch) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      const current = track?.effects?.[index];
+      if (!track || !current) return;
+      const next = { ...current, ...patch };
+      if (JSON.stringify(next) === JSON.stringify(current)) return;
+
+      recordEdit();
+      const tracks = get().tracks.map((item) => {
+        if (item.id !== trackId || !item.effects) return item;
+        return {
+          ...item,
+          effects: item.effects.map((effect, effectIndex) =>
+            effectIndex === index ? next : effect,
+          ),
+        };
+      });
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    removeTrackEffect: (trackId, index) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      if (!track?.effects?.[index]) return;
+      recordEdit();
+      const tracks = get().tracks.map((item) =>
+        item.id === trackId
+          ? {
+              ...item,
+              effects: item.effects?.filter((_, effectIndex) => effectIndex !== index),
+            }
+          : item,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    moveTrackEffect: (trackId, fromIndex, toIndex) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      const effects = track?.effects;
+      if (!effects || fromIndex === toIndex) return;
+      if (fromIndex < 0 || fromIndex >= effects.length) return;
+      if (toIndex < 0 || toIndex >= effects.length) return;
+
+      recordEdit();
+      const reordered = [...effects];
+      const [moved] = reordered.splice(fromIndex, 1);
+      if (!moved) return;
+      reordered.splice(toIndex, 0, moved);
+      const tracks = get().tracks.map((item) =>
+        item.id === trackId ? { ...item, effects: reordered } : item,
       );
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });
