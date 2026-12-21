@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import {
   IconCheck,
-  IconDrum,
+  IconDeviceSpeaker,
   IconMusic,
   IconPlayerPlay,
   IconSearch,
@@ -194,7 +194,7 @@ export function SoundCatalogDialog({
                           )}
                         >
                           {sound.drumKit ? (
-                            <IconDrum className="size-4" aria-hidden="true" />
+                            <IconDeviceSpeaker className="size-4" aria-hidden="true" />
                           ) : sound.category === 'Bass' ? (
                             <IconWaveSine className="size-4" aria-hidden="true" />
                           ) : (
