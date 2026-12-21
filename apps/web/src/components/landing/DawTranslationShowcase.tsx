@@ -76,7 +76,7 @@ export function DawTranslationShowcase() {
               type="button"
               onClick={() => setActiveDaw(tab.id)}
               className={cn(
-                'rounded-lg border px-4 py-2 text-sm font-medium transition-colors',
+                'rounded-md border px-4 py-2 text-sm font-medium transition-colors',
                 activeDaw === tab.id
                   ? 'border-primary bg-primary/10 text-primary'
                   : 'border-studio-border bg-studio-card text-studio-muted hover:text-studio-fg',
@@ -87,7 +87,7 @@ export function DawTranslationShowcase() {
           ))}
         </div>
 
-        <div className="daw-reveal mt-6 grid gap-6 rounded-2xl border border-studio-border bg-studio-card p-6 lg:grid-cols-12">
+        <div className="daw-reveal mt-6 grid gap-6 rounded-md border border-studio-border bg-studio-card p-6 lg:grid-cols-12">
           <div className="flex flex-col justify-between gap-4 lg:col-span-5">
             <div>
               <span className="inline-block rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1 font-mono text-xs text-track-drums">
@@ -101,7 +101,7 @@ export function DawTranslationShowcase() {
               </p>
             </div>
 
-            <div className="rounded-lg border border-studio-border bg-studio-bg p-3 font-mono text-xs text-studio-muted">
+            <div className="rounded-md border border-studio-border bg-studio-bg p-3 font-mono text-xs text-studio-muted">
               drumMode: <span className="text-studio-fg">{config.drumMode}</span> · midiFormat:{' '}
               <span className="text-studio-fg">{config.midiFormat}</span>
             </div>
@@ -118,7 +118,7 @@ export function DawTranslationShowcase() {
             ).map((item) => (
               <div
                 key={item.key}
-                className="flex flex-col justify-between rounded-xl border border-studio-border bg-studio-elevated p-4"
+                className="flex flex-col justify-between rounded-md border border-studio-border bg-studio-elevated p-4"
               >
                 <div className="flex items-center gap-2">
                   <span

@@ -131,7 +131,7 @@ export function DeliverLens({
   return (
     <div className="h-full overflow-y-auto bg-studio-bg">
       <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-5 p-4 sm:p-6 lg:p-7">
-        <section className="rounded-2xl border border-studio-border bg-studio-card p-5 sm:p-6">
+        <section className="rounded-md border border-studio-border bg-studio-card p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -190,7 +190,7 @@ export function DeliverLens({
         </section>
 
         <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
-          <section className="rounded-2xl border border-studio-border bg-studio-card">
+          <section className="rounded-md border border-studio-border bg-studio-card">
             <div className="flex items-center justify-between gap-3 border-b border-studio-border px-4 py-3">
               <div>
                 <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">
@@ -299,7 +299,7 @@ export function DeliverLens({
           </section>
 
           <div className="flex flex-col gap-4">
-            <section className="rounded-2xl border border-studio-border bg-studio-card p-4">
+            <section className="rounded-md border border-studio-border bg-studio-card p-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">
                   DAW guide
@@ -321,7 +321,7 @@ export function DeliverLens({
                   return (
                     <div
                       key={step.id}
-                      className="flex flex-col gap-1.5 rounded-xl border border-studio-border bg-studio-elevated/60 p-3"
+                      className="flex flex-col gap-1.5 rounded-md border border-studio-border bg-studio-elevated/60 p-3"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -360,7 +360,7 @@ export function DeliverLens({
               </div>
             </section>
 
-            <section className="rounded-2xl border border-studio-border bg-studio-card p-4">
+            <section className="rounded-md border border-studio-border bg-studio-card p-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">
                   Checkpoints
@@ -372,7 +372,7 @@ export function DeliverLens({
                 {[...checkpoints].reverse().slice(0, 4).map((checkpoint) => (
                   <div
                     key={checkpoint.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-elevated/60 px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-md border border-studio-border bg-studio-elevated/60 px-3 py-2"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-xs font-medium text-studio-fg">
@@ -398,7 +398,7 @@ export function DeliverLens({
                   </div>
                 ))}
                 {checkpoints.length === 0 && (
-                  <div className="flex items-start gap-2 rounded-xl border border-dashed border-studio-border px-3 py-3 text-[11px] leading-5 text-studio-muted">
+                  <div className="flex items-start gap-2 rounded-md border border-dashed border-studio-border px-3 py-3 text-[11px] leading-5 text-studio-muted">
                     <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-primary" />
                     Checkpoints appear here whenever the Co-Producer edits a bar range or
                     you load a vibe starter.
@@ -408,7 +408,7 @@ export function DeliverLens({
             </section>
 
             {isGuest && (
-              <div className="flex items-start gap-3 rounded-2xl border border-primary/25 bg-primary/5 p-4">
+              <div className="flex items-start gap-3 rounded-md border border-primary/25 bg-primary/5 p-4">
                 <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
                 <div>
                   <p className="text-xs font-semibold text-studio-fg">

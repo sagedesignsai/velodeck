@@ -41,7 +41,7 @@ export function AuthStudioShell({ children }: { children: React.ReactNode }) {
       <aside className="relative hidden flex-col justify-between border-r border-studio-border bg-studio-card p-10 lg:col-span-5 lg:flex">
         <div className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
-            <img src="/icon.svg" alt="VeloDeck" className="size-8 rounded-lg" />
+            <img src="/icon.svg" alt="VeloDeck" className="size-8 rounded-md" />
             <span className="font-display text-lg font-bold tracking-tight">
               VeloDeck
             </span>
@@ -60,7 +60,7 @@ export function AuthStudioShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Hardware Pass Card */}
-          <div className="rounded-2xl border border-studio-border bg-studio-bg p-5 shadow-xl">
+          <div className="rounded-md border border-studio-border bg-studio-bg p-5 shadow-xl">
             <div className="flex items-center justify-between border-b border-studio-border pb-3">
               <span className="font-mono text-xs font-semibold text-studio-fg">
                 STUDIO_PASS // READY
@@ -102,7 +102,7 @@ export function AuthStudioShell({ children }: { children: React.ReactNode }) {
       <main className="flex flex-col justify-between p-6 sm:p-10 lg:col-span-7">
         <div className="flex items-center justify-between lg:hidden">
           <Link href="/" className="flex items-center gap-2">
-            <img src="/icon.svg" alt="VeloDeck" className="size-7 rounded-lg" />
+            <img src="/icon.svg" alt="VeloDeck" className="size-7 rounded-md" />
             <span className="font-display text-base font-bold">VeloDeck</span>
           </Link>
           <ThemeToggle />

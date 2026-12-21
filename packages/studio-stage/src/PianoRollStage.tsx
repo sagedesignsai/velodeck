@@ -8,6 +8,16 @@ import {
   Text,
   type TextStyleOptions,
 } from 'pixi.js';
+import {
+  getScaleMidiNotes,
+  getScalePitchClasses,
+  isRootMidiNote,
+  midiNoteName,
+  nextScaleMidiNote,
+  pitchClassFromName,
+  prefersFlatsForRoot,
+  snapToNearestScaleNote,
+} from '@velodeck/shared';
 import { resolveStagePalette, type StagePalette } from './colors';
 import { StageAmbience } from './StageAmbience';
 import { StageFallback } from './StageFallback';
@@ -48,6 +58,7 @@ export interface PianoRollStageProps {
   scale: string;
   tool: StageEditorTool;
   scaleLock: boolean;
+  foldScale?: boolean;
   lassoBars: [number, number] | null;
   themeKey?: string;
   autoCenterKey?: string;
@@ -76,24 +87,7 @@ const DRUM_LABELS: Record<number, string> = {
   46: 'OpenHat',
 };
 
-const NOTE_SEMITONES: Record<string, number> = {
-  C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
-  'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
-};
-
-const SCALE_INTERVALS: Record<string, number[]> = {
-  major: [0, 2, 4, 5, 7, 9, 11],
-  minor: [0, 2, 3, 5, 7, 8, 10],
-  dorian: [0, 2, 3, 5, 7, 9, 10],
-};
-
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
-
-function getAllowedSemitones(musicalKey: string, scale: string): Set<number> {
-  const root = NOTE_SEMITONES[musicalKey] ?? 5;
-  const intervals = SCALE_INTERVALS[scale.toLowerCase()] ?? SCALE_INTERVALS.minor!;
-  return new Set(intervals.map((interval) => (root + interval) % 12));
-}
 
 interface Layout {
   width: number;
@@ -204,7 +198,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
     const zoom = viewRef.current.zoom;
     const pxPerBeat = basePxPerBeat * zoom;
     const maxScrollX = Math.max(0, totalBeats * pxPerBeat - gridW);
-    const maxScrollY = Math.max(0, TOTAL_ROWS_HEIGHT - gridH);
+    const totalRowsHeight = getVisiblePitches().length * ROW_HEIGHT;
+    const maxScrollY = Math.max(0, totalRowsHeight - gridH);
     return {
       width,
       height,
@@ -235,9 +230,43 @@ export function PianoRollStage(props: PianoRollStageProps) {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
+  function getVisiblePitches(): number[] {
+    const props = propsRef.current;
+    const folded = Boolean(props.foldScale && props.scaleLock && !props.drumMode);
+    if (!folded) {
+      return Array.from({ length: TOTAL_ROWS }, (_, index) => MAX_MIDI - index);
+    }
+    const root = pitchClassFromName(props.musicalKey);
+    return getScaleMidiNotes(MIN_MIDI, MAX_MIDI, root, props.scale).reverse();
+  }
+
+  function getScaleRoot(): number {
+    return pitchClassFromName(propsRef.current.musicalKey);
+  }
+
+  function isScaleConstrained(): boolean {
+    const props = propsRef.current;
+    return Boolean(props.scaleLock && !props.drumMode);
+  }
+
+  function constrainPitch(pitch: number): number {
+    if (!isScaleConstrained()) return pitch;
+    const props = propsRef.current;
+    return snapToNearestScaleNote(
+      pitch,
+      pitchClassFromName(props.musicalKey),
+      props.scale,
+    );
+  }
+
   function pitchAtY(y: number): number {
-    const row = Math.floor((y + viewRef.current.scrollY) / ROW_HEIGHT);
-    return MAX_MIDI - row;
+    const pitches = getVisiblePitches();
+    const row = clamp(
+      Math.floor((y + viewRef.current.scrollY) / ROW_HEIGHT),
+      0,
+      Math.max(0, pitches.length - 1),
+    );
+    return pitches[row] ?? MIN_MIDI;
   }
 
   function beatAtX(x: number, layout: Layout): number {
@@ -268,6 +297,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
       pxPerBeat: layout.pxPerBeat,
       scrollX: view.scrollX,
       scrollY: view.scrollY,
+      pitches: getVisiblePitches(),
     });
   }
 
@@ -338,7 +368,10 @@ export function PianoRollStage(props: PianoRollStageProps) {
     const { width, height, keysW, velH, gridH, gridW, totalBeats, pxPerBeat } = layout;
     const { scrollX, scrollY } = view;
     const drumMode = scene.drumMode;
-    const allowed = getAllowedSemitones(props.musicalKey, props.scale);
+    const scaleRoot = pitchClassFromName(props.musicalKey);
+    const allowed = getScalePitchClasses(scaleRoot, props.scale);
+    const preferFlats = prefersFlatsForRoot(scaleRoot);
+    const pitches = getVisiblePitches();
 
     // Background & panel fills
     scene.bg.clear();
@@ -360,7 +393,10 @@ export function PianoRollStage(props: PianoRollStageProps) {
 
     // Visible pitch rows
     const firstRow = Math.max(0, Math.floor(scrollY / ROW_HEIGHT));
-    const lastRow = Math.min(TOTAL_ROWS - 1, Math.ceil((scrollY + gridH) / ROW_HEIGHT));
+    const lastRow = Math.min(
+      pitches.length - 1,
+      Math.ceil((scrollY + gridH) / ROW_HEIGHT),
+    );
 
     for (const label of scene.labels.values()) {
       label.visible = false;
@@ -368,21 +404,33 @@ export function PianoRollStage(props: PianoRollStageProps) {
 
     for (let row = firstRow; row <= lastRow; row++) {
       const y = row * ROW_HEIGHT - scrollY;
-      const pitch = MAX_MIDI - row;
+      const pitch = pitches[row]!;
       const semitone = ((pitch % 12) + 12) % 12;
       const isBlack = BLACK_KEYS.has(semitone);
       const inScale = drumMode || !props.scaleLock || allowed.has(semitone);
+      const isRoot =
+        !drumMode && props.scaleLock && isRootMidiNote(pitch, scaleRoot);
       const rowColor = !inScale ? palette.bg : isBlack ? palette.elevated : palette.card;
 
       scene.gridGfx
         .rect(keysW, y, gridW, ROW_HEIGHT)
         .fill({ color: rowColor, alpha: inScale ? 1 : 0.55 });
+      if (isRoot) {
+        scene.gridGfx
+          .rect(keysW, y, gridW, ROW_HEIGHT)
+          .fill({ color: palette.accent, alpha: 0.08 });
+      }
 
       const drumLabel = drumMode ? DRUM_LABELS[pitch] : undefined;
       const keyColor = drumLabel ? palette.elevated : isBlack ? palette.elevated : palette.card;
       scene.keys
         .rect(0, y, keysW - 1, ROW_HEIGHT - 0.5)
         .fill({ color: keyColor });
+      if (isRoot) {
+        scene.keys
+          .rect(0, y, keysW - 1, ROW_HEIGHT - 0.5)
+          .fill({ color: palette.accent, alpha: 0.16 });
+      }
 
       scene.gridGfx
         .moveTo(keysW, y + ROW_HEIGHT - 0.5)
@@ -398,8 +446,12 @@ export function PianoRollStage(props: PianoRollStageProps) {
         label.x = 5;
         label.y = y + 1;
         label.visible = true;
-      } else if (!drumMode && semitone === 0) {
-        const label = getOrCreateLabel(scene, pitch, `C${Math.floor(pitch / 12) - 1}`);
+      } else if (!drumMode && (semitone === 0 || isRoot)) {
+        const label = getOrCreateLabel(
+          scene,
+          pitch,
+          isRoot ? midiNoteName(pitch, preferFlats) : `C${Math.floor(pitch / 12) - 1}`,
+        );
         label.x = 5;
         label.y = y + 1;
         label.visible = true;
@@ -456,7 +508,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
     for (let index = 0; index < notes.length; index++) {
       const note = notes[index]!;
       if (note.pitch < MIN_MIDI || note.pitch > MAX_MIDI) continue;
-      const row = MAX_MIDI - note.pitch;
+      const row = pitches.indexOf(note.pitch);
+      if (row < 0) continue;
       const y = row * ROW_HEIGHT - scrollY + 1.5;
       if (y + ROW_HEIGHT < 0 || y > gridH) continue;
       const x = keysW + note.startBeat * pxPerBeat - scrollX;
@@ -515,7 +568,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
       const notes = draftRef.current ?? props.notes;
       const note = notes[hit.index];
       if (!note) return;
-      const row = MAX_MIDI - note.pitch;
+      const row = getVisiblePitches().indexOf(note.pitch);
+      if (row < 0) return;
       const y = row * ROW_HEIGHT - viewRef.current.scrollY + 1.5;
       const x = layout.keysW + note.startBeat * layout.pxPerBeat - viewRef.current.scrollX;
       const w = noteRenderWidth(note.durationBeats, layout.pxPerBeat);
@@ -533,7 +587,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
     }
     const hover = hoverRef.current;
     if (!hover) return;
-    const row = MAX_MIDI - hover.pitch;
+    const row = getVisiblePitches().indexOf(hover.pitch);
+    if (row < 0) return;
     const y = row * ROW_HEIGHT - viewRef.current.scrollY + 1.5;
     const x = layout.keysW + hover.beat * layout.pxPerBeat - viewRef.current.scrollX;
     const w = Math.max(6, 0.5 * layout.pxPerBeat - 1);
@@ -569,10 +624,21 @@ export function PianoRollStage(props: PianoRollStageProps) {
       viewRef.current.scrollY = clamp(layout.maxScrollY / 2, 0, layout.maxScrollY);
       return;
     }
-    const pitches = notes.map((note) => note.pitch).sort((a, b) => a - b);
-    const median = pitches[Math.floor(pitches.length / 2)] ?? 48;
-    const row = MAX_MIDI - median;
-    const target = row * ROW_HEIGHT - layout.gridH / 2 + ROW_HEIGHT / 2;
+    const notePitches = notes.map((note) => note.pitch).sort((a, b) => a - b);
+    const median = notePitches[Math.floor(notePitches.length / 2)] ?? 48;
+    const visible = getVisiblePitches();
+    let row = visible.indexOf(median);
+    if (row < 0) {
+      let bestDistance = Infinity;
+      for (let index = 0; index < visible.length; index++) {
+        const distance = Math.abs(visible[index]! - median);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          row = index;
+        }
+      }
+    }
+    const target = Math.max(0, row) * ROW_HEIGHT - layout.gridH / 2 + ROW_HEIGHT / 2;
     viewRef.current.scrollY = clamp(target, 0, layout.maxScrollY);
   }
 
@@ -592,7 +658,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
     } else if (x < layout.keysW && y >= 0 && y < layout.gridH) {
       setCursor('pointer');
     } else if (x >= layout.keysW && y >= 0 && y < layout.gridH) {
-      const pitch = pitchAtY(y);
+      const pitch = constrainPitch(pitchAtY(y));
       if (pitch >= MIN_MIDI && pitch <= MAX_MIDI) {
         const notes = draftRef.current ?? props.notes;
         const hit = findNoteHit(notes, x, y);
@@ -672,7 +738,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
     // Piano key column: audition
     if (x < layout.keysW) {
       if (y >= 0 && y < layout.gridH) {
-        const pitch = pitchAtY(y);
+        const pitch = constrainPitch(pitchAtY(y));
         if (pitch >= MIN_MIDI && pitch <= MAX_MIDI) {
           props.onAudition(pitch, 100);
         }
@@ -702,7 +768,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
     }
 
     const rawBeat = beatAtX(x, layout);
-    const pitch = pitchAtY(y);
+    const pitch = constrainPitch(pitchAtY(y));
     const forceErase = event.button === 2 || props.tool === 'erase';
 
     if (forceErase) {
@@ -810,7 +876,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
     if (interaction.mode === 'move') {
       const rawBeat = beatAtX(x, layout);
       const pitch = clamp(pitchAtY(y), MIN_MIDI, MAX_MIDI);
-      const { startBeat, pitch: targetPitch } = moveNoteTarget(
+      const { startBeat, pitch: rawTargetPitch } = moveNoteTarget(
         interaction.original,
         rawBeat,
         interaction.grabOffsetBeats,
@@ -823,6 +889,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
           snap: SNAP,
         },
       );
+      const targetPitch = constrainPitch(rawTargetPitch);
       const current = draft[interaction.noteIndex];
       if (!current) return;
       if (current.startBeat !== startBeat || current.pitch !== targetPitch) {
@@ -1035,8 +1102,16 @@ export function PianoRollStage(props: PianoRollStageProps) {
 
     if (key === 'ArrowUp' || key === 'ArrowDown') {
       event.preventDefault();
-      const semitones = (key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 12 : 1);
-      const pitch = clamp(note.pitch + semitones, MIN_MIDI, MAX_MIDI);
+      const direction = key === 'ArrowUp' ? 1 : -1;
+      const pitch = event.shiftKey
+        ? constrainPitch(clamp(note.pitch + 12 * direction, MIN_MIDI, MAX_MIDI))
+        : isScaleConstrained()
+          ? clamp(
+              nextScaleMidiNote(note.pitch, direction, getScaleRoot(), props.scale),
+              MIN_MIDI,
+              MAX_MIDI,
+            )
+          : clamp(note.pitch + direction, MIN_MIDI, MAX_MIDI);
       if (pitch === note.pitch) return;
       props.onNotesChange(
         notes.map((candidate, index) =>
@@ -1207,7 +1282,14 @@ export function PianoRollStage(props: PianoRollStageProps) {
     hoverHitRef.current = null;
     scheduleRedraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.notes, props.loopBars, props.musicalKey, props.scale, props.scaleLock]);
+  }, [
+    props.notes,
+    props.loopBars,
+    props.musicalKey,
+    props.scale,
+    props.scaleLock,
+    props.foldScale,
+  ]);
 
   // Re-center when the active track changes
   useEffect(() => {

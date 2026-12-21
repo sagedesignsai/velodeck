@@ -12,7 +12,11 @@ import type {
   TargetDaw,
   TrackRole,
 } from '@velodeck/shared';
-import { ArrangementClipSchema, TrackEffectSchema } from '@velodeck/shared';
+import {
+  ArrangementClipSchema,
+  TrackEffectSchema,
+  TrackScaleOverrideSchema,
+} from '@velodeck/shared';
 import { useAuth } from '@/hooks/use-auth';
 import { getAuthHeaders } from '@/lib/auth-client';
 import {
@@ -87,6 +91,8 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
 
   const togglePlay = useStudioStore((s) => s.togglePlay);
   const selectTrack = useStudioStore((s) => s.selectTrack);
+  const isInKeyMode = useStudioStore((s) => s.isInKeyMode);
+  const setInKeyMode = useStudioStore((s) => s.setInKeyMode);
   const hydrateProject = useStudioStore((s) => s.hydrateProject);
   const applyVibeStarter = useStudioStore((s) => s.applyVibeStarter);
   const isDirty = useStudioStore((s) => s.isDirty);
@@ -127,6 +133,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             volume?: number;
             arrangementClips?: unknown;
             effects?: unknown;
+            scaleOverride?: unknown;
           };
         }>;
         guide: { steps: StudioGuideStep[] } | null;
@@ -147,6 +154,9 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
         const parsedEffects = TrackEffectSchema.array().safeParse(
           a.dawMappingMeta?.effects,
         );
+        const parsedScaleOverride = TrackScaleOverrideSchema.safeParse(
+          a.dawMappingMeta?.scaleOverride,
+        );
         return {
           id: a.id,
           name: a.dawMappingMeta?.trackName ?? a.fileName.replace(/\.mid$/i, ''),
@@ -159,6 +169,9 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           notes: a.previewNotes ?? [],
           ...(parsedClips.success ? { arrangementClips: parsedClips.data } : {}),
           ...(parsedEffects.success ? { effects: parsedEffects.data } : {}),
+          ...(parsedScaleOverride.success
+            ? { scaleOverride: parsedScaleOverride.data }
+            : {}),
           ...(isDrum
             ? { drumKit: (a.synthPatch as DrumKitPatch) ?? undefined }
             : { synthPatch: (a.synthPatch as SynthPatch) ?? undefined }),
@@ -243,6 +256,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             synthPatch: t.synthPatch,
             drumKit: t.drumKit,
             effects: t.effects,
+            scaleOverride: t.scaleOverride,
           })),
           guideSteps: state.guideSteps,
         }),
@@ -260,16 +274,33 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   }
 
   function handleSelectLens(nextLens: StudioLens) {
+    setInKeyMode(false);
     setLens(nextLens);
+  }
+
+  function handleToggleEditor() {
+    if (lens !== 'shape') {
+      setInKeyMode(true);
+      setLens('shape');
+      return;
+    }
+    if (!isInKeyMode) {
+      setInKeyMode(true);
+      return;
+    }
+    setInKeyMode(false);
+    setLens('arrange');
   }
 
   function handleOpenTrack(trackId: string) {
     selectTrack(trackId);
+    setInKeyMode(false);
     setLens('shape');
   }
 
   function handleApplyStarter(starterId: string) {
     applyVibeStarter(starterId);
+    setInKeyMode(false);
     setLens('arrange');
   }
 
@@ -403,9 +434,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
 
       <TransportBar
         editorOpen={lens === 'shape'}
-        onToggleEditor={() =>
-          setLens((current) => (current === 'shape' ? 'arrange' : 'shape'))
-        }
+        onToggleEditor={handleToggleEditor}
         aiOpen={aiOpen}
         onToggleAi={() => setAiOpen((v) => !v)}
         onToggleMobileRack={() => setMobileRackOpen((v) => !v)}

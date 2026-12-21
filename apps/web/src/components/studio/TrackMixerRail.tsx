@@ -104,7 +104,7 @@ export function TrackMixerRail() {
                       selectTrack(track.id);
                     }}
                     aria-pressed={isSelected}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                    className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                   >
                     <span className="font-mono text-[9px] tabular-nums text-studio-muted/70">
                       {String(index + 1).padStart(2, '0')}
@@ -121,7 +121,7 @@ export function TrackMixerRail() {
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         aria-label={`Actions for ${track.name}`}
-                        className="grid size-6 place-items-center rounded text-studio-muted hover:bg-studio-bg hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                        className="grid size-6 place-items-center rounded-md text-studio-muted hover:bg-studio-bg hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                         onClick={(event) => event.stopPropagation()}
                       >
                         <MoreHorizontal className="size-3.5" />
@@ -162,7 +162,7 @@ export function TrackMixerRail() {
                         toggleMute(track.id);
                       }}
                       className={cn(
-                        'rounded px-1.5 py-0.5 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                        'rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                         track.muted
                           ? 'bg-muted text-muted-foreground'
                           : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
@@ -180,7 +180,7 @@ export function TrackMixerRail() {
                         toggleSolo(track.id);
                       }}
                       className={cn(
-                        'rounded px-1.5 py-0.5 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                        'rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                         track.solo
                           ? 'bg-primary text-primary-foreground'
                           : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
@@ -251,7 +251,7 @@ export function TrackMixerRail() {
           <DropdownMenuContent
             side="top"
             align="start"
-            className="w-56 rounded-lg border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl"
+            className="w-56 rounded-md border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl"
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-studio-muted">

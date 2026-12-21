@@ -11,9 +11,10 @@ interface ShapeLensProps {
 export function ShapeLens({ onAskAiEditBars }: ShapeLensProps) {
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
+  const isInKeyMode = useStudioStore((s) => s.isInKeyMode);
 
   const activeTrack = tracks.find((track) => track.id === selectedTrackId) ?? tracks[0];
-  const showDrumPads = activeTrack?.role === 'drums';
+  const showDrumPads = !isInKeyMode && activeTrack?.role === 'drums';
 
   return (
     <section

@@ -136,7 +136,7 @@ export function DrumArrangementStrip({
                 onSelectIndex(index);
               }}
               className={cn(
-                'absolute z-10 flex h-2.5 min-w-3 items-center justify-center overflow-hidden rounded-sm px-0.5 font-mono text-[7px] leading-none text-black/80 transition-shadow',
+                'absolute z-10 flex h-2.5 min-w-3 items-center justify-center overflow-hidden rounded-md px-0.5 font-mono text-[7px] leading-none text-black/80 transition-shadow',
                 selected
                   ? 'ring-2 ring-studio-fg ring-offset-1 ring-offset-studio-bg'
                   : 'hover:ring-1 hover:ring-studio-fg/70',

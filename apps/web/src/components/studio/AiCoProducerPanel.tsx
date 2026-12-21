@@ -245,7 +245,7 @@ export function AiCoProducerPanel({
     <div className="flex h-full min-h-0 flex-col bg-studio-card text-studio-fg">
       <div className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-studio-border px-4 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+          <span className="grid size-9 shrink-0 place-items-center rounded-md border border-primary/20 bg-primary/10 text-primary">
             <Sparkles className="size-[18px]" />
           </span>
           <div className="min-w-0">
@@ -319,7 +319,7 @@ export function AiCoProducerPanel({
       <Chat className="min-h-0 flex-1 p-4">
         {messages.length === 0 && (
           <div className="mx-auto mt-6 max-w-[320px] text-center">
-            <div className="mx-auto mb-4 grid size-12 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
+            <div className="mx-auto mb-4 grid size-12 place-items-center rounded-md border border-primary/20 bg-primary/10 text-primary">
               <Music2 className="size-5" />
             </div>
             <p className="text-sm font-medium">What should we make?</p>
@@ -334,7 +334,7 @@ export function AiCoProducerPanel({
                   type="button"
                   disabled={isLoading}
                   onClick={() => handleSend(prompt)}
-                  className="rounded-lg border border-studio-border bg-studio-bg/60 px-3 py-2 text-[11px] leading-4 text-studio-muted transition-colors hover:border-primary/40 hover:bg-studio-elevated/60 hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-md border border-studio-border bg-studio-bg/60 px-3 py-2 text-[11px] leading-4 text-studio-muted transition-colors hover:border-primary/40 hover:bg-studio-elevated/60 hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {prompt}
                 </button>
@@ -430,7 +430,7 @@ export function AiCoProducerPanel({
       {error && (
         <div
           role="alert"
-          className="mx-4 mb-3 flex items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3"
+          className="mx-4 mb-3 flex items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3"
         >
           <AlertCircle className="size-4 shrink-0 text-destructive" />
           <p className="min-w-0 flex-1 text-xs leading-5 text-studio-fg">
@@ -448,7 +448,7 @@ export function AiCoProducerPanel({
       )}
 
       {pendingTracks.length > 0 && (
-        <div className="mx-4 mb-3 rounded-xl border border-primary/30 bg-primary/[0.06] p-3">
+        <div className="mx-4 mb-3 rounded-md border border-primary/30 bg-primary/[0.06] p-3">
           <div className="mb-2 flex items-center gap-2 text-xs font-semibold">
             <Music2 className="size-4 text-primary" />
             New MIDI · {pendingTracks.length}{' '}
@@ -474,7 +474,7 @@ export function AiCoProducerPanel({
               </div>
             );
           })}
-          <div className="mt-2 flex gap-1 rounded-lg bg-studio-bg p-1">
+          <div className="mt-2 flex gap-1 rounded-md bg-studio-bg p-1">
             <button
               type="button"
               aria-pressed={applyMode === 'add'}
@@ -509,7 +509,7 @@ export function AiCoProducerPanel({
       )}
 
       {previousTracks && (
-        <div className="mx-4 mb-2 flex items-center justify-between rounded-lg border border-studio-border bg-studio-bg/50 px-3 py-2 text-[11px]">
+        <div className="mx-4 mb-2 flex items-center justify-between rounded-md border border-studio-border bg-studio-bg/50 px-3 py-2 text-[11px]">
           <span className="text-studio-muted">AI changes applied</span>
           <button
             type="button"
@@ -543,7 +543,7 @@ export function AiCoProducerPanel({
                 type="button"
                 onClick={onClearContextChip}
                 aria-label="Clear context chip"
-                className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               >
                 <X className="size-2.5" />
               </button>

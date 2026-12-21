@@ -114,7 +114,7 @@ function ProjectsPageContent() {
 
   return (
     <PageContainer width="wide" className="flex flex-col gap-9">
-      <section className="grid overflow-hidden rounded-[24px] border border-studio-border bg-studio-card lg:grid-cols-[1.05fr_0.95fr]">
+      <section className="grid overflow-hidden rounded-md border border-studio-border bg-studio-card lg:grid-cols-[1.05fr_0.95fr]">
         <div className="flex flex-col items-start justify-center gap-6 p-6 sm:p-9 lg:p-10">
           <div className="space-y-3">
             <h1 className="max-w-[13ch] font-display text-4xl font-semibold leading-[1.04] tracking-tight sm:text-5xl">
@@ -193,7 +193,7 @@ function ProjectsPageContent() {
         </div>
 
         {!isAuthenticated ? (
-          <div className="flex flex-col gap-4 rounded-2xl border border-studio-border bg-studio-card p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-4 rounded-md border border-studio-border bg-studio-card p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-medium">Sign in to keep your sessions close.</p>
               <p className="mt-1 text-sm text-studio-muted">
@@ -215,11 +215,11 @@ function ProjectsPageContent() {
         ) : loading ? (
           <div className="flex flex-col gap-2" role="status">
             <span className="sr-only">Loading sessions</span>
-            <Skeleton className="h-[74px] rounded-xl" />
-            <Skeleton className="h-[74px] rounded-xl" />
+            <Skeleton className="h-[74px] rounded-md" />
+            <Skeleton className="h-[74px] rounded-md" />
           </div>
         ) : projects.length === 0 ? (
-          <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-studio-border bg-studio-card/50 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-md border border-dashed border-studio-border bg-studio-card/50 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-medium">No saved sessions yet.</p>
               <p className="mt-1 text-sm text-studio-muted">
@@ -237,14 +237,14 @@ function ProjectsPageContent() {
             </Button>
           </div>
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-studio-border bg-studio-card">
+          <div className="overflow-hidden rounded-md border border-studio-border bg-studio-card">
             {projects.map((proj) => (
               <article
                 key={proj.id}
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-studio-border px-4 py-3.5 last:border-b-0 sm:px-5 md:grid-cols-[minmax(0,1fr)_100px_160px_auto]"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="grid size-9 shrink-0 place-items-center rounded-lg border border-studio-border bg-studio-bg text-[#b7ef6b]">
+                  <div className="grid size-9 shrink-0 place-items-center rounded-md border border-studio-border bg-studio-bg text-[#b7ef6b]">
                     <AudioLines className="size-4" />
                   </div>
                   <div className="min-w-0">
@@ -301,7 +301,7 @@ function ProjectsPageContent() {
             </p>
           </div>
           <div
-            className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl border border-studio-border bg-studio-card p-1"
+            className="flex w-fit max-w-full flex-wrap gap-1 rounded-md border border-studio-border bg-studio-card p-1"
             role="group"
             aria-label="Choose a target DAW"
           >
@@ -312,7 +312,7 @@ function ProjectsPageContent() {
                 aria-pressed={selectedDaw === daw.id}
                 onClick={() => setSelectedDaw(daw.id)}
                 className={cn(
-                  'rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b7ef6b] focus-visible:ring-offset-2 focus-visible:ring-offset-studio-card',
+                  'rounded-md px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b7ef6b] focus-visible:ring-offset-2 focus-visible:ring-offset-studio-card',
                   selectedDaw === daw.id
                     ? 'bg-[#b7ef6b] text-[#11160f]'
                     : 'text-studio-muted hover:bg-studio-elevated hover:text-studio-fg',
@@ -328,7 +328,7 @@ function ProjectsPageContent() {
           {VIBE_STARTERS.map((starter) => (
             <article
               key={starter.id}
-              className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-studio-border bg-studio-card transition-colors hover:border-studio-muted/50"
+              className="group flex min-w-0 flex-col overflow-hidden rounded-md border border-studio-border bg-studio-card transition-colors hover:border-studio-muted/50"
             >
               <div className="border-b border-studio-border bg-studio-bg/60 px-3 py-2">
                 <StarterMidiPreview
@@ -395,7 +395,7 @@ function ProjectsPageContent() {
       </section>
 
       <Dialog open={newDialogOpen} onOpenChange={setNewDialogOpen}>
-        <DialogContent className="border border-studio-border bg-studio-card text-studio-fg sm:max-w-2xl sm:rounded-2xl">
+        <DialogContent className="border border-studio-border bg-studio-card text-studio-fg sm:max-w-2xl sm:rounded-md">
           <DialogHeader className="border-studio-border">
             <DialogTitle>Create New Project</DialogTitle>
             <DialogDescription className="text-studio-muted">
@@ -469,7 +469,7 @@ export default function ProjectsPage() {
     <Suspense
       fallback={
         <PageContainer width="wide">
-          <Skeleton className="h-80 rounded-3xl" />
+          <Skeleton className="h-80 rounded-md" />
         </PageContainer>
       }
     >

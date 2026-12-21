@@ -17,6 +17,12 @@ export const TrackRoleSchema = z.enum([
 ]);
 export type TrackRole = z.infer<typeof TrackRoleSchema>;
 
+export const TrackScaleOverrideSchema = z.object({
+  musicalKey: z.string().min(1).max(8),
+  scale: z.string().min(1).max(32),
+});
+export type TrackScaleOverride = z.infer<typeof TrackScaleOverrideSchema>;
+
 export const RollRateSchema = z.enum([
   '1/8',
   '1/16',

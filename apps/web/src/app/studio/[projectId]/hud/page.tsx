@@ -23,7 +23,7 @@ export default function CompanionHudPage() {
     <div className="mx-auto flex min-h-screen w-full max-w-[360px] flex-col border-x border-studio-border bg-studio-bg text-studio-fg">
       <header className="flex h-11 items-center justify-between border-b border-studio-border bg-studio-card px-3">
         <div className="flex items-center gap-2 min-w-0">
-          <img src="/icon.svg" alt="VeloDeck" className="size-5 rounded" />
+          <img src="/icon.svg" alt="VeloDeck" className="size-5 rounded-md" />
           <span className="truncate text-xs font-semibold">{title}</span>
         </div>
         <div className="flex items-center gap-1.5">

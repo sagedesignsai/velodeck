@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@velodeck/shared": "workspace:*",
     "pixi.js": "^8.6.6"
   },
   "devDependencies": {

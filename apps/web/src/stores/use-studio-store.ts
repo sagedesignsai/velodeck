@@ -3,13 +3,18 @@
 import { create } from 'zustand';
 import {
   DEMO_AMAPIANO_113BPM,
+  capturedNotesToPreviewNotes,
   getVibeStarterPreset,
   getArrangementClipPatternNotes,
+  pitchClassFromName,
+  snapToNearestScaleNote,
+  wrapBeat,
   type ArrangementClip,
   type PreviewNote,
   type SandboxTrackPreset,
   type StudioGuideStep,
   type TrackRole,
+  type TrackScaleOverride,
   type SynthMacros,
   type SynthPatch,
   type DrumKitPatch,
@@ -23,6 +28,26 @@ import {
   STUDIO_SCALE_OPTIONS,
   clampStudioBpm,
 } from '@/lib/session-options';
+import {
+  getCaptureTargetTrack,
+  resolveTrackScale,
+} from '@/lib/studio-scale';
+
+export interface CapturedNote {
+  id: string;
+  midiNote: number;
+  startBeat: number;
+  durationBeats: number;
+  velocity: number;
+  committed: boolean;
+}
+
+export interface ActiveLiveNote {
+  id: string;
+  midiNote: number;
+  velocity: number;
+  startBeat: number;
+}
 
 export interface StudioCheckpoint {
   id: string;
@@ -114,6 +139,16 @@ function getEffectDefaults(type: TrackEffect['type']): TrackEffect {
   return structuredClone(EFFECT_DEFAULTS[type]);
 }
 
+function getActiveClipForTrack(
+  track: SandboxTrackPreset,
+  selectedClipId: string | null,
+): ArrangementClip | undefined {
+  return (
+    track.arrangementClips?.find((clip) => clip.id === selectedClipId) ??
+    track.arrangementClips?.[0]
+  );
+}
+
 function withArrangementClips(tracks: SandboxTrackPreset[]): SandboxTrackPreset[] {
   return tracks.map((track) => ({
     ...track,
@@ -150,6 +185,8 @@ export interface StudioState {
   bpm: number;
   musicalKey: string;
   scale: string;
+  isScaleLocked: boolean;
+  isInKeyMode: boolean;
   loopBars: number;
   isPlaying: boolean;
   isRecording: boolean;
@@ -166,6 +203,11 @@ export interface StudioState {
   isSandbox: boolean;
   isDirty: boolean;
   isSaving: boolean;
+
+  captureQuantize: boolean;
+  captureNotes: CapturedNote[];
+  activeLiveNotes: ActiveLiveNote[];
+  captureOriginTimeMs: number | null;
 
   hydrateProject: (payload: {
     projectId: string;
@@ -215,6 +257,19 @@ export interface StudioState {
   setBpm: (bpm: number) => void;
   setMusicalKey: (key: string) => void;
   setScale: (scale: string) => void;
+  setScaleLocked: (locked: boolean) => void;
+  setInKeyMode: (inKeyMode: boolean) => void;
+  setTrackScaleOverride: (
+    trackId: string,
+    override: TrackScaleOverride | null,
+  ) => void;
+  snapActiveTrackNotesToScale: () => number;
+  setCaptureQuantize: (quantize: boolean) => void;
+  liveNoteOn: (midiNote: number, velocity?: number) => void;
+  liveNoteOff: (midiNote: number) => void;
+  clearCaptureNotes: () => void;
+  commitCapturedNotes: () => number;
+  appendNotesToTrack: (trackId: string, notes: PreviewNote[]) => void;
   setLoopBars: (bars: number) => void;
   setTargetDaw: (daw: TargetDaw) => void;
   setMasterVolume: (vol: number) => void;
@@ -281,6 +336,27 @@ export const useStudioStore = create<StudioState>((set, get) => {
   const redoStack: StudioEditSnapshot[] = [];
   let groupedSnapshot: StudioEditSnapshot | null = null;
   const initialTracks = withArrangementClips(DEMO_AMAPIANO_113BPM.tracks);
+  let captureOriginMs: number | null = null;
+  let captureOriginBeat = 0;
+  let liveNoteCounter = 0;
+  const activeLiveNoteMap = new Map<
+    number,
+    {
+      id: string;
+      midiNote: number;
+      velocity: number;
+      startedAtMs: number;
+      startBeat: number;
+      localStartBeat: number;
+      targetTrackId: string;
+    }
+  >();
+
+  function resetLiveCapture() {
+    captureOriginMs = null;
+    captureOriginBeat = 0;
+    activeLiveNoteMap.clear();
+  }
 
   function updateHistoryAvailability() {
     set({ canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
@@ -355,6 +431,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     bpm: DEMO_AMAPIANO_113BPM.bpm,
     musicalKey: DEMO_AMAPIANO_113BPM.musicalKey,
     scale: DEMO_AMAPIANO_113BPM.scale,
+    isScaleLocked: true,
+    isInKeyMode: false,
     loopBars: 4,
     isPlaying: false,
     isRecording: false,
@@ -371,12 +449,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
     isDirty: false,
     isSaving: false,
 
+    captureQuantize: true,
+    captureNotes: [],
+    activeLiveNotes: [],
+    captureOriginTimeMs: null,
+
     hydrateProject: (payload) => {
       scheduler.stop();
       undoStack.length = 0;
       redoStack.length = 0;
       groupedSnapshot = null;
       liveBeat = 0;
+      resetLiveCapture();
       for (const listener of playheadListeners) listener(0);
       const loopBars = Math.max(
         1,
@@ -395,6 +479,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
         bpm: payload.bpm,
         musicalKey: payload.musicalKey,
         scale: payload.scale,
+        isScaleLocked: true,
+        isInKeyMode: false,
         loopBars,
         isPlaying: false,
         isRecording: false,
@@ -408,6 +494,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
         canRedo: false,
         isSandbox: payload.isSandbox ?? false,
         isDirty: false,
+        captureNotes: [],
+        activeLiveNotes: [],
+        captureOriginTimeMs: null,
       });
     },
 
@@ -428,6 +517,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
       scheduler.stop();
       liveBeat = 0;
+      resetLiveCapture();
       for (const listener of playheadListeners) listener(0);
       scheduler.setTracks(tracks);
       scheduler.updateConfig({ bpm: starter.bpm, loopBars });
@@ -438,10 +528,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
         bpm: starter.bpm,
         musicalKey: starter.musicalKey,
         scale: starter.scale,
+        isScaleLocked: true,
+        isInKeyMode: false,
         loopBars,
         isPlaying: false,
         isRecording: false,
         currentBeat: 0,
+        captureNotes: [],
+        activeLiveNotes: [],
+        captureOriginTimeMs: null,
         selectedTrackId: tracks[0]?.id ?? 'trk-drums',
         selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
         tracks,
@@ -866,6 +961,252 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (get().scale === scale) return;
       recordEdit();
       set({ scale, isDirty: true });
+    },
+
+    setScaleLocked: (isScaleLocked) => set({ isScaleLocked }),
+
+    setInKeyMode: (isInKeyMode) => set({ isInKeyMode }),
+
+    setTrackScaleOverride: (trackId, override) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      if (!track) return;
+      if (override) {
+        if (!(STUDIO_MUSICAL_KEYS as readonly string[]).includes(override.musicalKey)) {
+          return;
+        }
+        if (!STUDIO_SCALE_OPTIONS.some((option) => option.value === override.scale)) {
+          return;
+        }
+      }
+      const current = track.scaleOverride;
+      if (
+        (current?.musicalKey ?? null) === (override?.musicalKey ?? null) &&
+        (current?.scale ?? null) === (override?.scale ?? null)
+      ) {
+        return;
+      }
+      recordEdit();
+      const tracks = get().tracks.map((item) =>
+        item.id === trackId
+          ? { ...item, scaleOverride: override ?? undefined }
+          : item,
+      );
+      set({ tracks, isDirty: true });
+    },
+
+    snapActiveTrackNotesToScale: () => {
+      const state = get();
+      const selected = state.tracks.find(
+        (item) => item.id === state.selectedTrackId,
+      );
+      const track =
+        selected && selected.role !== 'drums'
+          ? selected
+          : getCaptureTargetTrack(state.tracks, state.selectedTrackId) ??
+            state.tracks[0];
+      if (!track || track.role === 'drums') return 0;
+      const resolved = resolveTrackScale(track, state.musicalKey, state.scale);
+      const root = pitchClassFromName(resolved.musicalKey);
+      const clip = getActiveClipForTrack(track, state.selectedClipId);
+      const notes = clip
+        ? getArrangementClipPatternNotes(track.notes, clip)
+        : track.notes;
+      let changed = 0;
+      const snapped = notes.map((note) => {
+        const pitch = snapToNearestScaleNote(note.pitch, root, resolved.scale);
+        if (pitch === note.pitch) return note;
+        changed++;
+        return { ...note, pitch };
+      });
+      if (changed === 0) return 0;
+      if (clip) {
+        get().replaceArrangementClipNotes(track.id, clip.id, snapped);
+      } else {
+        get().replaceTrackNotes(track.id, snapped);
+      }
+      return changed;
+    },
+
+    setCaptureQuantize: (captureQuantize) => set({ captureQuantize }),
+
+    appendNotesToTrack: (trackId, incoming) => {
+      if (incoming.length === 0) return;
+      const state = get();
+      const track = state.tracks.find((item) => item.id === trackId);
+      if (!track) return;
+      const clip = getActiveClipForTrack(track, state.selectedClipId);
+      if (clip) {
+        const existing = getArrangementClipPatternNotes(track.notes, clip);
+        const combined = [...existing];
+        for (const note of incoming) {
+          if (
+            combined.some(
+              (candidate) =>
+                candidate.pitch === note.pitch &&
+                Math.abs(candidate.startBeat - note.startBeat) < 0.05,
+            )
+          ) {
+            continue;
+          }
+          combined.push(note);
+        }
+        combined.sort((a, b) => a.startBeat - b.startBeat);
+        get().replaceArrangementClipNotes(trackId, clip.id, combined);
+        return;
+      }
+      const combined = [...track.notes];
+      for (const note of incoming) {
+        if (
+          combined.some(
+            (candidate) =>
+              candidate.pitch === note.pitch &&
+              Math.abs(candidate.startBeat - note.startBeat) < 0.05,
+          )
+        ) {
+          continue;
+        }
+        combined.push(note);
+      }
+      combined.sort((a, b) => a.startBeat - b.startBeat);
+      get().replaceTrackNotes(trackId, combined);
+    },
+
+    liveNoteOn: (midiNote, velocity = 112) => {
+      const state = get();
+      if (activeLiveNoteMap.has(midiNote)) {
+        get().liveNoteOff(midiNote);
+      }
+      const target = getCaptureTargetTrack(state.tracks, state.selectedTrackId);
+      if (!target) return;
+      const now = performance.now();
+      const bpm = state.bpm;
+      if (captureOriginMs === null) {
+        captureOriginMs = now;
+        captureOriginBeat = state.isPlaying ? getLiveBeat() : 0;
+      }
+      const elapsedBeats = ((now - captureOriginMs) / 1000) * (bpm / 60);
+      const startBeat = captureOriginBeat + elapsedBeats;
+      const clip = getActiveClipForTrack(target, state.selectedClipId);
+      const clipLength = clip?.lengthBeats ?? state.loopBars * 4;
+      const liveStart = state.isPlaying ? getLiveBeat() : elapsedBeats;
+      const localStartBeat = wrapBeat(liveStart - (clip?.startBeat ?? 0), clipLength);
+      const id = `live-${++liveNoteCounter}`;
+      activeLiveNoteMap.set(midiNote, {
+        id,
+        midiNote,
+        velocity,
+        startedAtMs: now,
+        startBeat,
+        localStartBeat,
+        targetTrackId: target.id,
+      });
+      set({
+        captureOriginTimeMs: captureOriginMs,
+        activeLiveNotes: Array.from(activeLiveNoteMap.values()).map((note) => ({
+          id: note.id,
+          midiNote: note.midiNote,
+          velocity: note.velocity,
+          startBeat: note.startBeat - captureOriginBeat,
+        })),
+      });
+      get().auditionPad(target.id, midiNote, velocity);
+    },
+
+    liveNoteOff: (midiNote) => {
+      const active = activeLiveNoteMap.get(midiNote);
+      if (!active) return;
+      activeLiveNoteMap.delete(midiNote);
+      const now = performance.now();
+      const state = get();
+      const elapsedBeats = ((now - active.startedAtMs) / 1000) * (state.bpm / 60);
+      const durationBeats = Math.max(0.0625, elapsedBeats);
+      let committed = false;
+      if (state.isRecording) {
+        const target = state.tracks.find(
+          (track) => track.id === active.targetTrackId,
+        );
+        if (target) {
+          const clip = getActiveClipForTrack(target, state.selectedClipId);
+          const clipLength = clip?.lengthBeats ?? state.loopBars * 4;
+          const [previewNote] = capturedNotesToPreviewNotes(
+            [
+              {
+                midiNote,
+                startBeat: active.localStartBeat,
+                durationBeats,
+                velocity: active.velocity,
+              },
+            ],
+            {
+              quantize: state.captureQuantize,
+              gridBeats: 0.25,
+              clipLengthBeats: clipLength,
+            },
+          );
+          if (previewNote) {
+            get().appendNotesToTrack(target.id, [previewNote]);
+            committed = true;
+          }
+        }
+      }
+      set((current) => ({
+        activeLiveNotes: Array.from(activeLiveNoteMap.values()).map((note) => ({
+          id: note.id,
+          midiNote: note.midiNote,
+          velocity: note.velocity,
+          startBeat: note.startBeat - captureOriginBeat,
+        })),
+        captureNotes: [
+          ...current.captureNotes,
+          {
+            id: active.id,
+            midiNote,
+            startBeat: active.startBeat - captureOriginBeat,
+            durationBeats,
+            velocity: active.velocity,
+            committed,
+          },
+        ],
+      }));
+    },
+
+    clearCaptureNotes: () => {
+      resetLiveCapture();
+      set({
+        captureNotes: [],
+        activeLiveNotes: [],
+        captureOriginTimeMs: null,
+      });
+    },
+
+    commitCapturedNotes: () => {
+      const state = get();
+      const pending = state.captureNotes.filter((note) => !note.committed);
+      if (pending.length === 0) return 0;
+      const target = getCaptureTargetTrack(state.tracks, state.selectedTrackId);
+      if (!target) return 0;
+      const clip = getActiveClipForTrack(target, state.selectedClipId);
+      const clipLength = clip?.lengthBeats ?? state.loopBars * 4;
+      const previewNotes = capturedNotesToPreviewNotes(
+        pending.map((note) => ({
+          midiNote: note.midiNote,
+          startBeat: note.startBeat,
+          durationBeats: note.durationBeats,
+          velocity: note.velocity,
+        })),
+        {
+          quantize: state.captureQuantize,
+          gridBeats: 0.25,
+          clipLengthBeats: clipLength,
+        },
+      );
+      get().appendNotesToTrack(target.id, previewNotes);
+      set((current) => ({
+        captureNotes: current.captureNotes.map((note) =>
+          note.committed ? note : { ...note, committed: true },
+        ),
+      }));
+      return previewNotes.length;
     },
 
     setLoopBars: (bars) => {

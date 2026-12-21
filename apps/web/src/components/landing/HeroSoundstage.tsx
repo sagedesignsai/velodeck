@@ -212,7 +212,7 @@ export function HeroSoundstage() {
 
         {/* Interactive Hardware Soundstage Deck */}
         <div className="soundstage-deck lg:col-span-7">
-          <div className="overflow-hidden rounded-2xl border border-studio-border bg-studio-card shadow-2xl">
+          <div className="overflow-hidden rounded-md border border-studio-border bg-studio-card shadow-2xl">
             <div className="flex items-center justify-between border-b border-studio-border bg-studio-elevated px-4 py-3">
               <div className="flex items-center gap-3">
                 <button
@@ -260,7 +260,7 @@ export function HeroSoundstage() {
                       if (track.muted) auditionPad(track.id, sampleNote, 100);
                     }}
                     className={cn(
-                      'flex items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition-colors',
+                      'flex items-center justify-between rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
                       track.muted
                         ? 'border-studio-border bg-studio-bg text-studio-muted opacity-60'
                         : 'border-studio-border bg-studio-elevated text-studio-fg',

@@ -4,6 +4,7 @@ import type {
   SongSection,
   TargetDaw,
   TrackRole,
+  TrackScaleOverride,
 } from '../schemas/midi';
 import type { DrumKitPatch, SynthPatch, TrackEffect } from '../schemas/synth';
 import type { StudioGuideStep } from '../schemas/guide';
@@ -22,6 +23,7 @@ export interface SandboxTrackPreset {
   synthPatch?: SynthPatch;
   drumKit?: DrumKitPatch;
   effects?: TrackEffect[];
+  scaleOverride?: TrackScaleOverride;
 }
 
 export interface SandboxProjectPreset {

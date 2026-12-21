@@ -45,7 +45,7 @@ function getInitials(name: string | null | undefined): string {
 }
 
 const navButtonClasses =
-  'h-9 gap-2.5 rounded-lg px-2.5 text-[13px] text-studio-muted transition-colors hover:bg-sidebar-accent hover:text-studio-fg';
+  'h-9 gap-2.5 rounded-md px-2.5 text-[13px] text-studio-muted transition-colors hover:bg-sidebar-accent hover:text-studio-fg';
 const navButtonActiveClasses =
   'bg-studio-elevated font-medium text-studio-fg hover:bg-studio-elevated';
 
@@ -67,7 +67,7 @@ export function AppSidebar() {
           className="flex items-center gap-2.5"
           aria-label="VeloDeck home"
         >
-          <img src="/icon.svg" alt="" className="size-7 rounded-lg" />
+          <img src="/icon.svg" alt="" className="size-7 rounded-md" />
           <span className="text-sm font-bold tracking-tight text-studio-fg group-data-[collapsible=icon]:hidden">
             Velo<span className="text-primary">Deck</span>
           </span>
@@ -81,7 +81,7 @@ export function AppSidebar() {
               <SidebarMenuButton
                 tooltip="New project"
                 render={<Link href="/projects?new=1" />}
-                className="h-9 gap-2 rounded-lg bg-[#b7ef6b] px-2.5 text-[13px] font-semibold text-[#11160f] hover:bg-[#c7f88a] hover:text-[#11160f] active:bg-[#c7f88a] active:text-[#11160f]"
+                className="h-9 gap-2 rounded-md bg-[#b7ef6b] px-2.5 text-[13px] font-semibold text-[#11160f] hover:bg-[#c7f88a] hover:text-[#11160f] active:bg-[#c7f88a] active:text-[#11160f]"
               >
                 <IconPlus className="size-4" stroke={2} />
                 <span className="group-data-[collapsible=icon]:hidden">
@@ -144,14 +144,14 @@ export function AppSidebar() {
             <span className="sr-only">Loading account</span>
             <Skeleton className="size-8 shrink-0 rounded-full" />
             <div className="min-w-0 flex-1 space-y-1.5 group-data-[collapsible=icon]:hidden">
-              <Skeleton className="h-3 w-24 rounded" />
-              <Skeleton className="h-2.5 w-32 rounded" />
+              <Skeleton className="h-3 w-24 rounded-md" />
+              <Skeleton className="h-2.5 w-32 rounded-md" />
             </div>
           </div>
         ) : isAuthenticated && user ? (
           <DropdownMenu>
             <DropdownMenuTrigger
-              className="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-1"
+              className="flex w-full items-center gap-2.5 rounded-md p-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-1"
               aria-label="Account menu"
             >
               <span
@@ -177,7 +177,7 @@ export function AppSidebar() {
               side="top"
               align="start"
               sideOffset={6}
-              className="w-56 rounded-xl border border-studio-border bg-studio-card p-1 text-studio-fg shadow-lg"
+              className="w-56 rounded-md border border-studio-border bg-studio-card p-1 text-studio-fg shadow-lg"
             >
               <DropdownMenuLabel className="px-2 py-1.5">
                 <span className="block truncate text-xs font-semibold text-studio-fg">
@@ -190,7 +190,7 @@ export function AppSidebar() {
               <DropdownMenuSeparator className="bg-studio-border" />
               <DropdownMenuItem
                 render={<Link href="/pricing" />}
-                className="gap-2 rounded-lg px-2 py-1.5 text-xs text-studio-fg"
+                className="gap-2 rounded-md px-2 py-1.5 text-xs text-studio-fg"
               >
                 <IconCreditCard className="size-4 text-studio-muted" stroke={1.75} />
                 Plans &amp; credits
@@ -198,7 +198,7 @@ export function AppSidebar() {
               <DropdownMenuItem
                 variant="destructive"
                 onClick={() => void signOut()}
-                className="gap-2 rounded-lg px-2 py-1.5 text-xs"
+                className="gap-2 rounded-md px-2 py-1.5 text-xs"
               >
                 <IconLogout className="size-4" stroke={1.75} />
                 Sign out
@@ -212,7 +212,7 @@ export function AppSidebar() {
               size: 'sm',
               variant: 'outline',
               className:
-                'h-9 w-full justify-start gap-2 rounded-lg border-studio-border bg-transparent px-2.5 text-xs text-studio-fg hover:bg-sidebar-accent group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0',
+                'h-9 w-full justify-start gap-2 rounded-md border-studio-border bg-transparent px-2.5 text-xs text-studio-fg hover:bg-sidebar-accent group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0',
             })}
             aria-label="Sign in to VeloDeck"
             title="Sign in to VeloDeck"

@@ -179,7 +179,7 @@ export function RightStudioRack({
         <TabsContent value="sound" className="flex-1 overflow-y-auto p-3">
           {activeTrack && (
             <div className="flex flex-col gap-4">
-              <div className="rounded-lg border border-studio-border bg-studio-elevated p-3">
+              <div className="rounded-md border border-studio-border bg-studio-elevated p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-studio-fg">
                     {activeTrack.synthPatch?.patchName ??
@@ -305,7 +305,7 @@ export function RightStudioRack({
                 return (
                   <div
                     key={step.id}
-                    className="flex flex-col gap-1.5 rounded-lg border border-studio-border bg-studio-elevated p-2.5"
+                    className="flex flex-col gap-1.5 rounded-md border border-studio-border bg-studio-elevated p-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">

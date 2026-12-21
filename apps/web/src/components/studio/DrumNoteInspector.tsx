@@ -178,7 +178,7 @@ export function DrumNoteInspector({
           <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
             Selected note
           </span>
-          <span className="truncate rounded bg-studio-bg px-1.5 py-0.5 font-mono text-[10px] text-studio-fg">
+          <span className="truncate rounded-md bg-studio-bg px-1.5 py-0.5 font-mono text-[10px] text-studio-fg">
             {padLabel} · MIDI {draft.pitch} ({noteName(draft.pitch)})
           </span>
           {dirty && (
@@ -236,7 +236,7 @@ export function DrumNoteInspector({
             onBlur={() => {
               if (dirty) commitDraft();
             }}
-            className="h-7 w-full rounded border border-studio-border bg-studio-bg px-2 font-mono text-xs text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            className="h-7 w-full rounded-md border border-studio-border bg-studio-bg px-2 font-mono text-xs text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
           />
         </label>
 
@@ -281,7 +281,7 @@ export function DrumNoteInspector({
             onBlur={() => {
               if (dirty) commitDraft();
             }}
-            className="h-7 w-full rounded border border-studio-border bg-studio-bg px-2 font-mono text-xs text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            className="h-7 w-full rounded-md border border-studio-border bg-studio-bg px-2 font-mono text-xs text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
           />
         </label>
 
@@ -304,7 +304,7 @@ export function DrumNoteInspector({
             onBlur={() => {
               if (dirty) commitDraft();
             }}
-            className="h-7 w-full rounded border border-studio-border bg-studio-bg px-2 font-mono text-xs text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            className="h-7 w-full rounded-md border border-studio-border bg-studio-bg px-2 font-mono text-xs text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
           />
         </label>
 
@@ -353,7 +353,7 @@ export function DrumNoteInspector({
               setDraft(nextDraft);
               commitDraft(nextDraft);
             }}
-            className="h-7 w-full rounded border border-studio-border bg-studio-bg px-2 text-xs text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            className="h-7 w-full rounded-md border border-studio-border bg-studio-bg px-2 text-xs text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
           >
             <option value="off">Off</option>
             {ROLL_RATES.map((rate) => (

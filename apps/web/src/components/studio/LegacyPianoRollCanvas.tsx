@@ -1,12 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Eraser, BoxSelect, Sparkles, Lock } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { getArrangementClipPatternNotes } from '@velodeck/shared';
-import { Button } from '@velodeck/ui/components/button';
-import { cn } from '@velodeck/ui/lib/utils';
+import {
+  getArrangementClipPatternNotes,
+  getScalePitchClasses,
+  pitchClassFromName,
+  snapToNearestScaleNote,
+} from '@velodeck/shared';
+import {
+  getCaptureTargetTrack,
+  resolveTrackScale,
+} from '@/lib/studio-scale';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
+import { InKeyPadWorkspace } from './InKeyPadWorkspace';
+import { PianoRollToolbar } from './PianoRollToolbar';
 import { getThemeColor, TRACK_COLOR_MAP } from './track-colors';
 
 type EditorTool = 'draw' | 'erase' | 'lasso';
@@ -24,17 +32,6 @@ const DRUM_LABELS: Record<number, string> = {
   46: 'OpenHat',
 };
 
-const NOTE_SEMITONES: Record<string, number> = {
-  C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
-  'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
-};
-
-const SCALE_INTERVALS: Record<string, number[]> = {
-  major: [0, 2, 4, 5, 7, 9, 11],
-  minor: [0, 2, 3, 5, 7, 8, 10],
-  dorian: [0, 2, 3, 5, 7, 9, 10],
-};
-
 interface PianoRollCanvasProps {
   onAskAiEditBars: (trackId: string, barStart: number, barEnd: number) => void;
 }
@@ -45,7 +42,7 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
   const [tool, setTool] = useState<EditorTool>('draw');
-  const [scaleLock, setScaleLock] = useState(true);
+  const [foldScale, setFoldScale] = useState(false);
   const [lassoBars, setLassoBars] = useState<[number, number] | null>(null);
   const [containerWidth, setContainerWidth] = useState(800);
   const { resolvedTheme } = useTheme();
@@ -56,6 +53,8 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
   const loopBars = useStudioStore((s) => s.loopBars);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
+  const isScaleLocked = useStudioStore((s) => s.isScaleLocked);
+  const isInKeyMode = useStudioStore((s) => s.isInKeyMode);
   const replaceTrackNotes = useStudioStore((s) => s.replaceTrackNotes);
   const replaceArrangementClipNotes = useStudioStore(
     (s) => s.replaceArrangementClipNotes,
@@ -76,12 +75,16 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
     : loopBars;
   const totalBeats = editorLoopBars * 4;
   const numRows = MAX_MIDI - MIN_MIDI + 1;
+  const scaleTrack = isInKeyMode
+    ? getCaptureTargetTrack(tracks, selectedTrackId) ?? activeTrack
+    : activeTrack;
+  const resolvedScale = resolveTrackScale(scaleTrack, musicalKey, scale);
+  const rootPc = pitchClassFromName(resolvedScale.musicalKey);
 
-  const allowedSemitones = useMemo(() => {
-    const root = NOTE_SEMITONES[musicalKey] ?? 5;
-    const intervals = SCALE_INTERVALS[scale.toLowerCase()] ?? SCALE_INTERVALS.minor!;
-    return new Set(intervals.map((i) => (root + i) % 12));
-  }, [musicalKey, scale]);
+  const allowedSemitones = useMemo(
+    () => getScalePitchClasses(rootPc, resolvedScale.scale),
+    [rootPc, resolvedScale.scale],
+  );
 
   useEffect(() => {
     const container = containerRef.current;
@@ -154,7 +157,10 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
       const y = rowIdx * ROW_HEIGHT;
       const semitone = p % 12;
       const isBlack = [1, 3, 6, 8, 10].includes(semitone);
-      const inScale = activeTrack.role === 'drums' || !scaleLock || allowedSemitones.has(semitone);
+      const inScale =
+        activeTrack.role === 'drums' ||
+        !isScaleLocked ||
+        allowedSemitones.has(semitone);
 
       ctx.fillStyle = !inScale
         ? themeColor('--studio-bg')
@@ -247,7 +253,16 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
         }
       }
     }
-  }, [activeTrack, activeNotes, allowedSemitones, containerWidth, lassoBars, numRows, scaleLock, totalBeats]);
+  }, [
+    activeTrack,
+    activeNotes,
+    allowedSemitones,
+    containerWidth,
+    isScaleLocked,
+    lassoBars,
+    numRows,
+    totalBeats,
+  ]);
 
   function replaceActiveNotes(notes: typeof activeNotes) {
     if (!activeTrack) return;
@@ -268,8 +283,18 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
-    const pitch = MAX_MIDI - Math.floor(y / ROW_HEIGHT);
-    if (pitch < MIN_MIDI || pitch > MAX_MIDI) return;
+    const rawPitch = MAX_MIDI - Math.floor(y / ROW_HEIGHT);
+    if (rawPitch < MIN_MIDI || rawPitch > MAX_MIDI) return;
+    const pitch =
+      isScaleLocked && activeTrack.role !== 'drums'
+        ? Math.max(
+            MIN_MIDI,
+            Math.min(
+              MAX_MIDI,
+              snapToNearestScaleNote(rawPitch, rootPc, resolvedScale.scale),
+            ),
+          )
+        : rawPitch;
 
     if (x < PIANO_KEY_WIDTH) {
       auditionPad(activeTrack.id, pitch, 100);
@@ -334,75 +359,27 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div
-        role="toolbar"
-        aria-label="Piano roll tools"
-        className="flex h-10 shrink-0 items-center justify-between border-b border-studio-border bg-studio-card px-3"
-      >
-        <div className="flex items-center gap-1.5">
-          <Button
-            size="xs"
-            variant={tool === 'draw' ? 'secondary' : 'ghost'}
-            aria-pressed={tool === 'draw'}
-            title="Draw notes"
-            onClick={() => {
-              setTool('draw');
-              setLassoBars(null);
-            }}
-          >
-            <Pencil className="size-3" />
-            Draw
-          </Button>
-          <Button
-            size="xs"
-            variant={tool === 'erase' ? 'secondary' : 'ghost'}
-            aria-pressed={tool === 'erase'}
-            title="Erase notes"
-            onClick={() => {
-              setTool('erase');
-              setLassoBars(null);
-            }}
-          >
-            <Eraser className="size-3" />
-            Erase
-          </Button>
-          <Button
-            size="xs"
-            variant={tool === 'lasso' ? 'secondary' : 'ghost'}
-            className={cn(tool === 'lasso' && 'text-primary')}
-            aria-pressed={tool === 'lasso'}
-            title="Select bars for AI edits"
-            onClick={() => setTool('lasso')}
-          >
-            <BoxSelect className="size-3" />
-            Select Bars
-          </Button>
-          <Button
-            size="xs"
-            variant={scaleLock ? 'secondary' : 'ghost'}
-            className={cn(scaleLock && 'text-primary')}
-            aria-pressed={scaleLock}
-            title="Lock drawing to the session scale"
-            onClick={() => setScaleLock((v) => !v)}
-          >
-            <Lock className="size-3" />
-            Scale Lock ({musicalKey} {scale})
-          </Button>
+    <div className="flex h-full min-h-0 flex-col">
+      <PianoRollToolbar
+        activeTrackId={scaleTrack?.id ?? activeTrack?.id ?? ''}
+        tool={tool}
+        onToolChange={(nextTool) => {
+          setTool(nextTool);
+          if (nextTool !== 'lasso') setLassoBars(null);
+        }}
+        lassoBars={lassoBars}
+        onAskAiEditBars={onAskAiEditBars}
+        foldScale={foldScale}
+        onFoldScaleChange={setFoldScale}
+        supportsFold={false}
+      />
+
+      {isInKeyMode ? (
+        <div className="min-h-0 flex-1">
+          <InKeyPadWorkspace />
         </div>
-
-        {lassoBars && activeTrack && (
-          <Button
-            size="xs"
-            className="font-semibold"
-            onClick={() => onAskAiEditBars(activeTrack.id, lassoBars[0], lassoBars[1])}
-          >
-            <Sparkles className="size-3" />
-            Ask AI to Edit Bars {lassoBars[0]}–{lassoBars[1]}
-          </Button>
-        )}
-      </div>
-
+      ) : (
+        <>
       <div ref={containerRef} className="relative flex-1 overflow-auto bg-studio-bg">
         <canvas
           ref={canvasRef}
@@ -419,13 +396,15 @@ export function LegacyPianoRollCanvas({ onAskAiEditBars }: PianoRollCanvasProps)
         />
       </div>
 
-      <div className="h-10 shrink-0 overflow-x-auto border-t border-studio-border bg-studio-card">
-        <canvas
-          ref={velCanvasRef}
-          className="block cursor-ns-resize"
-          onClick={handleVelocityClick}
-        />
-      </div>
+          <div className="h-10 shrink-0 overflow-x-auto border-t border-studio-border bg-studio-card">
+            <canvas
+              ref={velCanvasRef}
+              className="block cursor-ns-resize"
+              onClick={handleVelocityClick}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }

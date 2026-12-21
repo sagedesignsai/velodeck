@@ -3,9 +3,16 @@
 import Link from 'next/link';
 import { Sparkles, Save, FolderKanban } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { dawMappings, type TargetDaw } from '@velodeck/shared';
+import { dawMappings, getScaleLabel, type TargetDaw } from '@velodeck/shared';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@velodeck/ui/components/popover';
 import {
   Select,
   SelectContent,
@@ -14,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@velodeck/ui/components/select';
+import { STUDIO_MUSICAL_KEYS, STUDIO_SCALE_OPTIONS } from '@/lib/session-options';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { TempoControl } from './TempoControl';
 
@@ -43,6 +51,9 @@ export function StudioHeader({
   const targetDaw = useStudioStore((s) => s.targetDaw);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
+  const isScaleLocked = useStudioStore((s) => s.isScaleLocked);
+  const setMusicalKey = useStudioStore((s) => s.setMusicalKey);
+  const setScale = useStudioStore((s) => s.setScale);
   const setTargetDaw = useStudioStore((s) => s.setTargetDaw);
 
   return (
@@ -111,9 +122,95 @@ export function StudioHeader({
 
         <TempoControl className="hidden sm:inline-flex" />
 
-        <Badge variant="secondary" className="hidden font-mono text-xs lg:inline-flex">
-          {musicalKey} {scale}
-        </Badge>
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button
+                variant="secondary"
+                size="sm"
+                className="hidden h-8 gap-1.5 font-mono text-xs lg:inline-flex"
+                title="Change the session key and scale"
+                aria-label={`Session key and scale: ${musicalKey} ${getScaleLabel(scale)}`}
+              >
+                {musicalKey} {getScaleLabel(scale)}
+              </Button>
+            }
+          />
+          <PopoverContent
+            align="end"
+            className="w-72 border border-studio-border bg-studio-card p-3 text-studio-fg"
+          >
+            <PopoverHeader>
+              <PopoverTitle className="text-sm font-semibold text-studio-fg">
+                Session key &amp; scale
+              </PopoverTitle>
+              <p className="text-[11px] text-studio-muted">
+                Scale Lock stays {isScaleLocked ? 'on' : 'off'} when you change
+                the key or scale.
+              </p>
+            </PopoverHeader>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                  Key
+                </span>
+                <Select
+                  value={musicalKey}
+                  onValueChange={(value) => {
+                    if (value) setMusicalKey(value);
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Session key"
+                    className="h-8 w-full border-studio-border bg-studio-bg text-xs"
+                  >
+                    <SelectValue>{musicalKey}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {STUDIO_MUSICAL_KEYS.map((key) => (
+                        <SelectItem key={key} value={key} className="text-xs">
+                          {key}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                  Scale
+                </span>
+                <Select
+                  value={scale}
+                  onValueChange={(value) => {
+                    if (value) setScale(value);
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Session scale"
+                    className="h-8 w-full border-studio-border bg-studio-bg text-xs"
+                  >
+                    <SelectValue>{getScaleLabel(scale)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {STUDIO_SCALE_OPTIONS.map((option) => (
+                        <SelectItem
+                          key={option.value}
+                          value={option.value}
+                          className="text-xs"
+                        >
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
 
         <ThemeToggle />
 

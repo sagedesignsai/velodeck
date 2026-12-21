@@ -56,7 +56,7 @@ export function TempoControl({ className }: TempoControlProps) {
       >
         <Minus className="size-3" />
       </Button>
-      <label className="flex items-center gap-1 rounded-sm px-1 focus-within:bg-studio-bg/60">
+      <label className="flex items-center gap-1 rounded-md px-1 focus-within:bg-studio-bg/60">
         <span className="sr-only">Tempo in BPM</span>
         <Input
           type="text"

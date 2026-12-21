@@ -35,6 +35,8 @@ export interface NoteHitConfig {
   pxPerBeat: number;
   scrollX: number;
   scrollY: number;
+  /** Optional visible pitch order (top row first) for folded scale rows. */
+  pitches?: readonly number[];
 }
 
 export interface NoteHit<T extends NoteLike = NoteLike> {
@@ -71,8 +73,8 @@ export function findNoteHit<T extends NoteLike>(
 ): NoteHit<T> | null {
   if (x < config.keysWidth || y < 0 || y >= config.gridHeight) return null;
   const row = Math.floor((y + config.scrollY) / config.rowHeight);
-  const pitch = config.maxPitch - row;
-  if (pitch < config.minPitch || pitch > config.maxPitch) return null;
+  const pitch = config.pitches ? config.pitches[row] : config.maxPitch - row;
+  if (pitch == null || pitch < config.minPitch || pitch > config.maxPitch) return null;
 
   for (let index = notes.length - 1; index >= 0; index--) {
     const note = notes[index]!;

@@ -9,6 +9,7 @@ import {
   TargetDawSchema,
   TrackEffectSchema,
   TrackRoleSchema,
+  TrackScaleOverrideSchema,
 } from '@velodeck/shared';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
@@ -34,6 +35,7 @@ const SaveStudioSchema = z.object({
       synthPatch: SynthPatchSchema.optional(),
       drumKit: DrumKitPatchSchema.optional(),
       effects: z.array(TrackEffectSchema).optional(),
+      scaleOverride: TrackScaleOverrideSchema.optional(),
     }),
   ),
   guideSteps: z.array(StudioGuideStepSchema).optional(),
@@ -103,6 +105,7 @@ export async function POST(
           volume: t.volume,
           arrangementClips: t.arrangementClips ?? [],
           effects: t.effects ?? [],
+          ...(t.scaleOverride ? { scaleOverride: t.scaleOverride } : {}),
         },
       })),
     );

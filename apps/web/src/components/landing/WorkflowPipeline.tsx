@@ -84,7 +84,7 @@ export function WorkflowPipeline() {
           ))}
         </div>
 
-        <div className="mt-14 flex flex-col items-start justify-between gap-6 rounded-2xl border border-studio-border bg-studio-card p-8 sm:flex-row sm:items-center">
+        <div className="mt-14 flex flex-col items-start justify-between gap-6 rounded-md border border-studio-border bg-studio-card p-8 sm:flex-row sm:items-center">
           <div>
             <h3 className="font-display text-2xl font-bold text-studio-fg">
               Ready to test the Micro-DAW?

@@ -32,7 +32,7 @@ export function LegacyDrumPadRack({ pattern }: LegacyDrumPadRackProps) {
                 }
               }}
               className={cn(
-                'flex min-h-0 flex-col justify-between rounded-xl border p-2.5 text-left transition-colors select-none sm:p-4',
+                'flex min-h-0 flex-col justify-between rounded-md border p-2.5 text-left transition-colors select-none sm:p-4',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                 isLit
                   ? 'border-track-drums bg-track-drums/25'

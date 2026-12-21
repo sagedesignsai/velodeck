@@ -14,9 +14,15 @@ export const STUDIO_MUSICAL_KEYS = [
 ] as const;
 
 export const STUDIO_SCALE_OPTIONS = [
-  { value: 'minor', label: 'Minor' },
   { value: 'major', label: 'Major' },
+  { value: 'minor', label: 'Minor' },
   { value: 'dorian', label: 'Dorian' },
+  { value: 'phrygian', label: 'Phrygian' },
+  { value: 'lydian', label: 'Lydian' },
+  { value: 'mixolydian', label: 'Mixolydian' },
+  { value: 'pentatonic_minor', label: 'Minor Pentatonic' },
+  { value: 'pentatonic_major', label: 'Major Pentatonic' },
+  { value: 'blues', label: 'Blues' },
 ] as const;
 
 export const STUDIO_LOOP_BAR_OPTIONS = [1, 2, 4, 8, 16] as const;

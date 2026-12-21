@@ -99,7 +99,7 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
     <div className="h-full overflow-y-auto bg-studio-bg">
       <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-5 p-4 sm:p-6 lg:p-7">
         <section className="grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
-          <div className="relative overflow-hidden rounded-2xl border border-studio-border bg-studio-card p-5 sm:p-6">
+          <div className="relative overflow-hidden rounded-md border border-studio-border bg-studio-card p-5 sm:p-6">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-primary/10 to-transparent"
@@ -275,7 +275,7 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
             </div>
           </div>
 
-          <aside className="flex flex-col gap-4 rounded-2xl border border-studio-border bg-studio-card p-5">
+          <aside className="flex flex-col gap-4 rounded-md border border-studio-border bg-studio-card p-5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">
                 Session snapshot
@@ -289,7 +289,7 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
                 return (
                   <div
                     key={track.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-studio-border/70 bg-studio-bg/50 px-2.5 py-2"
+                    className="flex items-center justify-between gap-2 rounded-md border border-studio-border/70 bg-studio-bg/50 px-2.5 py-2"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <span
@@ -377,14 +377,14 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
                 <article
                   key={starter.id}
                   className={cn(
-                    'flex flex-col rounded-2xl border bg-studio-card p-4 transition-colors hover:bg-studio-elevated/40',
+                    'flex flex-col rounded-md border bg-studio-card p-4 transition-colors hover:bg-studio-elevated/40',
                     isCurrent ? accent.border : 'border-studio-border',
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span
                       className={cn(
-                        'grid size-8 place-items-center rounded-lg',
+                        'grid size-8 place-items-center rounded-md',
                         accent.bg,
                         accent.text,
                       )}
