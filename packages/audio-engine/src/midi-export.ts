@@ -1,5 +1,6 @@
 import {
   getArrangementClipPatternNotes,
+  getNoteHitOffsets,
   type ArrangementClip,
   type PreviewNote,
 } from '@velodeck/shared';
@@ -43,19 +44,44 @@ export function encodeMidiFromNotes(
   for (const n of notes) {
     const startTick = Math.max(0, Math.round(n.startBeat * TICKS_PER_BEAT));
     const durTicks = Math.max(1, Math.round(n.durationBeats * TICKS_PER_BEAT));
-    const pitch = Math.max(0, Math.min(127, Math.round(n.pitch)));
+    const pitch = Math.max(
+      0,
+      Math.min(127, Math.round(n.pitch + (n.tune ?? 0))),
+    );
     const vel = Math.max(1, Math.min(127, Math.round(n.velocity)));
+    const offsets = getNoteHitOffsets(n);
 
-    events.push({
-      tick: startTick,
-      order: 2,
-      data: [0x90 | (channel & 0x0f), pitch, vel],
-    });
-    events.push({
-      tick: startTick + durTicks,
-      order: 1,
-      data: [0x80 | (channel & 0x0f), pitch, 0],
-    });
+    if (n.pan !== undefined) {
+      const panValue = Math.max(
+        0,
+        Math.min(127, Math.round((Math.max(-1, Math.min(1, n.pan)) + 1) * 63.5)),
+      );
+      events.push({
+        tick: startTick,
+        order: 1,
+        data: [0xb0 | (channel & 0x0f), 10, panValue],
+      });
+    }
+
+    for (let hit = 0; hit < offsets.length; hit++) {
+      const offsetBeat = offsets[hit]!;
+      const nextBeat = offsets[hit + 1] ?? n.durationBeats;
+      const hitStart = startTick + Math.round(offsetBeat * TICKS_PER_BEAT);
+      const hitDur = Math.max(
+        1,
+        Math.round((nextBeat - offsetBeat) * TICKS_PER_BEAT),
+      );
+      events.push({
+        tick: hitStart,
+        order: 2,
+        data: [0x90 | (channel & 0x0f), pitch, vel],
+      });
+      events.push({
+        tick: hitStart + hitDur,
+        order: 1,
+        data: [0x80 | (channel & 0x0f), pitch, 0],
+      });
+    }
   }
 
   events.sort((a, b) => a.tick - b.tick || a.order - b.order);

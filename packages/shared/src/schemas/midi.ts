@@ -17,11 +17,31 @@ export const TrackRoleSchema = z.enum([
 ]);
 export type TrackRole = z.infer<typeof TrackRoleSchema>;
 
+export const RollRateSchema = z.enum([
+  '1/8',
+  '1/16',
+  '1/32',
+  '1/64',
+  '1/8T',
+  '1/16T',
+  '1/32T',
+  '1/64T',
+]);
+export type RollRate = z.infer<typeof RollRateSchema>;
+
 export const PreviewNoteSchema = z.object({
   pitch: z.number().int().min(0).max(127),
   startBeat: z.number().min(0),
   durationBeats: z.number().positive(),
   velocity: z.number().int().min(1).max(127),
+  /** Legacy ratchet count; used when `roll` is absent. */
+  repeat: z.number().int().min(1).max(64).optional(),
+  /** Musical roll subdivision (straight or triplet) inside the note length. */
+  roll: RollRateSchema.optional(),
+  /** Stereo position, -1 (left) to 1 (right). */
+  pan: z.number().min(-1).max(1).optional(),
+  /** Fine pitch offset in semitones. */
+  tune: z.number().min(-24).max(24).optional(),
 });
 export type PreviewNote = z.infer<typeof PreviewNoteSchema>;
 

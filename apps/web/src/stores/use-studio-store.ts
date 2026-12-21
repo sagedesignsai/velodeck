@@ -59,7 +59,11 @@ function sameNotes(
       a.pitch !== b.pitch ||
       a.startBeat !== b.startBeat ||
       a.durationBeats !== b.durationBeats ||
-      a.velocity !== b.velocity
+      a.velocity !== b.velocity ||
+      (a.repeat ?? 1) !== (b.repeat ?? 1) ||
+      (a.roll ?? '') !== (b.roll ?? '') ||
+      (a.pan ?? 0) !== (b.pan ?? 0) ||
+      (a.tune ?? 0) !== (b.tune ?? 0)
     ) {
       return false;
     }

@@ -5,7 +5,11 @@ export type {
   StageNote,
 } from './PianoRollStage';
 export { DrumPadStage } from './DrumPadStage';
-export type { DrumPadStageProps, StagePad } from './DrumPadStage';
+export type {
+  DrumPadStageProps,
+  PadPatternHit,
+  StagePad,
+} from './DrumPadStage';
 export { ArrangeStage } from './ArrangeStage';
 export type { ArrangeClip, ArrangeStageProps, ArrangeTrack } from './ArrangeStage';
 export {

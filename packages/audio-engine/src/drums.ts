@@ -26,6 +26,7 @@ export function triggerDrumHit(
   velocity: number,
   startTime: number,
   kit?: DrumKitPatch,
+  tuneSemitones = 0,
 ): void {
   const pad =
     kit?.pads.find((p) => p.midiNote === midiNote) ??
@@ -41,12 +42,17 @@ export function triggerDrumHit(
   const vel = Math.max(0.05, Math.min(1, velocity / 127));
   const decayScale = kit ? 0.5 + kit.macros.decay : 1;
   const decaySec = (pad.decayMs * decayScale) / 1000;
+  const tuneRatio = Math.pow(
+    2,
+    Math.max(-24, Math.min(24, tuneSemitones)) / 12,
+  );
+  const tunedHz = (hz: number) => Math.min(18000, hz * tuneRatio);
 
   if (pad.voice === 'kick' || pad.voice === 'logDrum') {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    const baseHz = pad.pitchHz ?? 52;
+    const baseHz = tunedHz(pad.pitchHz ?? 52);
     osc.frequency.setValueAtTime(baseHz * 3.2, startTime);
     osc.frequency.exponentialRampToValueAtTime(baseHz, startTime + 0.055);
 
@@ -65,7 +71,10 @@ export function triggerDrumHit(
     noise.buffer = createNoiseBuffer(ctx, decaySec);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(pad.voice === 'clap' ? 1400 : 1800, startTime);
+    filter.frequency.setValueAtTime(
+      tunedHz(pad.voice === 'clap' ? 1400 : 1800),
+      startTime,
+    );
     filter.Q.setValueAtTime(1.1, startTime);
 
     const nGain = ctx.createGain();
@@ -82,8 +91,9 @@ export function triggerDrumHit(
       const body = ctx.createOscillator();
       const bGain = ctx.createGain();
       body.type = 'triangle';
-      body.frequency.setValueAtTime(pad.pitchHz ?? 185, startTime);
-      body.frequency.exponentialRampToValueAtTime(110, startTime + 0.08);
+      const bodyHz = tunedHz(pad.pitchHz ?? 185);
+      body.frequency.setValueAtTime(bodyHz, startTime);
+      body.frequency.exponentialRampToValueAtTime(bodyHz * 0.6, startTime + 0.08);
       bGain.gain.setValueAtTime(0.45 * vel, startTime);
       bGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.11);
       body.connect(bGain);
@@ -99,7 +109,10 @@ export function triggerDrumHit(
   noise.buffer = createNoiseBuffer(ctx, decaySec);
   const hp = ctx.createBiquadFilter();
   hp.type = 'highpass';
-  hp.frequency.setValueAtTime(pad.voice === 'perc' ? 1200 : 6500, startTime);
+  hp.frequency.setValueAtTime(
+    tunedHz(pad.voice === 'perc' ? 1200 : 6500),
+    startTime,
+  );
 
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0.32 * vel, startTime);

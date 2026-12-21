@@ -55,6 +55,7 @@ export function triggerSynthNote(
   velocity: number,
   startTime: number,
   durationSec: number,
+  tuneSemitones = 0,
 ): void {
   const resolved = resolveEffectivePatch(patch);
   const velGain = Math.max(0.05, Math.min(1, velocity / 127));
@@ -94,7 +95,9 @@ export function triggerSynthNote(
   for (const oscCfg of patch.oscillators) {
     const osc = ctx.createOscillator();
     osc.type = oscCfg.type;
-    const baseFreq = midiToFrequency(midiNote + oscCfg.octaveOffset * 12);
+    const baseFreq = midiToFrequency(
+      midiNote + tuneSemitones + oscCfg.octaveOffset * 12,
+    );
     osc.detune.setValueAtTime(oscCfg.detuneCents, startTime);
 
     if (oscCfg.pitchEnv) {

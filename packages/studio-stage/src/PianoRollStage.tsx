@@ -23,6 +23,7 @@ import {
   snapBeat,
   velocityFromLaneY,
   type NoteHit,
+  type NoteRollRate,
 } from './note-interactions';
 
 export interface StageNote {
@@ -30,6 +31,10 @@ export interface StageNote {
   startBeat: number;
   durationBeats: number;
   velocity: number;
+  repeat?: number;
+  roll?: NoteRollRate;
+  pan?: number;
+  tune?: number;
 }
 
 export type StageEditorTool = 'draw' | 'erase' | 'lasso';

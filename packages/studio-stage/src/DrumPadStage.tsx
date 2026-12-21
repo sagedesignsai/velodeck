@@ -19,11 +19,23 @@ export interface StagePad {
   midi: number;
 }
 
+export interface PadPatternHit {
+  beat: number;
+  durationBeats: number;
+  velocity: number;
+  repeat: number;
+  /** Beat offsets (relative to the hit start) for roll/ratchet ticks. */
+  hitOffsets?: readonly number[];
+  selected: boolean;
+}
+
 export interface DrumPadStageProps {
   pads: readonly StagePad[];
   activeKey?: string | null;
   accentVar?: string;
   themeKey?: string;
+  patternBeats?: number;
+  padHitsByMidi?: Readonly<Record<number, readonly PadPatternHit[]>>;
   onTrigger: (pad: StagePad) => void;
   className?: string;
 }
@@ -169,6 +181,59 @@ export function DrumPadStage(props: DrumPadStageProps) {
             alpha: flash * 0.35,
           });
       }
+
+      const totalBeats = propsRef.current.patternBeats ?? 0;
+      const hits = propsRef.current.padHitsByMidi?.[node.pad.midi];
+      if (hits && hits.length > 0 && totalBeats > 0 && h >= 64) {
+        const labelFontSize = clamp(h * 0.17, 12, 24);
+        const stripX = x + 14;
+        const stripW = Math.max(10, w - 28);
+        const stripY = y + h - labelFontSize - 26;
+        const stripH = 6;
+        gfx
+          .roundRect(stripX, stripY, stripW, stripH, 3)
+          .fill({ color: palette.bg, alpha: 0.55 });
+        for (const hit of hits) {
+          const left =
+            stripX +
+            clamp(hit.beat / totalBeats, 0, 1) * stripW;
+          const rawWidth = (hit.durationBeats / totalBeats) * stripW;
+          const hitWidth = Math.max(
+            3,
+            Math.min(rawWidth, stripX + stripW - left),
+          );
+          const alpha =
+            0.35 + (clamp(hit.velocity, 1, 127) / 127) * 0.65;
+          gfx
+            .roundRect(left, stripY, hitWidth, stripH, 2)
+            .fill({
+              color: hit.selected ? palette.fg : palette.accent,
+              alpha,
+            });
+          const offsets =
+            hit.hitOffsets && hit.hitOffsets.length > 0
+              ? hit.hitOffsets
+              : Array.from(
+                  { length: Math.max(1, Math.min(8, Math.round(hit.repeat))) },
+                  (_, index) =>
+                    (index * Math.max(hit.durationBeats, 1e-4)) /
+                    Math.max(1, Math.min(8, Math.round(hit.repeat))),
+                );
+          if (offsets.length > 1) {
+            for (let index = 1; index < offsets.length; index++) {
+              const ratio = clamp(
+                offsets[index]! / Math.max(hit.durationBeats, 1e-4),
+                0,
+                1,
+              );
+              const tickX = left + hitWidth * ratio;
+              gfx
+                .rect(tickX, stripY - 2, 1, stripH + 4)
+                .fill({ color: palette.bg, alpha: 0.85 });
+            }
+          }
+        }
+      }
     }
   }
 
@@ -310,6 +375,12 @@ export function DrumPadStage(props: DrumPadStageProps) {
     rebuildSceneNodes(scene);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.pads]);
+
+  // Refresh pattern hit strips when notes or selection change
+  useEffect(() => {
+    redrawPads();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.padHitsByMidi, props.patternBeats]);
 
   // Keyboard / external triggers light up the matching pad
   useEffect(() => {

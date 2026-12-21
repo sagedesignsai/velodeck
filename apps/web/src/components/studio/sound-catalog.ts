@@ -32,7 +32,7 @@ const categoryByRole: Record<TrackRole, SoundCategory> = {
 };
 
 const soundsFromStarters: SoundCatalogPreset[] = VIBE_STARTERS.flatMap((starter) =>
-  starter.tracks.flatMap((track) => {
+  starter.tracks.flatMap((track): SoundCatalogPreset[] => {
     if (track.role === 'drums' && track.drumKit) {
       return [{
         id: `${starter.id}-${track.drumKit.kitName}`,

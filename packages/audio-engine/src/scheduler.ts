@@ -10,6 +10,7 @@ import { resolveEffectivePatch, triggerSynthNote } from './compiler';
 import { triggerDrumHit } from './drums';
 import { connectTrackEffects } from './effects';
 import { expandArrangementNotes } from './midi-export';
+import { triggerPlayableNote } from './note-playback';
 
 export interface PlayableTrack {
   id: string;
@@ -236,19 +237,15 @@ export class TransportScheduler {
       for (const note of matching) {
         const offsetSec = (note.startBeat - stepBeat) * secondsPerBeat;
         const noteTime = time + offsetSec;
-        if (track.role === 'drums') {
-          triggerDrumHit(this.ctx, trackGain, note.pitch, note.velocity, noteTime, track.drumKit);
-        } else if (track.synthPatch) {
-          triggerSynthNote(
-            this.ctx,
-            trackGain,
-            track.synthPatch,
-            note.pitch,
-            note.velocity,
-            noteTime,
-            note.durationBeats * secondsPerBeat,
-          );
-        }
+        triggerPlayableNote(
+          this.ctx,
+          trackGain,
+          track,
+          note,
+          noteTime,
+          note.durationBeats * secondsPerBeat,
+          secondsPerBeat,
+        );
       }
     }
   }

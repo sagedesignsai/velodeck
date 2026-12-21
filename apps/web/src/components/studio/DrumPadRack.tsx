@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useStudioStageVariant } from '@/hooks/use-studio-stage-variant';
 import { LegacyDrumPadRack } from './LegacyDrumPadRack';
+import type { PadPattern } from './drum-pattern';
 
 const PixiDrumPadRack = dynamic(
   () => import('./PixiDrumPadRack').then((mod) => mod.PixiDrumPadRack),
@@ -16,10 +17,14 @@ const PixiDrumPadRack = dynamic(
   },
 );
 
-export function DrumPadRack() {
+interface DrumPadRackProps {
+  pattern?: PadPattern;
+}
+
+export function DrumPadRack({ pattern }: DrumPadRackProps) {
   const variant = useStudioStageVariant();
   if (variant === 'pixi') {
-    return <PixiDrumPadRack />;
+    return <PixiDrumPadRack pattern={pattern} />;
   }
-  return <LegacyDrumPadRack />;
+  return <LegacyDrumPadRack pattern={pattern} />;
 }

@@ -1,7 +1,7 @@
-import { resolveEffectivePatch, triggerSynthNote } from './compiler';
-import { triggerDrumHit } from './drums';
+import { resolveEffectivePatch } from './compiler';
 import { connectTrackEffects } from './effects';
 import { expandArrangementNotes } from './midi-export';
+import { triggerPlayableNote } from './note-playback';
 import type { PlayableTrack } from './scheduler';
 
 /**
@@ -98,19 +98,15 @@ export async function renderTrackOffline(
 
   for (const note of notes) {
     const startTime = note.startBeat * secondsPerBeat;
-    if (track.role === 'drums') {
-      triggerDrumHit(ctx, trackGain, note.pitch, note.velocity, startTime, track.drumKit);
-    } else if (track.synthPatch) {
-      triggerSynthNote(
-        ctx,
-        trackGain,
-        track.synthPatch,
-        note.pitch,
-        note.velocity,
-        startTime,
-        note.durationBeats * secondsPerBeat,
-      );
-    }
+    triggerPlayableNote(
+      ctx,
+      trackGain,
+      track,
+      note,
+      startTime,
+      note.durationBeats * secondsPerBeat,
+      secondsPerBeat,
+    );
   }
 
   return ctx.startRendering();

@@ -1,8 +1,22 @@
+export type NoteRollRate =
+  | '1/8'
+  | '1/16'
+  | '1/32'
+  | '1/64'
+  | '1/8T'
+  | '1/16T'
+  | '1/32T'
+  | '1/64T';
+
 export interface NoteLike {
   pitch: number;
   startBeat: number;
   durationBeats: number;
   velocity: number;
+  repeat?: number;
+  roll?: NoteRollRate;
+  pan?: number;
+  tune?: number;
 }
 
 export interface NoteBounds {
@@ -135,7 +149,11 @@ export function notesEqual(
       left.pitch !== right.pitch ||
       left.startBeat !== right.startBeat ||
       left.durationBeats !== right.durationBeats ||
-      left.velocity !== right.velocity
+      left.velocity !== right.velocity ||
+      (left.repeat ?? 1) !== (right.repeat ?? 1) ||
+      (left.roll ?? '') !== (right.roll ?? '') ||
+      (left.pan ?? 0) !== (right.pan ?? 0) ||
+      (left.tune ?? 0) !== (right.tune ?? 0)
     ) {
       return false;
     }
