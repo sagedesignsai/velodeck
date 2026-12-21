@@ -307,7 +307,9 @@ export async function POST(req: Request) {
         );
       } else {
         originalMessages = [
-          ...storedMessages.filter((message) => message.id !== latestUserMessage.id),
+          ...reconciled.messages.filter(
+            (message) => message.id !== latestUserMessage.id,
+          ),
           latestUserMessage,
         ];
       }

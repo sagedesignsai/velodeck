@@ -3,6 +3,8 @@ import {
   StudioCommandResultSchema,
   StudioCommandSchema,
   StudioCommandToolInputSchema,
+  StudioAudioReviewInputSchema,
+  StudioAudioReviewResultSchema,
   StudioNotesInspectionResultSchema,
   StudioNotesInspectionSchema,
   StudioSnapshotSchema,
@@ -204,6 +206,61 @@ describe('StudioCommandSchema', () => {
       notes: [{ pitch: 36, startBeat: 4, durationBeats: 0.5, velocity: 110 }],
     });
     expect(invalid.success).toBe(false);
+  });
+});
+
+describe('StudioAudioReview schemas', () => {
+  const pitchClassCounts = Array.from({ length: 12 }, (_, pitchClass) => ({
+    pitchClass,
+    count: pitchClass === 5 ? 4 : 0,
+  }));
+  const reviewSettings = {
+    bpm: 86,
+    musicalKey: 'F',
+    scale: 'minor',
+  };
+
+  it('accepts bounded review windows and verified review results', () => {
+    expect(StudioAudioReviewInputSchema.parse({ startBar: 9, bars: 8 })).toEqual({
+      startBar: 9,
+      bars: 8,
+    });
+    expect(
+      StudioAudioReviewResultSchema.parse({
+        success: true,
+        startBar: 9,
+        bars: 8,
+        review: 'The kick is clear, while the bass masks the downbeat slightly.',
+        settings: reviewSettings,
+        pitchProfile: {
+          pitchClassCounts,
+          pitchedNoteCount: 4,
+          inScaleNoteCount: 4,
+          inScalePercent: 100,
+        },
+        metrics: { peakDb: -1.5, rmsDb: -14.2, clippedPercent: 0 },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects unbounded or invalid review data', () => {
+    expect(StudioAudioReviewInputSchema.safeParse({ startBar: 1, bars: 9 }).success).toBe(false);
+    expect(
+      StudioAudioReviewResultSchema.safeParse({
+        success: true,
+        startBar: 1,
+        bars: 4,
+        review: 'x'.repeat(2_501),
+        settings: reviewSettings,
+        pitchProfile: {
+          pitchClassCounts,
+          pitchedNoteCount: 4,
+          inScaleNoteCount: 4,
+          inScalePercent: 100,
+        },
+        metrics: { peakDb: -1, rmsDb: -8, clippedPercent: 0 },
+      }).success,
+    ).toBe(false);
   });
 });
 

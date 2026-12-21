@@ -362,6 +362,70 @@ export const StudioCommandToolInputSchema = z.object({
   command: StudioCommandSchema,
 });
 
+export const StudioAudioReviewInputSchema = z.object({
+  startBar: z.number().int().min(1).max(64),
+  bars: z.number().int().min(1).max(8),
+});
+export type StudioAudioReviewInput = z.infer<typeof StudioAudioReviewInputSchema>;
+
+export const StudioAudioReviewContextSchema = z.object({
+  bpm: z.number().int().min(40).max(240),
+  musicalKey: StudioMusicalKeySchema,
+  scale: StudioScaleSchema,
+  pitchClassCounts: z.array(
+    z.object({
+      pitchClass: z.number().int().min(0).max(11),
+      count: z.number().int().min(0).max(1_000_000),
+    }),
+  ).length(12).superRefine((counts, ctx) => {
+    if (new Set(counts.map(({ pitchClass }) => pitchClass)).size !== 12) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Each pitch class must appear exactly once.',
+      });
+    }
+  }),
+  pitchedNoteCount: z.number().int().min(0).max(1_000_000),
+});
+export type StudioAudioReviewContext = z.infer<typeof StudioAudioReviewContextSchema>;
+
+export const StudioAudioReviewResultSchema = z.discriminatedUnion('success', [
+  z.object({
+    success: z.literal(true),
+    startBar: z.number().int().min(1).max(64),
+    bars: z.number().int().min(1).max(8),
+    review: z.string().min(1).max(2_500),
+    settings: z.object({
+      bpm: z.number().int().min(40).max(240),
+      musicalKey: StudioMusicalKeySchema,
+      scale: StudioScaleSchema,
+    }),
+    pitchProfile: StudioAudioReviewContextSchema.pick({
+      pitchClassCounts: true,
+      pitchedNoteCount: true,
+    }).extend({
+      inScaleNoteCount: z.number().int().min(0).max(1_000_000),
+      inScalePercent: z.number().min(0).max(100),
+    }),
+    metrics: z.object({
+      peakDb: z.number().min(-120).max(20),
+      rmsDb: z.number().min(-120).max(20),
+      clippedPercent: z.number().min(0).max(100),
+    }),
+  }),
+  z.object({
+    success: z.literal(false),
+    code: z.enum([
+      'invalid_state',
+      'silent_preview',
+      'render_failed',
+      'review_unavailable',
+    ]),
+    message: z.string().max(500),
+  }),
+]);
+export type StudioAudioReviewResult = z.infer<typeof StudioAudioReviewResultSchema>;
+
 export const STUDIO_COMMAND_ACTIONS = [
   'add_track',
   'duplicate_track',

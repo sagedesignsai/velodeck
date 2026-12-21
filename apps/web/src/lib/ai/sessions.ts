@@ -2,6 +2,8 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { UIMessage } from 'ai';
 import { z } from 'zod';
 import {
+  StudioAudioReviewInputSchema,
+  StudioAudioReviewResultSchema,
   StudioCommandResultSchema,
   StudioCommandToolInputSchema,
   StudioNotesInspectionResultSchema,
@@ -139,7 +141,18 @@ const CLIENT_TOOL_CONTRACTS: Record<
       (output as { success?: unknown; trackId?: unknown }).success !== true ||
       (output as { trackId?: unknown }).trackId ===
         (input as { trackId?: unknown }).trackId,
-    acceptsErrorOutput: false,
+    acceptsErrorOutput: true,
+  },
+  'tool-review_studio_audio': {
+    inputSchema: StudioAudioReviewInputSchema,
+    outputSchema: StudioAudioReviewResultSchema,
+    matchesCall: (input, output) =>
+      (output as { success?: unknown }).success !== true ||
+      ((output as { startBar?: unknown }).startBar ===
+        (input as { startBar?: unknown }).startBar &&
+        (output as { bars?: unknown }).bars ===
+          (input as { bars?: unknown }).bars),
+    acceptsErrorOutput: true,
   },
 };
 

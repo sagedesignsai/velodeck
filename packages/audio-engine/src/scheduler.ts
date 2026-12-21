@@ -38,6 +38,8 @@ export interface TransportConfig {
  * locked to AudioContext.currentTime for sample-accurate playback.
  */
 export class TransportScheduler {
+  private static readonly LOOKAHEAD_SEC = 0.25;
+  private static readonly SCHEDULER_INTERVAL_MS = 25;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private timerId: ReturnType<typeof setInterval> | null = null;
@@ -47,6 +49,7 @@ export class TransportScheduler {
   private nextNoteTime = 0;
   private playbackStartTime = 0;
   private playbackStartBeat = 0;
+  private startGeneration = 0;
   private currentStep = 0; // 16th-note index
   private config: TransportConfig = { bpm: 113, loopBars: 4 };
   private arrangementBars = 1;
@@ -56,16 +59,20 @@ export class TransportScheduler {
   private trackEffectCleanups: Array<() => void> = [];
 
   private ensureContext(): AudioContext {
-    if (!this.ctx) {
+    if (!this.ctx || this.ctx.state === 'closed') {
+      this.releaseTrackOutputs();
       this.ctx = new AudioContext();
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.85;
       this.masterGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
     return this.ctx;
+  }
+
+  private resumeForPreview(ctx: AudioContext): void {
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => undefined);
+    }
   }
 
   public setTracks(tracks: PlayableTrack[]): void {
@@ -118,6 +125,7 @@ export class TransportScheduler {
 
   public setMasterVolume(volume: number): void {
     const ctx = this.ensureContext();
+    this.resumeForPreview(ctx);
     if (this.masterGain) {
       this.masterGain.gain.setTargetAtTime(
         Math.max(0, Math.min(1, volume)),
@@ -129,6 +137,7 @@ export class TransportScheduler {
 
   public auditionPad(track: PlayableTrack, midiNote: number, velocity = 108): void {
     const ctx = this.ensureContext();
+    this.resumeForPreview(ctx);
     if (!this.masterGain) return;
     const trackGain = ctx.createGain();
     trackGain.gain.value = track.volume;
@@ -174,13 +183,41 @@ export class TransportScheduler {
     if (this.isPlaying) return;
     const ctx = this.ensureContext();
     this.isPlaying = true;
+    const generation = ++this.startGeneration;
+    if (ctx.state !== 'running') {
+      // Invoke resume directly in the user's gesture, but don't schedule against
+      // a frozen AudioContext clock while the browser is still resuming audio.
+      void ctx.resume().then(
+        () => {
+          if (
+            generation === this.startGeneration &&
+            this.isPlaying &&
+            this.ctx === ctx &&
+            ctx.state === 'running'
+          ) {
+            this.beginPlayback(ctx, startBeat);
+          }
+        },
+        () => {
+          if (generation === this.startGeneration) this.isPlaying = false;
+        },
+      );
+      return;
+    }
+    this.beginPlayback(ctx, startBeat);
+  }
+
+  private beginPlayback(ctx: AudioContext, startBeat: number): void {
     this.rebuildTrackOutputs();
     this.currentStep = Math.floor(startBeat * 4);
     this.playbackStartBeat = startBeat;
     this.playbackStartTime = ctx.currentTime + 0.05;
     this.nextNoteTime = this.playbackStartTime;
 
-    this.timerId = setInterval(() => this.schedulerTick(), 25);
+    this.timerId = setInterval(
+      () => this.schedulerTick(),
+      TransportScheduler.SCHEDULER_INTERVAL_MS,
+    );
     const updatePlayhead = () => {
       if (!this.isPlaying) return;
       this.config.onBeat?.(this.getCurrentPlayheadBeat());
@@ -190,6 +227,7 @@ export class TransportScheduler {
   }
 
   public stop(): void {
+    this.startGeneration++;
     this.isPlaying = false;
     if (this.timerId) {
       clearInterval(this.timerId);
@@ -205,12 +243,25 @@ export class TransportScheduler {
   }
 
   private schedulerTick(): void {
-    if (!this.ctx || !this.masterGain) return;
+    if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
     const secondsPerBeat = 60 / this.config.bpm;
     const secondsPer16th = secondsPerBeat / 4;
     const total16ths = this.playbackBars * 16;
+    const currentTime = this.ctx.currentTime;
 
-    while (this.nextNoteTime < this.ctx.currentTime + 0.1) {
+    // Skip stale steps after a main-thread stall instead of burst-scheduling
+    // old notes at once, which sounds like a glitch and can prolong the stall.
+    const missedSteps = Math.floor(
+      (currentTime - this.nextNoteTime) / secondsPer16th,
+    );
+    if (missedSteps > 0) {
+      this.currentStep = (this.currentStep + missedSteps) % total16ths;
+      this.nextNoteTime += missedSteps * secondsPer16th;
+    }
+
+    while (
+      this.nextNoteTime < currentTime + TransportScheduler.LOOKAHEAD_SEC
+    ) {
       const stepBeat = (this.currentStep % total16ths) / 4;
       this.scheduleStep(stepBeat, this.nextNoteTime, secondsPerBeat);
       this.nextNoteTime += secondsPer16th;

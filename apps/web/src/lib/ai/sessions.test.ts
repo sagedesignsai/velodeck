@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { UIMessage } from 'ai';
+import { convertToModelMessages, type UIMessage } from 'ai';
 import { reconcileClientToolOutputs } from './sessions';
 
 type AnyMessage = UIMessage & { parts: Array<Record<string, unknown>> };
@@ -20,6 +20,26 @@ function applyPart(overrides: Record<string, unknown>): Record<string, unknown> 
     toolCallId: 'call-1',
     state: 'input-available',
     input: volumeInput(0.4),
+    ...overrides,
+  };
+}
+
+function reviewPart(overrides: Record<string, unknown>): Record<string, unknown> {
+  return {
+    type: 'tool-review_studio_audio',
+    toolCallId: 'call-review-1',
+    state: 'input-available',
+    input: { startBar: 1, bars: 8 },
+    ...overrides,
+  };
+}
+
+function notesPart(overrides: Record<string, unknown>): Record<string, unknown> {
+  return {
+    type: 'tool-inspect_studio_notes',
+    toolCallId: 'call-notes-1',
+    state: 'input-available',
+    input: { trackId: 'trk-1', clipId: 'clip-1' },
     ...overrides,
   };
 }
@@ -211,13 +231,6 @@ describe('reconcileClientToolOutputs', () => {
   });
 
   it('accepts matching live note inspection outputs for the stored call', () => {
-    const notesPart = (overrides: Record<string, unknown>) => ({
-      type: 'tool-inspect_studio_notes',
-      toolCallId: 'call-notes-1',
-      state: 'input-available',
-      input: { trackId: 'trk-1', clipId: 'clip-1' },
-      ...overrides,
-    });
     const inspectionOutput = {
       success: true,
       trackId: 'trk-1',
@@ -271,6 +284,86 @@ describe('reconcileClientToolOutputs', () => {
         notesPart({ state: 'output-error', errorText: 'Inspection failed.' }),
       ]),
     ];
-    expect(reconcileClientToolOutputs(stored, errorOutput).changed).toHaveLength(0);
+    expect(reconcileClientToolOutputs(stored, errorOutput).changed).toHaveLength(1);
+  });
+
+  it('only accepts audio review acknowledgements for the stored preview window', () => {
+    const output = {
+      success: true,
+      startBar: 1,
+      bars: 8,
+      review: 'The kick is defined, but the bass competes slightly.',
+      settings: { bpm: 86, musicalKey: 'F', scale: 'minor' },
+      pitchProfile: {
+        pitchClassCounts: Array.from({ length: 12 }, (_, pitchClass) => ({
+          pitchClass,
+          count: pitchClass === 5 ? 4 : 0,
+        })),
+        pitchedNoteCount: 4,
+        inScaleNoteCount: 4,
+        inScalePercent: 100,
+      },
+      metrics: { peakDb: -1.2, rmsDb: -14.1, clippedPercent: 0 },
+    };
+    const stored = [storedMessage([reviewPart({})])];
+    const matching = [
+      storedMessage([reviewPart({ state: 'output-available', output })]),
+    ];
+    expect(reconcileClientToolOutputs(stored, matching).changed).toHaveLength(1);
+
+    const altered = [
+      storedMessage([
+        reviewPart({
+          input: { startBar: 9, bars: 8 },
+          state: 'output-available',
+          output,
+        }),
+      ]),
+    ];
+    expect(reconcileClientToolOutputs(stored, altered).changed).toHaveLength(0);
+  });
+
+  it('persists bounded client-tool errors so later turns do not retain pending calls', async () => {
+    const stored = [
+      storedMessage([
+        notesPart({}),
+        reviewPart({ toolCallId: 'call-review-2', input: { startBar: 9, bars: 4 } }),
+      ]),
+    ];
+    const incoming = [
+      storedMessage([
+        notesPart({ state: 'output-error', errorText: 'Note inspection failed.' }),
+        reviewPart({
+          toolCallId: 'call-review-2',
+          input: { startBar: 9, bars: 4 },
+          state: 'output-error',
+          errorText: 'Audio review failed.',
+        }),
+      ]),
+    ];
+
+    const result = reconcileClientToolOutputs(stored, incoming);
+    expect(result.changed).toHaveLength(1);
+    expect(
+      result.messages[0]!.parts.map(
+        (part) => (part as unknown as Record<string, unknown>).state,
+      ),
+    ).toEqual(['output-error', 'output-error']);
+    await expect(convertToModelMessages(result.messages)).resolves.toHaveLength(2);
+  });
+
+  it('does not accept a client-tool error for a different call input', () => {
+    const stored = [storedMessage([reviewPart({})])];
+    const incoming = [
+      storedMessage([
+        reviewPart({
+          input: { startBar: 5, bars: 4 },
+          state: 'output-error',
+          errorText: 'Audio review failed.',
+        }),
+      ]),
+    ];
+
+    expect(reconcileClientToolOutputs(stored, incoming).changed).toHaveLength(0);
   });
 });

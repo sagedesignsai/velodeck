@@ -18,8 +18,11 @@ import {
   type UIMessage,
 } from 'ai';
 import type {
+  DrumKitPatch,
   PreviewNote,
   SandboxTrackPreset,
+  StudioAudioReviewInput,
+  StudioAudioReviewResult,
   StudioCommand,
   StudioCommandResult,
   StudioGuideStep,
@@ -85,9 +88,11 @@ import {
 } from '@/lib/ai/studio-commands';
 import { executeStudioDeliveryCommand } from '@/lib/ai/studio-delivery';
 import {
+  StudioAudioReviewResultSchema,
   StudioCommandResultSchema,
   StudioNotesInspectionResultSchema,
 } from '@velodeck/shared';
+import { reviewStudioAudio } from '@/lib/ai/studio-audio-review';
 import type { StudioNotesInspectionResult } from '@velodeck/shared';
 import { TRACK_COLOR_MAP } from './track-colors';
 
@@ -314,6 +319,12 @@ export function AiCoProducerPanel({
     description: string;
     command: StudioCommand;
   } | null>(null);
+  const [pendingAudioReview, setPendingAudioReview] = useState<{
+    toolCallId: string;
+    sessionId: string;
+    projectId: string;
+    input: StudioAudioReviewInput;
+  } | null>(null);
 
   const projectId = useStudioStore((s) => s.projectId);
   const targetDaw = useStudioStore((s) => s.targetDaw);
@@ -391,6 +402,40 @@ export function AiCoProducerPanel({
           tool: 'inspect_studio_notes',
           toolCallId: toolCall.toolCallId,
           output: validatedInspection.success ? validatedInspection.data : inspection,
+        });
+        return;
+      }
+
+      if (toolCall.toolName === 'review_studio_audio') {
+        if (isGuest) {
+          addToolOutput({
+            tool: 'review_studio_audio',
+            toolCallId: toolCall.toolCallId,
+            output: {
+              success: false,
+              code: 'invalid_state',
+              message: 'Audio review requires a signed-in project. No audio was sent.',
+            },
+          });
+          return;
+        }
+        if (pendingTracks.length > 0) {
+          addToolOutput({
+            tool: 'review_studio_audio',
+            toolCallId: toolCall.toolCallId,
+            output: {
+              success: false,
+              code: 'invalid_state',
+              message: 'A generated beat is still waiting in the MIDI card. Apply it to the Studio first; no audio was sent.',
+            },
+          });
+          return;
+        }
+        setPendingAudioReview({
+          toolCallId: toolCall.toolCallId,
+          sessionId,
+          projectId: useStudioStore.getState().projectId,
+          input: toolCall.input,
         });
         return;
       }
@@ -514,6 +559,7 @@ export function AiCoProducerPanel({
     setEditingMessageId(null);
     setEditingText('');
     setPendingApproval(null);
+    setPendingAudioReview(null);
   }, [sessionId]);
 
   // Sync live tool outputs into the Zustand store
@@ -529,7 +575,11 @@ export function AiCoProducerPanel({
         const output = part.output as Record<string, unknown> | undefined;
         if (!output) continue;
 
-        if (partType.startsWith('tool-generate_') && Array.isArray(output.previewStems)) {
+        if (
+          (partType.startsWith('tool-generate_') ||
+            partType === 'tool-compose_original_beat') &&
+          Array.isArray(output.previewStems)
+        ) {
           appliedToolIdsRef.current.add(toolCallId);
           const stems = output.previewStems as Array<{
             trackRole: TrackRole;
@@ -537,27 +587,43 @@ export function AiCoProducerPanel({
             fileName: string;
             previewNotes: PreviewNote[];
             synthPatch?: SynthPatch;
+            drumKit?: DrumKitPatch;
+            effects?: SandboxTrackPreset['effects'];
+            trackName?: string;
+            volume?: number;
           }>;
           const mappedTracks: SandboxTrackPreset[] = stems.map((st) => ({
             id: `ai-trk-${toolCallId}-${st.trackRole}-${st.fileName}`,
-            name: st.fileName.replace(/\.mid$/i, ''),
+            name: st.trackName ?? st.fileName.replace(/\.mid$/i, ''),
             role: st.trackRole,
             fileName: st.fileName,
             bars: st.bars ?? 4,
-            volume: 0.85,
+            volume: st.volume ?? 0.85,
             muted: false,
             solo: false,
             notes: st.previewNotes ?? [],
             synthPatch: st.synthPatch,
+            drumKit: st.drumKit,
+            effects: st.effects ?? [],
           }));
-          if (mappedTracks.length > 0) setPendingTracks((current) => [...current, ...mappedTracks]);
+          if (mappedTracks.length > 0) {
+            const studio = useStudioStore.getState();
+            if (
+              partType === 'tool-compose_original_beat' &&
+              studio.tracks.length === 0
+            ) {
+              studio.setTracks(mappedTracks);
+            } else {
+              setPendingTracks((current) => [...current, ...mappedTracks]);
+            }
+          }
         } else if (partType === 'tool-save_studio_guide' && Array.isArray(output.steps)) {
           appliedToolIdsRef.current.add(toolCallId);
           setGuideSteps(output.steps as StudioGuideStep[]);
         }
       }
     }
-  }, [messages, setGuideSteps, setTracks]);
+  }, [messages, pendingTracks.length, setGuideSteps, setTracks]);
 
   function resolvePendingApproval(approved: boolean) {
     const pending = pendingApproval;
@@ -604,6 +670,40 @@ export function AiCoProducerPanel({
       tool: 'apply_studio_command',
       toolCallId: pending.toolCallId,
       output,
+    });
+  }
+
+  async function resolvePendingAudioReview(approved: boolean) {
+    const pending = pendingAudioReview;
+    if (!pending || pending.sessionId !== sessionId) return;
+    setPendingAudioReview(null);
+
+    let result: StudioAudioReviewResult;
+    if (pending.projectId !== useStudioStore.getState().projectId) {
+      result = {
+        success: false,
+        code: 'invalid_state',
+        message: 'The Studio project changed while audio-review approval was pending. No audio was sent.',
+      };
+    } else if (!approved) {
+      result = {
+        success: false,
+        code: 'invalid_state',
+        message: 'Audio review was declined. No audio was sent.',
+      };
+    } else {
+      result = await reviewStudioAudio(pending.input, pending.projectId);
+    }
+
+    const validated = StudioAudioReviewResultSchema.safeParse(result);
+    addToolOutput({
+      tool: 'review_studio_audio',
+      toolCallId: pending.toolCallId,
+      output: validated.success ? validated.data : {
+        success: false,
+        code: 'review_unavailable',
+        message: 'The audio-review result could not be validated.',
+      },
     });
   }
 
@@ -1248,6 +1348,48 @@ export function AiCoProducerPanel({
               <RefreshCw className="mr-1.5 size-3" /> Retry
             </Button>
           )}
+        </div>
+      )}
+
+      {pendingAudioReview && (
+        <div
+          role="alertdialog"
+          aria-label="Approve AI audio review"
+          className="mx-4 mb-3 rounded-md border border-sky-500/40 bg-sky-500/[0.08] p-3"
+        >
+          <div className="mb-2 flex items-start gap-2 text-xs font-semibold text-studio-fg">
+            <Activity className="mt-0.5 size-4 shrink-0 text-sky-400" aria-hidden="true" />
+            <div className="min-w-0">
+              Send a short mix preview for AI review?
+              <p className="mt-1 font-normal leading-5 text-studio-muted">
+                VeloDeck will render bars {pendingAudioReview.input.startBar}–
+                {pendingAudioReview.input.startBar + pendingAudioReview.input.bars - 1}
+                {' '}as WAV and send it to Google Gemini. On Google’s Free tier, Google may use
+                submitted content to improve its products. The request also includes the current
+                BPM/key/scale and a summary of audible pitched MIDI notes. VeloDeck will not save
+                the preview file. Nothing is sent unless you approve.
+              </p>
+            </div>
+          </div>
+          <div className="flex justify-end gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-[11px]"
+              onClick={() => void resolvePendingAudioReview(false)}
+            >
+              <X className="mr-1 size-3" />
+              Not now
+            </Button>
+            <Button
+              size="sm"
+              className="h-7 px-2 text-[11px]"
+              onClick={() => void resolvePendingAudioReview(true)}
+            >
+              <Check className="mr-1 size-3" />
+              Send preview
+            </Button>
+          </div>
         </div>
       )}
 

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_AMAPIANO_113BPM } from '@velodeck/shared';
 import { resolveEffectivePatch } from './compiler.js';
-import { encodeWavFromAudioBuffer } from './exporters.js';
+import {
+  encodeWavFromAudioBuffer,
+  measureAudioBuffer,
+  renderProjectOffline,
+} from './exporters.js';
 
 describe('@velodeck/audio-engine', () => {
   it('scales synth patch parameters via macros', () => {
@@ -45,5 +49,27 @@ describe('@velodeck/audio-engine', () => {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('RIFF');
     expect(String.fromCharCode(...bytes.slice(8, 12))).toBe('WAVE');
+  });
+
+  it('measures peak, RMS, and clipping in a rendered buffer', () => {
+    const samples = new Float32Array([0, 0.5, -0.5, 1]);
+    const mockBuffer = {
+      numberOfChannels: 1,
+      sampleRate: 24_000,
+      length: samples.length,
+      getChannelData: () => samples,
+    } as unknown as AudioBuffer;
+
+    expect(measureAudioBuffer(mockBuffer)).toEqual({
+      peakDb: 0,
+      rmsDb: -4.3,
+      clippedPercent: 25,
+    });
+  });
+
+  it('bounds preview duration before creating an offline audio context', async () => {
+    await expect(
+      renderProjectOffline([], 86, 9),
+    ).rejects.toThrow(/1–8 bars/);
   });
 });

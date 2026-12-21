@@ -1,4 +1,5 @@
 import { createGateway, createProviderRegistry } from 'ai';
+import { createGoogle } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
@@ -76,4 +77,16 @@ export function resolveDefaultModelId(): ProviderModelId {
 
 export function getLanguageModel(modelId?: ProviderModelId) {
   return getAiRegistry().languageModel(modelId ?? resolveDefaultModelId());
+}
+
+export function getAudioReviewModels() {
+  const google = createGoogle({
+    apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY ?? '',
+  });
+  const modelIds = [
+    process.env.VELODECK_AUDIO_REVIEW_MODEL_ID ?? 'gemini-3.8-flash',
+    process.env.VELODECK_AUDIO_REVIEW_FALLBACK_MODEL_ID ??
+      'gemini-3.5-flash-lite',
+  ];
+  return [...new Set(modelIds)].map((modelId) => google(modelId));
 }

@@ -18,6 +18,8 @@ import {
   StudioGuideStepSchema,
   StudioCommandToolInputSchema,
   StudioCommandResultSchema,
+  StudioAudioReviewInputSchema,
+  StudioAudioReviewResultSchema,
   StudioNotesInspectionResultSchema,
   StudioNotesInspectionSchema,
   StudioSnapshotSchema,
@@ -96,7 +98,7 @@ async function persistGeneratedMidiStems(
       await uploadBufferToR2(r2Key, bytes, 'audio/midi');
       const [row] = await ctx.db
         .insert(midiArtifacts)
-        .values({
+      .values({
           projectId: ctx.projectId,
           packId,
           parentPackId: null,
@@ -106,6 +108,12 @@ async function persistGeneratedMidiStems(
           fileName: stem.fileName,
           r2Key,
           previewNotes: stem.previewNotes,
+          synthPatch: stem.synthPatch ?? stem.drumKit,
+          dawMappingMeta: {
+            trackName: stem.trackName,
+            volume: stem.volume,
+            effects: stem.effects,
+          },
         })
         .returning({ id: midiArtifacts.id });
       if (row) artifactIds.push(row.id);
@@ -243,6 +251,13 @@ export function createProducerAgent(options: {
     outputSchema: StudioNotesInspectionResultSchema,
   });
 
+  const reviewStudioAudio = tool({
+    description:
+      'Request a bounded 1–8 bar browser-rendered mix preview for Gemini critique. The browser asks the user before sending the short WAV and a bounded pitch-class summary plus the current BPM/key/scale to Google; do not treat the request as complete until the user approves and the review result is returned.',
+    inputSchema: StudioAudioReviewInputSchema,
+    outputSchema: StudioAudioReviewResultSchema,
+  });
+
   const researchTools = createResearchTools();
   const midiTools = createMidiTools({
     targetDaw: projectContext.targetDaw,
@@ -285,8 +300,11 @@ export function createProducerAgent(options: {
       `Current session lock: ${projectContext.bpm} BPM, Key ${projectContext.musicalKey} ${projectContext.scale} (${projectContext.timeSignature}).`,
       'Execution rules: only claim an action completed when its tool returned success; explain tool failures honestly; do not call tools unrelated to the request; keep calls focused and avoid repeating a completed call.',
       'For browser Studio edits, inspect the live state when needed, use exact track, clip, effect, and pad targets from that state, and call apply_studio_command once per focused change. Prefer explicit-state commands (set_track_mute/set_track_solo) over toggles; use created IDs from command results for follow-up edits; include expected targets (expectedName, expectedStartBeat/expectedLengthBeats, expectedPatch, expectedEffect, expectedNoteCount, expectedMidiNote, expectedLabel) whenever the schema requires them. inspect_studio shows a bounded snapshot with per-track note summaries and undo/checkpoint availability; inspect_studio_notes reads current note content for one track or clip from the live store, so call it after select_target or applied edits when the snapshot detail is stale or aimed at another track. Deleting a track or clip and restoring a checkpoint return approval_required until the user approves them in the Studio panel; approval_denied means nothing changed, so offer an alternative instead of retrying. undo_last_edit and redo_last_edit run only when the snapshot shows canUndo/canRedo. save_project and export_stem run browser workflows: report a save or export only when the acknowledgement says so, and guest sessions are blocked with a sign-in prompt rather than a failure you should retry. Continue only after the client acknowledgement; if a target is missing or a command fails, explain that instead of claiming success.',
-      'For a request to create or change music, first lock project parameters, then use the relevant MIDI generator. MIDI generation saves its stems automatically; explain whether the result was persisted or preview-only and do not ask the model to copy binary MIDI data between tools.',
-      'Use save_project and export_stem only when the user explicitly asks to save or export; a successful export acknowledgement means the browser requested a download, not that the user has confirmed the file was written. Start playback only when the user asks to hear the result. For factual DAW questions use research tools and summarize their evidence. Generate SFX or speech only when the user explicitly requests an audio asset.',
+      'When the user asks to create a complete beat, act like a producer rather than a preset picker. If the request names an artist or producer as inspiration, call discover_music_references once for high-level, public production traits (groove, harmony, arrangement, and sound palette); translate those traits into an original brief and never claim to copy a song. If research fails, say so briefly and continue with your own clearly labeled creative choices.',
+      'For a complete beat request, inspect the current Studio, preserve any BPM, key, or scale the user explicitly fixed, and otherwise choose coherent musical settings before composition. Apply changed BPM/key/scale with set_project_settings before calling compose_original_beat once with a deliberate 8–32 bar structure, contrasting section energy, a chord progression, a short scale-aware motif, genre-appropriate groove, and restrained swing. Prefer this section-aware tool over the one-loop MIDI generators. The generated arrangement supplies playable sound patches, effects, and expressive notes; do not claim it is in the live Studio until the browser acknowledgement or Studio state confirms it. On an empty Studio it is applied automatically; in a populated Studio it may remain in the pending MIDI card, so tell the user to apply it before claiming it is arranged.',
+      'After a complete beat is applied, request review_studio_audio for a representative 4–8 bar excerpt. The browser asks for consent before sending a short rendered WAV plus current BPM/key/scale and a bounded MIDI pitch-class count summary to Google Gemini; wait for that result. The supplied pitch counts are exact note-event evidence from audible non-drum tracks, not proof of tonal center. Consider a BPM change only when Gemini ties a clearly rushed/sluggish audible groove to a specific small tempo adjustment. Consider a key/scale change only when the exact pitch profile supports a coherent alternative; never infer a precise key from audio adjectives alone. Preserve explicit user-fixed settings. If a justified setting change is suggested, apply it with one focused set_project_settings command and review the updated excerpt once more. If another actionable issue remains, make at most one additional focused Studio edit and re-review once. Do not claim the beat was heard, balanced, or professionally polished if review was declined, unavailable, or not successful.',
+      'For factual DAW questions use research tools and summarize their evidence. Generate SFX or speech only when the user explicitly requests an audio asset.',
+      'Use save_project and export_stem only when the user explicitly asks to save or export; a successful export acknowledgement means the browser requested a download, not that the user has confirmed the file was written. Start playback only when the user asks to hear the result.',
       'Use durable memory only for stable preferences or facts the user explicitly wants remembered; never save secrets.',
     ].join('\n'),
     tools: {
@@ -299,6 +317,7 @@ export function createProducerAgent(options: {
       inspect_studio: inspectStudio,
       inspect_studio_notes: inspectStudioNotes,
       apply_studio_command: applyStudioCommand,
+      review_studio_audio: reviewStudioAudio,
     },
     toolsContext: {
       save_studio_guide: toolsContext,

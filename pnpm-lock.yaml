@@ -293,6 +293,9 @@ importers:
 
   packages/ai-services:
     dependencies:
+      '@ai-sdk/google':
+        specifier: ^4.0.146
+        version: 4.0.146(zod@3.25.76)
       '@ai-sdk/openai':
         specifier: latest
         version: 4.0.141(zod@3.25.76)
@@ -333,6 +336,9 @@ importers:
       typescript:
         specifier: ^5.8.0
         version: 5.9.3
+      vitest:
+        specifier: ^3.1.0
+        version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)
 
   packages/audio-engine:
     dependencies:
@@ -462,6 +468,12 @@ packages:
 
   '@ai-sdk/gateway@4.0.169':
     resolution: {integrity: sha512-kmhZXPQdMI4cAFL7S8BCJ2O2jlVmbbhzLqg4gGbdhfGXc3mT32fx/VjMZSZxqvjcXi5t+rag57mpkSKP5os7ew==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/google@4.0.146':
+    resolution: {integrity: sha512-h22lj7+8QzFM7HJFYUO1BzrhEWx7CPtKdbVystC/7LNEx9tEiUujo/RI3nXCvDmK+8GPewXUfedJxMcMSJgqmA==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -4211,6 +4223,12 @@ snapshots:
       '@ai-sdk/provider': 4.0.41
       '@ai-sdk/provider-utils': 5.0.93(zod@3.25.76)
       '@vercel/oidc': 3.2.0
+      zod: 3.25.76
+
+  '@ai-sdk/google@4.0.146(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.43
+      '@ai-sdk/provider-utils': 5.0.96(zod@3.25.76)
       zod: 3.25.76
 
   '@ai-sdk/mcp@2.0.116(zod@3.25.76)':

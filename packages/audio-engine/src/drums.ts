@@ -1,14 +1,34 @@
 import type { DrumKitPatch, DrumPadConfig, DrumVoiceType } from '@velodeck/shared';
 
-function createNoiseBuffer(ctx: BaseAudioContext, durationSec: number): AudioBuffer {
+const NOISE_BUFFER_SECONDS = 4;
+const noiseBuffers = new WeakMap<BaseAudioContext, AudioBuffer>();
+
+function getNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const cached = noiseBuffers.get(ctx);
+  if (cached) return cached;
+
   const sampleRate = ctx.sampleRate;
-  const length = Math.max(1, Math.floor(sampleRate * durationSec));
+  const length = Math.max(1, Math.floor(sampleRate * NOISE_BUFFER_SECONDS));
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < length; i++) {
     data[i] = Math.random() * 2 - 1;
   }
+  noiseBuffers.set(ctx, buffer);
   return buffer;
+}
+
+function startNoiseSource(
+  ctx: BaseAudioContext,
+  source: AudioBufferSourceNode,
+  startTime: number,
+  decaySec: number,
+): void {
+  const buffer = getNoiseBuffer(ctx);
+  source.buffer = buffer;
+  const maxOffset = Math.max(0, buffer.duration - decaySec - 0.02);
+  source.start(startTime, Math.random() * maxOffset);
+  source.stop(startTime + decaySec + 0.01);
 }
 
 const DEFAULT_PAD_MAP: Record<number, DrumPadConfig> = {
@@ -68,7 +88,6 @@ export function triggerDrumHit(
 
   if (pad.voice === 'snare' || pad.voice === 'clap') {
     const noise = ctx.createBufferSource();
-    noise.buffer = createNoiseBuffer(ctx, decaySec);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(
@@ -84,8 +103,7 @@ export function triggerDrumHit(
     noise.connect(filter);
     filter.connect(nGain);
     nGain.connect(destination);
-    noise.start(startTime);
-    noise.stop(startTime + decaySec + 0.01);
+    startNoiseSource(ctx, noise, startTime, decaySec);
 
     if (pad.voice === 'snare') {
       const body = ctx.createOscillator();
@@ -106,7 +124,6 @@ export function triggerDrumHit(
 
   // Closed Hat / Open Hat / Perc
   const noise = ctx.createBufferSource();
-  noise.buffer = createNoiseBuffer(ctx, decaySec);
   const hp = ctx.createBiquadFilter();
   hp.type = 'highpass';
   hp.frequency.setValueAtTime(
@@ -121,6 +138,5 @@ export function triggerDrumHit(
   noise.connect(hp);
   hp.connect(gain);
   gain.connect(destination);
-  noise.start(startTime);
-  noise.stop(startTime + decaySec + 0.01);
+  startNoiseSource(ctx, noise, startTime, decaySec);
 }

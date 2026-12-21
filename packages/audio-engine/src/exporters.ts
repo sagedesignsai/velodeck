@@ -57,6 +57,42 @@ export function encodeWavFromAudioBuffer(buffer: AudioBuffer): Blob {
   return new Blob([arrayBuffer], { type: 'audio/wav' });
 }
 
+export interface AudioPreviewMetrics {
+  peakDb: number;
+  rmsDb: number;
+  clippedPercent: number;
+}
+
+export function measureAudioBuffer(buffer: AudioBuffer): AudioPreviewMetrics {
+  let peak = 0;
+  let sumSquares = 0;
+  let clippedSamples = 0;
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
+    buffer.getChannelData(channel),
+  );
+  const sampleCount = channels.reduce((count, samples) => count + samples.length, 0);
+
+  for (const samples of channels) {
+    for (const sample of samples) {
+      const magnitude = Math.abs(sample);
+      peak = Math.max(peak, magnitude);
+      sumSquares += sample * sample;
+      if (magnitude >= 0.999) clippedSamples++;
+    }
+  }
+
+  const rms = sampleCount > 0 ? Math.sqrt(sumSquares / sampleCount) : 0;
+  const toDb = (value: number) => (value > 0 ? 20 * Math.log10(value) : -120);
+  return {
+    peakDb: Number(toDb(peak).toFixed(1)),
+    rmsDb: Number(toDb(rms).toFixed(1)),
+    clippedPercent:
+      sampleCount > 0
+        ? Number(((clippedSamples / sampleCount) * 100).toFixed(3))
+        : 0,
+  };
+}
+
 /**
  * Renders a soloed PlayableTrack offline at 48kHz stereo via OfflineAudioContext.
  */
@@ -110,6 +146,93 @@ export async function renderTrackOffline(
   }
 
   return ctx.startRendering();
+}
+
+/**
+ * Renders a bounded stereo preview of the current project in the browser.
+ * Per-track effects, mute/solo, and the master gain are included.
+ */
+export async function renderProjectOffline(
+  tracks: readonly PlayableTrack[],
+  bpm: number,
+  bars = 8,
+  masterVolume = 0.85,
+  sampleRate = 24_000,
+  startBar = 1,
+): Promise<AudioBuffer> {
+  if (!Number.isInteger(bars) || bars < 1 || bars > 8) {
+    throw new RangeError('Audio review previews must contain 1–8 bars.');
+  }
+  if (!Number.isInteger(startBar) || startBar < 1 || startBar > 64) {
+    throw new RangeError('Audio review start bar must be between 1 and 64.');
+  }
+  if (!Number.isFinite(bpm) || bpm < 40 || bpm > 240) {
+    throw new RangeError('BPM must be between 40 and 240.');
+  }
+
+  const startBeat = (startBar - 1) * 4;
+  const endBeat = startBeat + bars * 4;
+  const hasSolo = tracks.some((track) => track.solo && !track.muted);
+  const audibleTracks = tracks.filter(
+    (track) => !track.muted && (!hasSolo || track.solo),
+  );
+  const renderedTracks = await Promise.all(
+    audibleTracks.map((track) => {
+      const notes = expandArrangementNotes(track.notes, track.arrangementClips)
+        .filter(
+          (note) =>
+            note.startBeat < endBeat &&
+            note.startBeat + note.durationBeats > startBeat,
+        )
+        .map((note) => {
+          const clippedStart = Math.max(startBeat, note.startBeat);
+          const clippedEnd = Math.min(
+            endBeat,
+            note.startBeat + note.durationBeats,
+          );
+          return {
+            ...note,
+            startBeat: clippedStart - startBeat,
+            durationBeats: clippedEnd - clippedStart,
+          };
+        });
+      return renderTrackOffline(
+        { ...track, notes, arrangementClips: undefined },
+        bpm,
+        bars,
+        sampleRate,
+      );
+    }),
+  );
+
+  const length = Math.max(
+    Math.ceil((bars * 4 * 60) / bpm * sampleRate) + sampleRate,
+    ...renderedTracks.map((buffer) => buffer.length),
+  );
+  const left = new Float32Array(length);
+  const right = new Float32Array(length);
+  const masterGain = Math.max(0, Math.min(1, masterVolume));
+
+  for (const buffer of renderedTracks) {
+    const sourceLeft = buffer.getChannelData(0);
+    const sourceRight = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : sourceLeft;
+    const frameCount = Math.min(length, buffer.length);
+    for (let frame = 0; frame < frameCount; frame++) {
+      left[frame] += sourceLeft[frame]! * masterGain;
+      right[frame] += sourceRight[frame]! * masterGain;
+    }
+  }
+
+  return {
+    numberOfChannels: 2,
+    sampleRate,
+    length,
+    getChannelData: (channel: number) => {
+      if (channel === 0) return left;
+      if (channel === 1) return right;
+      throw new RangeError(`Audio preview channel ${channel} is unavailable.`);
+    },
+  } as AudioBuffer;
 }
 
 /**
