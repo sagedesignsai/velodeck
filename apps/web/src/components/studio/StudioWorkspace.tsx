@@ -81,10 +81,19 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 
 export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {}) {
   const router = useRouter();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isPending: isAuthPending } = useAuth();
   const isGuest = !isAuthenticated;
   const projectId = useStudioStore((s) => s.projectId);
 
+  const [projectLoadState, setProjectLoadState] = useState<{
+    projectId: string | null;
+    status: 'loading' | 'ready' | 'error';
+    message?: string;
+  }>(() =>
+    initialProjectId
+      ? { projectId: initialProjectId, status: 'loading' }
+      : { projectId: null, status: 'ready' },
+  );
   const [lens, setLens] = useState<StudioLens>('arrange');
   const [aiOpen, setAiOpen] = useState(false);
   const [mobileRackOpen, setMobileRackOpen] = useState(false);
@@ -109,134 +118,176 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
 
   // Load DB-backed project when initialProjectId is provided
   useEffect(() => {
-    if (!initialProjectId || !isAuthenticated) return;
+    if (!initialProjectId) {
+      setProjectLoadState({ projectId: null, status: 'ready' });
+      return;
+    }
+    if (isAuthPending) return;
+    if (!isAuthenticated) {
+      setProjectLoadState({
+        projectId: initialProjectId,
+        status: 'error',
+        message: 'Sign in to open this saved project.',
+      });
+      return;
+    }
+
     let cancelled = false;
+    setProjectLoadState({ projectId: initialProjectId, status: 'loading' });
 
     async function loadProject() {
-      const res = await fetch(`/api/projects/${initialProjectId}`, {
-        headers: { ...getAuthHeaders() },
-      });
-      if (!res.ok || cancelled) return;
-      const data = (await res.json()) as {
-        project: {
-          id: string;
-          title: string;
-          targetDaw: TargetDaw;
-          bpm: number;
-          loopBars: number;
-          musicalKey: string;
-          scale: string;
-        };
-        artifacts: Array<{
-          id: string;
-          packId: string;
-          trackRole: TrackRole;
-          bars: number;
-          fileName: string;
-          previewNotes: PreviewNote[];
-          synthPatch?: SynthPatch | DrumKitPatch | null;
-          dawMappingMeta?: {
-            trackName?: string;
-            volume?: number;
-            arrangementClips?: unknown;
-            effects?: unknown;
-            scaleOverride?: unknown;
-          };
-        }>;
-        guide: { steps: StudioGuideStep[] } | null;
-        chatSession: { id: string; activeStreamId: string | null } | null;
-        messages: Array<{
-          id: string;
-          role: 'user' | 'assistant';
-          parts: unknown[];
-          createdAt?: string;
-        }>;
-      };
-      if (cancelled || !data.project) return;
-      setChatSessionId(data.chatSession?.id ?? `velodeck:${data.project.id}`);
-      setLoadedChatMessages(
-        data.messages.map((message) => ({
-          id: message.id,
-          role: message.role,
-          parts: message.parts,
-          ...(message.createdAt
-            ? { metadata: { createdAt: message.createdAt } }
-            : {}),
-        })) as UIMessage[],
-      );
-      const sessionsResponse = await fetch(
-        `/api/projects/${data.project.id}/chat-sessions`,
-        { headers: { ...getAuthHeaders() } },
-      );
-      if (sessionsResponse.ok && !cancelled) {
-        const sessionsData = (await sessionsResponse.json()) as {
-          sessions: Array<{
+      try {
+        const res = await fetch(`/api/projects/${initialProjectId}`, {
+          headers: { ...getAuthHeaders() },
+        });
+        if (!res.ok) {
+          throw new Error(
+            res.status === 404
+              ? 'This project was not found or you do not have access to it.'
+              : `Project loading failed (${res.status}).`,
+          );
+        }
+        const data = (await res.json()) as {
+          project: {
             id: string;
             title: string;
-            updatedAt: string;
-            activeStreamId: string | null;
+            targetDaw: TargetDaw;
+            bpm: number;
+            loopBars: number;
+            musicalKey: string;
+            scale: string;
+          };
+          artifacts: Array<{
+            id: string;
+            packId: string;
+            trackRole: TrackRole;
+            bars: number;
+            fileName: string;
+            previewNotes: PreviewNote[];
+            synthPatch?: SynthPatch | DrumKitPatch | null;
+            dawMappingMeta?: {
+              trackName?: string;
+              volume?: number;
+              arrangementClips?: unknown;
+              effects?: unknown;
+              scaleOverride?: unknown;
+            };
+          }>;
+          guide: { steps: StudioGuideStep[] } | null;
+          chatSession: { id: string; activeStreamId: string | null } | null;
+          messages: Array<{
+            id: string;
+            role: 'user' | 'assistant';
+            parts: unknown[];
+            createdAt?: string;
           }>;
         };
-        setChatSessions(sessionsData.sessions);
+        if (cancelled) return;
+        if (!data.project || data.project.id !== initialProjectId) {
+          throw new Error('The requested project could not be loaded.');
+        }
+
+        // Group by latest packId. An empty artifact list is a valid blank project.
+        const latestPackId = data.artifacts[0]?.packId;
+        const latestArtifacts = latestPackId
+          ? data.artifacts.filter((a) => a.packId === latestPackId)
+          : [];
+
+        const loadedTracks: SandboxTrackPreset[] = latestArtifacts.map((a) => {
+          const isDrum = a.trackRole === 'drums';
+          const parsedClips = ArrangementClipSchema.array().safeParse(
+            a.dawMappingMeta?.arrangementClips,
+          );
+          const parsedEffects = TrackEffectSchema.array().safeParse(
+            a.dawMappingMeta?.effects,
+          );
+          const parsedScaleOverride = TrackScaleOverrideSchema.safeParse(
+            a.dawMappingMeta?.scaleOverride,
+          );
+          return {
+            id: a.id,
+            name: a.dawMappingMeta?.trackName ?? a.fileName.replace(/\.mid$/i, ''),
+            role: a.trackRole,
+            fileName: a.fileName,
+            bars: a.bars,
+            volume: a.dawMappingMeta?.volume ?? 0.85,
+            muted: false,
+            solo: false,
+            notes: a.previewNotes ?? [],
+            ...(parsedClips.success ? { arrangementClips: parsedClips.data } : {}),
+            ...(parsedEffects.success ? { effects: parsedEffects.data } : {}),
+            ...(parsedScaleOverride.success
+              ? { scaleOverride: parsedScaleOverride.data }
+              : {}),
+            ...(isDrum
+              ? { drumKit: (a.synthPatch as DrumKitPatch) ?? undefined }
+              : { synthPatch: (a.synthPatch as SynthPatch) ?? undefined }),
+          };
+        });
+
+        hydrateProject({
+          projectId: data.project.id,
+          title: data.project.title,
+          targetDaw: data.project.targetDaw,
+          bpm: data.project.bpm,
+          loopBars: data.project.loopBars,
+          musicalKey: data.project.musicalKey,
+          scale: data.project.scale,
+          tracks: loadedTracks,
+          guideSteps: data.guide?.steps ?? [],
+          isSandbox: false,
+        });
+        setChatSessionId(data.chatSession?.id ?? `velodeck:${data.project.id}`);
+        setLoadedChatMessages(
+          data.messages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            parts: message.parts,
+            ...(message.createdAt
+              ? { metadata: { createdAt: message.createdAt } }
+              : {}),
+          })) as UIMessage[],
+        );
+        setProjectLoadState({ projectId: initialProjectId, status: 'ready' });
+
+        // Chat session listing is supplemental and must not block Studio hydration.
+        try {
+          const sessionsResponse = await fetch(
+            `/api/projects/${data.project.id}/chat-sessions`,
+            { headers: { ...getAuthHeaders() } },
+          );
+          if (sessionsResponse.ok && !cancelled) {
+            const sessionsData = (await sessionsResponse.json()) as {
+              sessions: Array<{
+                id: string;
+                title: string;
+                updatedAt: string;
+                activeStreamId: string | null;
+              }>;
+            };
+            setChatSessions(sessionsData.sessions);
+          }
+        } catch {
+          // Keep the project usable if chat-session history is temporarily unavailable.
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setProjectLoadState({
+          projectId: initialProjectId ?? null,
+          status: 'error',
+          message:
+            error instanceof Error
+              ? error.message
+              : 'The Studio project could not be loaded.',
+        });
       }
-
-      // Group by latest packId
-      const latestPackId = data.artifacts[0]?.packId;
-      const latestArtifacts = latestPackId
-        ? data.artifacts.filter((a) => a.packId === latestPackId)
-        : [];
-
-      const loadedTracks: SandboxTrackPreset[] = latestArtifacts.map((a) => {
-        const isDrum = a.trackRole === 'drums';
-        const parsedClips = ArrangementClipSchema.array().safeParse(
-          a.dawMappingMeta?.arrangementClips,
-        );
-        const parsedEffects = TrackEffectSchema.array().safeParse(
-          a.dawMappingMeta?.effects,
-        );
-        const parsedScaleOverride = TrackScaleOverrideSchema.safeParse(
-          a.dawMappingMeta?.scaleOverride,
-        );
-        return {
-          id: a.id,
-          name: a.dawMappingMeta?.trackName ?? a.fileName.replace(/\.mid$/i, ''),
-          role: a.trackRole,
-          fileName: a.fileName,
-          bars: a.bars,
-          volume: a.dawMappingMeta?.volume ?? 0.85,
-          muted: false,
-          solo: false,
-          notes: a.previewNotes ?? [],
-          ...(parsedClips.success ? { arrangementClips: parsedClips.data } : {}),
-          ...(parsedEffects.success ? { effects: parsedEffects.data } : {}),
-          ...(parsedScaleOverride.success
-            ? { scaleOverride: parsedScaleOverride.data }
-            : {}),
-          ...(isDrum
-            ? { drumKit: (a.synthPatch as DrumKitPatch) ?? undefined }
-            : { synthPatch: (a.synthPatch as SynthPatch) ?? undefined }),
-        };
-      });
-
-      hydrateProject({
-        projectId: data.project.id,
-        title: data.project.title,
-        targetDaw: data.project.targetDaw,
-        bpm: data.project.bpm,
-        loopBars: data.project.loopBars,
-        musicalKey: data.project.musicalKey,
-        scale: data.project.scale,
-        tracks: loadedTracks,
-        guideSteps: data.guide?.steps ?? [],
-        isSandbox: false,
-      });
     }
 
     void loadProject();
     return () => {
       cancelled = true;
     };
-  }, [initialProjectId, isAuthenticated, hydrateProject]);
+  }, [initialProjectId, isAuthenticated, isAuthPending, hydrateProject]);
 
   async function handleStartNewChatSession() {
     if (isGuest) {
@@ -453,6 +504,39 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [togglePlay]);
+
+  if (
+    initialProjectId &&
+    (projectLoadState.projectId !== initialProjectId ||
+      projectLoadState.status !== 'ready')
+  ) {
+    const loadError =
+      projectLoadState.projectId === initialProjectId &&
+      projectLoadState.status === 'error';
+
+    return (
+      <div className="flex h-full min-h-0 w-full items-center justify-center bg-studio-bg px-6 text-studio-fg">
+        <div className="max-w-md space-y-3 text-center">
+          <h1 className="font-display text-xl font-semibold">
+            {loadError ? 'Could not open project' : 'Loading project…'}
+          </h1>
+          <p className="text-sm leading-6 text-studio-muted" role={loadError ? 'alert' : 'status'}>
+            {loadError
+              ? projectLoadState.message ?? 'The project could not be loaded.'
+              : 'Loading the saved Studio state. The demo arrangement will not be shown as a fallback.'}
+          </p>
+          {loadError && (
+            <Link
+              href="/projects"
+              className={buttonVariants({ variant: 'outline', className: 'mt-2' })}
+            >
+              Back to projects
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-studio-bg text-studio-fg">

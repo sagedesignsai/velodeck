@@ -8,15 +8,20 @@ import {
   type ReactNode,
 } from 'react';
 import { useChat } from '@ai-sdk/react';
+import { useRouter } from 'next/navigation';
 import {
   convertFileListToFileUIParts,
   DefaultChatTransport,
+  lastAssistantMessageIsCompleteWithToolCalls,
   type FileUIPart,
+  type UIDataTypes,
   type UIMessage,
 } from 'ai';
 import type {
   PreviewNote,
   SandboxTrackPreset,
+  StudioCommand,
+  StudioCommandResult,
   StudioGuideStep,
   SynthPatch,
   TrackRole,
@@ -69,6 +74,21 @@ import {
 } from '@velodeck/ui/components/popover';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { getAuthHeaders } from '@/lib/auth-client';
+import type { ProducerUITools } from '@/lib/agent';
+import {
+  createStudioSnapshot,
+  executeStudioCommand,
+  executeStudioNotesInspection,
+  planStudioCommandExecution,
+  rememberStudioCommandReceipt,
+  resolveStudioCommandReceipt,
+} from '@/lib/ai/studio-commands';
+import { executeStudioDeliveryCommand } from '@/lib/ai/studio-delivery';
+import {
+  StudioCommandResultSchema,
+  StudioNotesInspectionResultSchema,
+} from '@velodeck/shared';
+import type { StudioNotesInspectionResult } from '@velodeck/shared';
 import { TRACK_COLOR_MAP } from './track-colors';
 
 interface AiCoProducerPanelProps {
@@ -272,6 +292,8 @@ export function AiCoProducerPanel({
   onSelectSession,
   onSessionTitleChange,
 }: AiCoProducerPanelProps) {
+  type ProducerChatMessage = UIMessage<unknown, UIDataTypes, ProducerUITools>;
+  const router = useRouter();
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<FileUIPart[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -284,6 +306,14 @@ export function AiCoProducerPanel({
   const [pendingTracks, setPendingTracks] = useState<SandboxTrackPreset[]>([]);
   const [applyMode, setApplyMode] = useState<'add' | 'replace'>('add');
   const [previousTracks, setPreviousTracks] = useState<SandboxTrackPreset[] | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<{
+    toolCallId: string;
+    sessionId: string;
+    projectId: string;
+    input: unknown;
+    description: string;
+    command: StudioCommand;
+  } | null>(null);
 
   const projectId = useStudioStore((s) => s.projectId);
   const targetDaw = useStudioStore((s) => s.targetDaw);
@@ -292,8 +322,6 @@ export function AiCoProducerPanel({
   const scale = useStudioStore((s) => s.scale);
   const checkpoints = useStudioStore((s) => s.checkpoints);
   const restoreCheckpoint = useStudioStore((s) => s.restoreCheckpoint);
-  const patchSynthPreset = useStudioStore((s) => s.patchSynthPreset);
-  const patchBarRange = useStudioStore((s) => s.patchBarRange);
   const setTracks = useStudioStore((s) => s.setTracks);
   const setGuideSteps = useStudioStore((s) => s.setGuideSteps);
   const tracks = useStudioStore((s) => s.tracks);
@@ -301,6 +329,9 @@ export function AiCoProducerPanel({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const loadedSessionIdRef = useRef<string | null>(null);
   const localMessageTimesRef = useRef(new Map<string, number>());
+  const commandReceiptsRef = useRef(
+    new Map<string, { input: unknown; result: StudioCommandResult }>(),
+  );
 
   const {
     messages,
@@ -310,9 +341,10 @@ export function AiCoProducerPanel({
     status,
     error,
     regenerate,
-  } = useChat({
+    addToolOutput,
+  } = useChat<ProducerChatMessage>({
     id: sessionId,
-    messages: initialMessages,
+    messages: initialMessages as ProducerChatMessage[],
     resume: !isGuest && initialMessages.length > 0,
     transport: new DefaultChatTransport({
       api: '/api/chat',
@@ -328,13 +360,136 @@ export function AiCoProducerPanel({
         },
         guestMessageCount: guestTurns,
       },
+      prepareSendMessagesRequest: async ({ id, messages: chatMessages, body, trigger, messageId }) => ({
+        body: {
+          ...body,
+          id,
+          messages: chatMessages,
+          trigger,
+          messageId,
+          studioSnapshot: createStudioSnapshot(useStudioStore.getState()),
+        },
+      }),
     }),
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    onToolCall: ({ toolCall }) => {
+      if (toolCall.dynamic) return;
+
+      if (toolCall.toolName === 'inspect_studio_notes') {
+        let inspection: StudioNotesInspectionResult;
+        try {
+          inspection = executeStudioNotesInspection(toolCall.input);
+        } catch {
+          inspection = {
+            success: false,
+            code: 'invalid_state',
+            message: 'The live note inspection could not be executed.',
+          };
+        }
+        const validatedInspection = StudioNotesInspectionResultSchema.safeParse(inspection);
+        addToolOutput({
+          tool: 'inspect_studio_notes',
+          toolCallId: toolCall.toolCallId,
+          output: validatedInspection.success ? validatedInspection.data : inspection,
+        });
+        return;
+      }
+
+      if (toolCall.toolName !== 'apply_studio_command') return;
+      const input = toolCall.input;
+      const command = input.command;
+      const receipt = resolveStudioCommandReceipt({
+        toolCallId: toolCall.toolCallId,
+        sessionId,
+        input,
+        cache: commandReceiptsRef.current,
+        storage: typeof sessionStorage !== 'undefined' ? sessionStorage : undefined,
+      });
+      if (receipt) {
+        commandReceiptsRef.current.set(toolCall.toolCallId, receipt);
+        addToolOutput({
+          tool: 'apply_studio_command',
+          toolCallId: toolCall.toolCallId,
+          output: receipt.result,
+        });
+        return;
+      }
+
+      const finishCommand = (result: StudioCommandResult) => {
+        const validated = StudioCommandResultSchema.safeParse(result);
+        const output = validated.success ? validated.data : result;
+        rememberStudioCommandReceipt({
+          toolCallId: toolCall.toolCallId,
+          sessionId,
+          receipt: { input, result: output },
+          cache: commandReceiptsRef.current,
+          storage: typeof sessionStorage !== 'undefined' ? sessionStorage : undefined,
+        });
+        addToolOutput({
+          tool: 'apply_studio_command',
+          toolCallId: toolCall.toolCallId,
+          output,
+        });
+      };
+
+      const plan = planStudioCommandExecution(command);
+      if (plan.kind === 'invalid') {
+        finishCommand({
+          success: false,
+          action: 'unknown',
+          code: 'invalid_state',
+          message: 'The requested Studio command did not pass validation.',
+        });
+        return;
+      }
+      if (plan.kind === 'delivery') {
+        void executeStudioDeliveryCommand(command, {
+          isGuest,
+          onRequireAuth,
+          onProjectCreated: (createdProjectId) => {
+            router.push(`/studio/${createdProjectId}`);
+          },
+        }).then(finishCommand, () =>
+          finishCommand({
+            success: false,
+            action: plan.command!.action,
+            code: 'execution_failed',
+            message: 'The Studio delivery workflow failed before completing.',
+          }),
+        );
+        return;
+      }
+      if (plan.kind === 'approval') {
+        setPendingApproval({
+          toolCallId: toolCall.toolCallId,
+          sessionId,
+          projectId: useStudioStore.getState().projectId,
+          input,
+          description: plan.description ?? 'Apply a destructive Studio change',
+          command: plan.command!,
+        });
+        return;
+      }
+
+      let result: StudioCommandResult;
+      try {
+        result = executeStudioCommand(command);
+      } catch {
+        result = {
+          success: false,
+          action: plan.command!.action,
+          code: 'execution_failed',
+          message: 'The Studio command could not be executed.',
+        };
+      }
+      finishCommand(result);
+    },
   });
 
   useEffect(() => {
     if (loadedSessionIdRef.current === sessionId) return;
     loadedSessionIdRef.current = sessionId;
-    setMessages(initialMessages);
+    setMessages(initialMessages as ProducerChatMessage[]);
   }, [initialMessages, sessionId, setMessages]);
 
   useEffect(() => {
@@ -358,9 +513,10 @@ export function AiCoProducerPanel({
     setAttachmentError(null);
     setEditingMessageId(null);
     setEditingText('');
+    setPendingApproval(null);
   }, [sessionId]);
 
-  // Sync live tool outputs (patch_synth_preset, patch_bar_range) into Zustand store
+  // Sync live tool outputs into the Zustand store
   useEffect(() => {
     for (const msg of messages) {
       if (msg.role !== 'assistant') continue;
@@ -373,18 +529,7 @@ export function AiCoProducerPanel({
         const output = part.output as Record<string, unknown> | undefined;
         if (!output) continue;
 
-        if (partType === 'tool-patch_synth_preset' && output.trackId && output.synthPatch) {
-          appliedToolIdsRef.current.add(toolCallId);
-          patchSynthPreset(String(output.trackId), output.synthPatch as SynthPatch);
-        } else if (partType === 'tool-patch_bar_range' && output.trackId && Array.isArray(output.notes)) {
-          appliedToolIdsRef.current.add(toolCallId);
-          patchBarRange(
-            String(output.trackId),
-            Number(output.barStart ?? 1),
-            Number(output.barEnd ?? 4),
-            output.notes as PreviewNote[],
-          );
-        } else if (partType.startsWith('tool-generate_') && Array.isArray(output.previewStems)) {
+        if (partType.startsWith('tool-generate_') && Array.isArray(output.previewStems)) {
           appliedToolIdsRef.current.add(toolCallId);
           const stems = output.previewStems as Array<{
             trackRole: TrackRole;
@@ -412,7 +557,55 @@ export function AiCoProducerPanel({
         }
       }
     }
-  }, [messages, patchBarRange, patchSynthPreset, setGuideSteps, setTracks]);
+  }, [messages, setGuideSteps, setTracks]);
+
+  function resolvePendingApproval(approved: boolean) {
+    const pending = pendingApproval;
+    if (!pending) return;
+    if (pending.sessionId !== sessionId) return;
+    setPendingApproval(null);
+    let result: StudioCommandResult;
+    if (pending.projectId !== useStudioStore.getState().projectId) {
+      result = {
+        success: false,
+        action: pending.command.action,
+        code: 'invalid_state',
+        message: 'The Studio project changed while approval was pending. Nothing was changed.',
+      };
+    } else if (!approved) {
+      result = {
+        success: false,
+        action: pending.command.action,
+        code: 'approval_denied',
+        message: 'The user declined this change; the Studio was not modified.',
+      };
+    } else {
+      try {
+        result = executeStudioCommand(pending.command, { approvalGranted: true });
+      } catch {
+        result = {
+          success: false,
+          action: pending.command.action,
+          code: 'execution_failed',
+          message: 'The approved Studio command could not be executed.',
+        };
+      }
+    }
+    const validated = StudioCommandResultSchema.safeParse(result);
+    const output = validated.success ? validated.data : result;
+    rememberStudioCommandReceipt({
+      toolCallId: pending.toolCallId,
+      sessionId,
+      receipt: { input: pending.input, result: output },
+      cache: commandReceiptsRef.current,
+      storage: typeof sessionStorage !== 'undefined' ? sessionStorage : undefined,
+    });
+    addToolOutput({
+      tool: 'apply_studio_command',
+      toolCallId: pending.toolCallId,
+      output,
+    });
+  }
 
   const isLoading = status === 'submitted' || status === 'streaming';
   const statusLabel =
@@ -1055,6 +1248,44 @@ export function AiCoProducerPanel({
               <RefreshCw className="mr-1.5 size-3" /> Retry
             </Button>
           )}
+        </div>
+      )}
+
+      {pendingApproval && (
+        <div
+          role="alertdialog"
+          aria-label="Approve Studio change"
+          className="mx-4 mb-3 rounded-md border border-amber-500/40 bg-amber-500/[0.08] p-3"
+        >
+          <div className="mb-2 flex items-start gap-2 text-xs font-semibold text-studio-fg">
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+            <div className="min-w-0">
+              Approve this Studio change
+              <p className="mt-1 font-normal leading-5 text-studio-muted">
+                {pendingApproval.description}. Approving applies it now and reports the
+                verified result; declining leaves the Studio unchanged.
+              </p>
+            </div>
+          </div>
+          <div className="flex justify-end gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-[11px]"
+              onClick={() => resolvePendingApproval(false)}
+            >
+              <X className="mr-1 size-3" />
+              Decline
+            </Button>
+            <Button
+              size="sm"
+              className="h-7 px-2 text-[11px]"
+              onClick={() => resolvePendingApproval(true)}
+            >
+              <Check className="mr-1 size-3" />
+              Approve change
+            </Button>
+          </div>
         </div>
       )}
 

@@ -1,4 +1,5 @@
 import {
+  InferUITools,
   ToolLoopAgent,
   isStepCount,
   tool,
@@ -14,9 +15,13 @@ import {
 } from '@velodeck/ai-services';
 import { z } from 'zod';
 import {
-  BarSliceEditSchema,
   StudioGuideStepSchema,
-  SynthPatchSchema,
+  StudioCommandToolInputSchema,
+  StudioCommandResultSchema,
+  StudioNotesInspectionResultSchema,
+  StudioNotesInspectionSchema,
+  StudioSnapshotSchema,
+  type StudioSnapshot,
   type ProjectContext,
 } from '@velodeck/shared';
 import type { VeloDeckDb } from '@/db';
@@ -38,6 +43,7 @@ export interface LocalToolsContext {
   userId: string;
   projectId: string;
   isGuest: boolean;
+  studioSnapshot?: StudioSnapshot;
 }
 
 const LocalContextSchema = z.object({
@@ -45,6 +51,7 @@ const LocalContextSchema = z.object({
   userId: z.string(),
   projectId: z.string(),
   isGuest: z.boolean(),
+  studioSnapshot: StudioSnapshotSchema.optional(),
 });
 
 async function persistGeneratedMidiStems(
@@ -164,27 +171,6 @@ export function createProducerAgent(options: {
     },
   });
 
-  const patchSynthPreset = tool({
-    description:
-      'Return an updated declarative SynthPatch JSON for a track in the browser WebAudio engine.',
-    inputSchema: z.object({
-      trackId: z.string(),
-      synthPatch: SynthPatchSchema,
-    }),
-    execute: async ({ trackId, synthPatch }) => {
-      return { applied: true, trackId, synthPatch };
-    },
-  });
-
-  const patchBarRange = tool({
-    description:
-      'Replace notes within a specific bar range (e.g., Bars 5-8) for lasso-to-edit workflows.',
-    inputSchema: BarSliceEditSchema,
-    execute: async (edit) => {
-      return { patched: true, ...edit };
-    },
-  });
-
   const memory = tool({
     description:
       'Read or manage durable user memory. Use view to list/read files, search to recall a saved preference, recall to search previous conversations, and create/update to save stable user preferences or project facts. Never store secrets.',
@@ -221,6 +207,40 @@ export function createProducerAgent(options: {
       }
       return writeMemoryFile(ctx.db, ctx.userId, path, content, action);
     },
+  });
+
+  const inspectStudio = tool({
+    description:
+      'Inspect the live Studio state: project settings (tempo, key, scale, loop length, target DAW, playhead), tracks with volume/mute/solo/macros/effects/patches, arrangement clips, note counts, and the selected track/clip detail including its bounded note list and drum pads. Clip-detail notes use clip-local beats; track notes use timeline beats. Call before an edit whenever the current target or arrangement is unclear.',
+    inputSchema: z.object({}),
+    contextSchema: LocalContextSchema,
+    execute: async (_input, execOptions) => {
+      const ctx = (
+        execOptions as unknown as { toolsContext?: LocalToolsContext }
+      ).toolsContext;
+      if (!ctx?.studioSnapshot) {
+        return {
+          success: false,
+          code: 'studio_state_unavailable',
+          message: 'The current Studio state was not supplied by the client.',
+        };
+      }
+      return { success: true, snapshot: ctx.studioSnapshot };
+    },
+  });
+
+  const applyStudioCommand = tool({
+    description:
+      'Apply one typed edit to the live Studio. The browser validates the command, executes it against the store, verifies the result, and returns an acknowledgement: applied (success true), blocked (target_not_found/invalid_state/approval_required/approval_denied), or failed. Mixer: set_track_volume, set_track_mute, set_track_solo. Sound: set_track_macro, set_synth_patch, add/update/remove/move_track_effect, set_drum_pad. Arrangement: add_track, duplicate_track, add_clip, duplicate_clip, move_clip, trim_clip. Editing: select_target, edit_clip_notes (clip-local beats, expectedNoteCount guards staleness), edit_bar_range (timeline beats). History: undo_last_edit, redo_last_edit, restore_checkpoint (needs expectedLabel and approval). Settings/transport: set_project_settings (bpm/musicalKey/scale/loopBars/title/targetDaw), control_transport (play/stop/seek). Delivery: save_project, export_stem (midi or wav). Deletion and checkpoint restore require expected targets and return approval_required until the user approves them in the Studio panel.',
+    inputSchema: StudioCommandToolInputSchema,
+    outputSchema: StudioCommandResultSchema,
+  });
+
+  const inspectStudioNotes = tool({
+    description:
+      'Read live note-level detail for one track or clip directly from the browser Studio store: bounded notes plus note count, pitch range, and mean velocity. Pass clipId to read a clip pattern in clip-local beats, or barStart/barEnd to read timeline-beat notes for a bar window. Use this mid-conversation after select_target or after applied edits, because inspect_studio returns the snapshot captured when the chat request started.',
+    inputSchema: StudioNotesInspectionSchema,
+    outputSchema: StudioNotesInspectionResultSchema,
   });
 
   const researchTools = createResearchTools();
@@ -264,8 +284,9 @@ export function createProducerAgent(options: {
       `You are VeloDeck, an encouraging AI music co-producer helping beginners build tracks in ${projectContext.targetDaw}.`,
       `Current session lock: ${projectContext.bpm} BPM, Key ${projectContext.musicalKey} ${projectContext.scale} (${projectContext.timeSignature}).`,
       'Execution rules: only claim an action completed when its tool returned success; explain tool failures honestly; do not call tools unrelated to the request; keep calls focused and avoid repeating a completed call.',
+      'For browser Studio edits, inspect the live state when needed, use exact track, clip, effect, and pad targets from that state, and call apply_studio_command once per focused change. Prefer explicit-state commands (set_track_mute/set_track_solo) over toggles; use created IDs from command results for follow-up edits; include expected targets (expectedName, expectedStartBeat/expectedLengthBeats, expectedPatch, expectedEffect, expectedNoteCount, expectedMidiNote, expectedLabel) whenever the schema requires them. inspect_studio shows a bounded snapshot with per-track note summaries and undo/checkpoint availability; inspect_studio_notes reads current note content for one track or clip from the live store, so call it after select_target or applied edits when the snapshot detail is stale or aimed at another track. Deleting a track or clip and restoring a checkpoint return approval_required until the user approves them in the Studio panel; approval_denied means nothing changed, so offer an alternative instead of retrying. undo_last_edit and redo_last_edit run only when the snapshot shows canUndo/canRedo. save_project and export_stem run browser workflows: report a save or export only when the acknowledgement says so, and guest sessions are blocked with a sign-in prompt rather than a failure you should retry. Continue only after the client acknowledgement; if a target is missing or a command fails, explain that instead of claiming success.',
       'For a request to create or change music, first lock project parameters, then use the relevant MIDI generator. MIDI generation saves its stems automatically; explain whether the result was persisted or preview-only and do not ask the model to copy binary MIDI data between tools.',
-      'For factual DAW questions use research tools and summarize their evidence. Generate SFX or speech only when the user explicitly requests an audio asset.',
+      'Use save_project and export_stem only when the user explicitly asks to save or export; a successful export acknowledgement means the browser requested a download, not that the user has confirmed the file was written. Start playback only when the user asks to hear the result. For factual DAW questions use research tools and summarize their evidence. Generate SFX or speech only when the user explicitly requests an audio asset.',
       'Use durable memory only for stable preferences or facts the user explicitly wants remembered; never save secrets.',
     ].join('\n'),
     tools: {
@@ -274,13 +295,15 @@ export function createProducerAgent(options: {
       ...audioFxTools,
       ...speechTools,
       save_studio_guide: saveStudioGuide,
-      patch_synth_preset: patchSynthPreset,
-      patch_bar_range: patchBarRange,
       memory,
+      inspect_studio: inspectStudio,
+      inspect_studio_notes: inspectStudioNotes,
+      apply_studio_command: applyStudioCommand,
     },
     toolsContext: {
       save_studio_guide: toolsContext,
       memory: toolsContext,
+      inspect_studio: toolsContext,
     },
     prepareCall: async (callArgs) => {
       const { instructions } = callArgs;
@@ -311,3 +334,7 @@ export function createProducerAgent(options: {
     onEnd,
   });
 }
+
+export type ProducerUITools = InferUITools<
+  ReturnType<typeof createProducerAgent>['tools']
+>;

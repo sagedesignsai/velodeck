@@ -9,11 +9,13 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { ProjectContextSchema } from '@velodeck/shared';
+import { StudioSnapshotSchema } from '@velodeck/shared';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
 import { chatSessions, chatStreams, projects } from '@/db/schema';
 import { checkAiQuota, incrementAiUsage } from '@/lib/quota';
 import { createProducerAgent, type LocalToolsContext } from '@/lib/agent';
+import { resolveAgentProjectContext } from '@/lib/ai/project-context';
 import {
   finishChatStream,
   monitorChatStream,
@@ -21,7 +23,12 @@ import {
   registerChatStream,
   releaseChatStream,
 } from '@/lib/ai/streams';
-import { getOrCreateChatSession, loadChatMessages, persistChatMessages } from '@/lib/ai/sessions';
+import {
+  getOrCreateChatSession,
+  loadChatMessages,
+  persistChatMessages,
+  reconcileClientToolOutputs,
+} from '@/lib/ai/sessions';
 import { logChatError } from '@/lib/ai/errors';
 import { createGuestTurnCookie, readGuestTurnCount } from '@/lib/ai/guest-quota';
 
@@ -31,6 +38,7 @@ const ChatRequestSchema = z.object({
   id: z.string().min(1).max(160),
   messages: z.array(z.custom<UIMessage>()).min(1).max(100),
   projectContext: ProjectContextSchema,
+  studioSnapshot: StudioSnapshotSchema.optional(),
   guestMessageCount: z.number().int().min(0).optional(),
   trigger: z.enum(['submit-message', 'regenerate-message']).optional(),
   messageId: z.string().optional(),
@@ -108,6 +116,7 @@ export async function POST(req: Request) {
     id: requestedSessionId,
     messages: incomingMessages,
     projectContext: requestedProjectContext,
+    studioSnapshot,
     guestMessageCount = 0,
     trigger = 'submit-message',
     messageId,
@@ -160,15 +169,11 @@ export async function POST(req: Request) {
         );
       }
 
-      projectContext = {
-        ...requestedProjectContext,
-        id: ownedProject.id,
-        targetDaw: ownedProject.targetDaw,
-        bpm: ownedProject.bpm,
-        musicalKey: ownedProject.musicalKey,
-        scale: ownedProject.scale,
-        timeSignature: '4/4',
-      };
+      projectContext = resolveAgentProjectContext({
+        requested: requestedProjectContext,
+        stored: ownedProject,
+        snapshot: studioSnapshot,
+      });
       chatSession = await getOrCreateChatSession(db, {
         id: requestedSessionId,
         projectId: ownedProject.id,
@@ -229,6 +234,7 @@ export async function POST(req: Request) {
     userId,
     projectId: projectContext.id,
     isGuest,
+    studioSnapshot,
   };
 
   let validatedIncoming: UIMessage[];
@@ -261,11 +267,23 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
+  if (studioSnapshot && studioSnapshot.project.id !== projectContext.id) {
+    return Response.json(
+      {
+        error: 'The Studio state does not match this chat project. Refresh the Studio and try again.',
+        code: 'studio_state_mismatch',
+        retryable: true,
+        requestId,
+      },
+      { status: 409 },
+    );
+  }
 
   let originalMessages = validatedIncoming.slice(
     0,
     validatedIncoming.findIndex((message) => message.id === latestUserMessage.id) + 1,
   );
+  if (isGuest) originalMessages = validatedIncoming;
   if (!isGuest && db && chatSession) {
     try {
       const storedMessages = await loadChatMessages(db, chatSession.id);
@@ -275,7 +293,13 @@ export async function POST(req: Request) {
       const isNewUserMessage = !storedMessages.some(
         (message) => message.id === latestUserMessage.id,
       );
-      if (targetIndex >= 0 && trigger === 'regenerate-message') {
+      const reconciled = reconcileClientToolOutputs(storedMessages, validatedIncoming);
+      if (reconciled.changed.length > 0) {
+        await persistChatMessages(db, chatSession, reconciled.changed);
+      }
+      if (reconciled.changed.length > 0 && !isNewUserMessage) {
+        originalMessages = reconciled.messages;
+      } else if (targetIndex >= 0 && trigger === 'regenerate-message') {
         const target = storedMessages[targetIndex]!;
         originalMessages = storedMessages.slice(
           0,
@@ -316,6 +340,12 @@ export async function POST(req: Request) {
         { status: 503 },
       );
     }
+  }
+  if (isGuest) {
+    projectContext = resolveAgentProjectContext({
+      requested: requestedProjectContext,
+      snapshot: studioSnapshot,
+    });
   }
 
   try {

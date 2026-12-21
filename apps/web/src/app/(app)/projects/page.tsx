@@ -102,6 +102,7 @@ function ProjectsPageContent() {
         bpm: customBpm,
         musicalKey: customKey,
         scale: customScale,
+        starterId: 'blank',
       });
       if (created) {
         setNewDialogOpen(false);
@@ -399,7 +400,7 @@ function ProjectsPageContent() {
           <DialogHeader className="border-studio-border">
             <DialogTitle>Create New Project</DialogTitle>
             <DialogDescription className="text-studio-muted">
-              Set your initial BPM, key, and target DAW.
+              Start with an empty arrangement, then build your beat with the Studio or AI co-producer.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateCustom} className="flex min-h-0 flex-1 flex-col">
@@ -446,6 +447,10 @@ function ProjectsPageContent() {
                     />
                   </Field>
                 </div>
+                <p className="text-xs leading-5 text-studio-muted">
+                  Blank project — no demo tracks or MIDI patterns will be added. Choose a vibe starter
+                  on the Projects page when you want a pre-built arrangement.
+                </p>
               </FieldGroup>
             </DialogBody>
             <DialogFooter className="border-studio-border">
@@ -454,7 +459,7 @@ function ProjectsPageContent() {
                 disabled={creatingId === 'custom'}
                 className="bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]"
               >
-                {creatingId === 'custom' ? 'Creating...' : 'Create & Open Studio'}
+                {creatingId === 'custom' ? 'Creating...' : 'Create Blank Project'}
               </Button>
             </DialogFooter>
           </form>

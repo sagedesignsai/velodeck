@@ -48,7 +48,12 @@ pnpm dev
 The server-side AI agent uses the configured model provider, generates MIDI natively,
 and exposes DAW research (Tavily, Exa, Firecrawl, Serper), ElevenLabs sound effects,
 and Cartesia speech tools. Optional integrations are enabled by their API keys; MIDI
-generation itself does not require an external service.
+generation itself does not require an external service. The co-producer also inspects
+live Studio state and applies typed browser commands (mixer, sound, arrangement,
+clip/bar note edits, project settings, transport, save/export). Destructive deletions
+require explicit user approval inside the Co-Producer panel, and every command reports
+a browser-verified acknowledgement (applied, blocked, or failed) before the agent
+claims success.
 
 ### Studio Stage (PixiJS)
 
@@ -88,6 +93,7 @@ prompts for common arrangement edits.
 
 ## Common Scripts
 - `pnpm typecheck` — Typecheck all TypeScript packages via Turborepo
+- `pnpm test` — Run focused vitest suites across packages
 - `pnpm build` — Build all apps and packages
 - `pnpm db:generate` / `pnpm db:push` — Generate/push Drizzle migrations to Neon Postgres
 
