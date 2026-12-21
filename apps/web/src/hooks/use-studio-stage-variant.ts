@@ -18,13 +18,14 @@ function isWebGLAvailable(): boolean {
 }
 
 /**
- * Chooses the studio renderer. Enable the Pixi stage globally with
- * NEXT_PUBLIC_STUDIO_STAGE=pixi, or per-session with ?stage=pixi / ?stage=legacy.
- * Falls back to the legacy renderer when WebGL is unavailable.
+ * Chooses the studio renderer. The Pixi stage is the default; force the
+ * original DOM/2D-canvas stage globally with NEXT_PUBLIC_STUDIO_STAGE=legacy,
+ * or per-session with ?stage=pixi / ?stage=legacy. Falls back to legacy when
+ * WebGL is unavailable.
  */
 export function useStudioStageVariant(): StudioStageVariant {
   const envDefault: StudioStageVariant =
-    process.env.NEXT_PUBLIC_STUDIO_STAGE === 'pixi' ? 'pixi' : 'legacy';
+    process.env.NEXT_PUBLIC_STUDIO_STAGE === 'legacy' ? 'legacy' : 'pixi';
   const [variant, setVariant] = useState<StudioStageVariant>(envDefault);
 
   useEffect(() => {
@@ -39,7 +40,9 @@ export function useStudioStageVariant(): StudioStageVariant {
     }
     if (envDefault === 'pixi' && !isWebGLAvailable()) {
       setVariant('legacy');
+      return;
     }
+    setVariant(envDefault);
   }, [envDefault]);
 
   return variant;

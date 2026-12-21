@@ -12,6 +12,18 @@ import { resolveStagePalette, type StagePalette } from './colors';
 import { StageAmbience } from './StageAmbience';
 import { StageFallback } from './StageFallback';
 import { usePixiApp, type StageSize } from './use-pixi-app';
+import {
+  DEFAULT_SNAP_BEATS as SNAP,
+  clampValue as clamp,
+  findNoteHit as findNoteHitInGrid,
+  moveNoteTarget,
+  noteRenderWidth,
+  notesEqual,
+  resizeNoteDuration,
+  snapBeat,
+  velocityFromLaneY,
+  type NoteHit,
+} from './note-interactions';
 
 export interface StageNote {
   pitch: number;
@@ -48,7 +60,6 @@ const ROW_HEIGHT = 14;
 const VELOCITY_HEIGHT = 44;
 const TOTAL_ROWS = MAX_MIDI - MIN_MIDI + 1;
 const TOTAL_ROWS_HEIGHT = TOTAL_ROWS * ROW_HEIGHT;
-const SNAP = 0.25;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 
@@ -72,14 +83,6 @@ const SCALE_INTERVALS: Record<string, number[]> = {
 };
 
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function snapBeat(value: number, step = SNAP): number {
-  return Math.round(value / step) * step;
-}
 
 function getAllowedSemitones(musicalKey: string, scale: string): Set<number> {
   const root = NOTE_SEMITONES[musicalKey] ?? 5;
@@ -110,17 +113,20 @@ type Interaction =
       grabOffsetBeats: number;
       startPointerPitch: number;
       lastAuditionPitch: number;
+      dirty: boolean;
     }
   | {
       mode: 'resize';
       pointerId: number;
       noteIndex: number;
       original: StageNote;
+      dirty: boolean;
     }
   | {
       mode: 'velocity';
       pointerId: number;
       noteIndex: number;
+      dirty: boolean;
     }
   | {
       mode: 'erase';
@@ -158,12 +164,6 @@ interface PianoScene {
   drumMode: boolean;
 }
 
-interface NoteHit {
-  index: number;
-  edge: 'body' | 'resize';
-  note: StageNote;
-}
-
 export function PianoRollStage(props: PianoRollStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -179,6 +179,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
   const selectedRef = useRef<number | null>(null);
   const lassoRef = useRef<[number, number] | null>(props.lassoBars);
   const hoverRef = useRef<HoverState | null>(null);
+  const hoverHitRef = useRef<NoteHit | null>(null);
   const interactionRef = useRef<Interaction | null>(null);
   const playheadBeatRef = useRef(0);
   const rafRef = useRef<number | null>(null);
@@ -238,23 +239,31 @@ export function PianoRollStage(props: PianoRollStageProps) {
     return (x - layout.keysW + viewRef.current.scrollX) / layout.pxPerBeat;
   }
 
-  function findNoteHit(notes: StageNote[], x: number, y: number): NoteHit | null {
-    const layout = getLayout();
-    if (x < layout.keysW || y < 0 || y >= layout.gridH) return null;
-    const pitch = pitchAtY(y);
-    if (pitch < MIN_MIDI || pitch > MAX_MIDI) return null;
-    const scrollX = viewRef.current.scrollX;
-    for (let index = notes.length - 1; index >= 0; index--) {
-      const note = notes[index]!;
-      if (note.pitch !== pitch) continue;
-      const startX = layout.keysW + note.startBeat * layout.pxPerBeat - scrollX;
-      const endX = layout.keysW + (note.startBeat + note.durationBeats) * layout.pxPerBeat - scrollX;
-      if (x >= startX - 2 && x <= endX + 2) {
-        const canResize = endX - startX > 14 && x >= endX - 6;
-        return { index, edge: canResize ? 'resize' : 'body', note };
-      }
+  function defaultCursor(): string {
+    const tool = propsRef.current.tool;
+    return tool === 'erase' ? 'cell' : tool === 'lasso' ? 'copy' : 'crosshair';
+  }
+
+  function setCursor(cursor: string): void {
+    const canvas = canvasRef.current;
+    if (canvas && canvas.style.cursor !== cursor) {
+      canvas.style.cursor = cursor;
     }
-    return null;
+  }
+
+  function findNoteHit(notes: readonly StageNote[], x: number, y: number): NoteHit | null {
+    const layout = getLayout();
+    const view = viewRef.current;
+    return findNoteHitInGrid(notes, x, y, {
+      minPitch: MIN_MIDI,
+      maxPitch: MAX_MIDI,
+      rowHeight: ROW_HEIGHT,
+      keysWidth: layout.keysW,
+      gridHeight: layout.gridH,
+      pxPerBeat: layout.pxPerBeat,
+      scrollX: view.scrollX,
+      scrollY: view.scrollY,
+    });
   }
 
   function findNearestNoteByBeat(notes: StageNote[], beat: number): number | null {
@@ -446,7 +455,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
       const y = row * ROW_HEIGHT - scrollY + 1.5;
       if (y + ROW_HEIGHT < 0 || y > gridH) continue;
       const x = keysW + note.startBeat * pxPerBeat - scrollX;
-      const w = Math.max(6, note.durationBeats * pxPerBeat - 1);
+      const w = noteRenderWidth(note.durationBeats, pxPerBeat);
       if (x > width || x + w < keysW) continue;
       const alpha = 0.45 + (clamp(note.velocity, 0, 127) / 127) * 0.55;
       const height = ROW_HEIGHT - 3;
@@ -492,10 +501,33 @@ export function PianoRollStage(props: PianoRollStageProps) {
     if (!scene) return;
     const gfx = scene.hoverGfx;
     gfx.clear();
-    const hover = hoverRef.current;
-    if (!hover || interactionRef.current) return;
-    if (propsRef.current.tool !== 'draw') return;
+    if (interactionRef.current) return;
+    const props = propsRef.current;
+    if (props.tool !== 'draw') return;
     const layout = getLayout();
+    const hit = hoverHitRef.current;
+    if (hit) {
+      const notes = draftRef.current ?? props.notes;
+      const note = notes[hit.index];
+      if (!note) return;
+      const row = MAX_MIDI - note.pitch;
+      const y = row * ROW_HEIGHT - viewRef.current.scrollY + 1.5;
+      const x = layout.keysW + note.startBeat * layout.pxPerBeat - viewRef.current.scrollX;
+      const w = noteRenderWidth(note.durationBeats, layout.pxPerBeat);
+      const height = ROW_HEIGHT - 3;
+      if (hit.edge === 'resize') {
+        gfx
+          .rect(x + w - 2.5, y + 1, 2, height - 2)
+          .fill({ color: scene.palette.fg, alpha: 0.85 });
+      } else {
+        gfx
+          .roundRect(x, y, w, height, 2.5)
+          .stroke({ width: 1, color: scene.palette.fg, alpha: 0.45 });
+      }
+      return;
+    }
+    const hover = hoverRef.current;
+    if (!hover) return;
     const row = MAX_MIDI - hover.pitch;
     const y = row * ROW_HEIGHT - viewRef.current.scrollY + 1.5;
     const x = layout.keysW + hover.beat * layout.pxPerBeat - viewRef.current.scrollX;
@@ -546,25 +578,56 @@ export function PianoRollStage(props: PianoRollStageProps) {
   function updateHover(x: number, y: number, layout: Layout): void {
     const props = propsRef.current;
     let next: HoverState | null = null;
-    if (props.tool === 'draw' && x >= layout.keysW && y >= 0 && y < layout.gridH) {
+    let nextHit: NoteHit | null = null;
+
+    if (props.tool !== 'draw') {
+      setCursor(defaultCursor());
+    } else if (x >= layout.keysW && y >= layout.gridH) {
+      setCursor('ns-resize');
+    } else if (x < layout.keysW && y >= 0 && y < layout.gridH) {
+      setCursor('pointer');
+    } else if (x >= layout.keysW && y >= 0 && y < layout.gridH) {
       const pitch = pitchAtY(y);
       if (pitch >= MIN_MIDI && pitch <= MAX_MIDI) {
-        const beat = clamp(
-          snapBeat(beatAtX(x, layout)),
-          0,
-          Math.max(0, layout.totalBeats - 0.5),
-        );
-        next = { pitch, beat };
+        const notes = draftRef.current ?? props.notes;
+        const hit = findNoteHit(notes, x, y);
+        if (hit) {
+          nextHit = hit;
+          setCursor(hit.edge === 'resize' ? 'ew-resize' : 'grab');
+        } else {
+          const beat = clamp(
+            snapBeat(beatAtX(x, layout)),
+            0,
+            Math.max(0, layout.totalBeats - 0.5),
+          );
+          next = { pitch, beat };
+          setCursor('crosshair');
+        }
       }
+    } else {
+      setCursor(defaultCursor());
     }
+
     const previous = hoverRef.current;
-    if (
+    const previousHit = hoverHitRef.current;
+    const hoverChanged =
       (previous?.pitch ?? null) !== (next?.pitch ?? null) ||
-      (previous?.beat ?? null) !== (next?.beat ?? null)
-    ) {
+      (previous?.beat ?? null) !== (next?.beat ?? null);
+    const hitChanged =
+      (previousHit?.index ?? null) !== (nextHit?.index ?? null) ||
+      (previousHit?.edge ?? null) !== (nextHit?.edge ?? null);
+    if (hoverChanged || hitChanged) {
       hoverRef.current = next;
+      hoverHitRef.current = nextHit;
       redrawHover();
     }
+  }
+
+  function clearHover(): void {
+    const hadHover = hoverRef.current != null || hoverHitRef.current != null;
+    hoverRef.current = null;
+    hoverHitRef.current = null;
+    if (hadHover) redrawHover();
   }
 
   function eraseAt(x: number, y: number): void {
@@ -584,11 +647,11 @@ export function PianoRollStage(props: PianoRollStageProps) {
     const draft = draftRef.current;
     if (!interaction || interaction.mode !== 'velocity' || !draft) return;
     const layout = getLayout();
-    const relative = clamp((y - layout.gridH) / layout.velH, 0, 1);
-    const velocity = clamp(Math.round((1 - relative) * 127), 15, 127);
+    const velocity = velocityFromLaneY(y, layout.gridH, layout.velH);
     const current = draft[interaction.noteIndex];
     if (!current || current.velocity === velocity) return;
     draft[interaction.noteIndex] = { ...current, velocity };
+    interaction.dirty = true;
     scheduleRedraw();
   }
 
@@ -619,8 +682,15 @@ export function PianoRollStage(props: PianoRollStageProps) {
       if (index == null) return;
       draftRef.current = notes.map((note) => ({ ...note }));
       selectedRef.current = index;
-      interactionRef.current = { mode: 'velocity', pointerId: event.pointerId, noteIndex: index };
+      interactionRef.current = {
+        mode: 'velocity',
+        pointerId: event.pointerId,
+        noteIndex: index,
+        dirty: false,
+      };
       canvas.setPointerCapture(event.pointerId);
+      clearHover();
+      setCursor('ns-resize');
       updateVelocityAt(y);
       scheduleRedraw();
       return;
@@ -634,6 +704,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
       draftRef.current = notes.slice();
       interactionRef.current = { mode: 'erase', pointerId: event.pointerId, erasedAny: false };
       canvas.setPointerCapture(event.pointerId);
+      clearHover();
+      setCursor('cell');
       eraseAt(x, y);
       return;
     }
@@ -643,6 +715,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
       lassoRef.current = [bar, bar];
       interactionRef.current = { mode: 'lasso', pointerId: event.pointerId, startBar: bar };
       canvas.setPointerCapture(event.pointerId);
+      clearHover();
+      setCursor('copy');
       scheduleRedraw();
       return;
     }
@@ -654,13 +728,16 @@ export function PianoRollStage(props: PianoRollStageProps) {
       selectedRef.current = hit.index;
       const original = { ...draftRef.current[hit.index]! };
       props.onAudition(original.pitch, Math.round(original.velocity));
+      clearHover();
       if (hit.edge === 'resize') {
         interactionRef.current = {
           mode: 'resize',
           pointerId: event.pointerId,
           noteIndex: hit.index,
           original,
+          dirty: false,
         };
+        setCursor('ew-resize');
       } else {
         interactionRef.current = {
           mode: 'move',
@@ -670,7 +747,9 @@ export function PianoRollStage(props: PianoRollStageProps) {
           grabOffsetBeats: rawBeat - original.startBeat,
           startPointerPitch: pitch,
           lastAuditionPitch: original.pitch,
+          dirty: false,
         };
+        setCursor('grabbing');
       }
       canvas.setPointerCapture(event.pointerId);
       scheduleRedraw();
@@ -702,7 +781,10 @@ export function PianoRollStage(props: PianoRollStageProps) {
       grabOffsetBeats: rawBeat - startBeat,
       startPointerPitch: pitch,
       lastAuditionPitch: pitch,
+      dirty: true,
     };
+    clearHover();
+    setCursor('grabbing');
     canvas.setPointerCapture(event.pointerId);
     scheduleRedraw();
   }
@@ -723,20 +805,24 @@ export function PianoRollStage(props: PianoRollStageProps) {
     if (interaction.mode === 'move') {
       const rawBeat = beatAtX(x, layout);
       const pitch = clamp(pitchAtY(y), MIN_MIDI, MAX_MIDI);
-      const startBeat = clamp(
-        snapBeat(rawBeat - interaction.grabOffsetBeats),
-        0,
-        Math.max(0, layout.totalBeats - interaction.original.durationBeats),
-      );
-      const targetPitch = clamp(
-        interaction.original.pitch + (pitch - interaction.startPointerPitch),
-        MIN_MIDI,
-        MAX_MIDI,
+      const { startBeat, pitch: targetPitch } = moveNoteTarget(
+        interaction.original,
+        rawBeat,
+        interaction.grabOffsetBeats,
+        pitch,
+        interaction.startPointerPitch,
+        {
+          minPitch: MIN_MIDI,
+          maxPitch: MAX_MIDI,
+          totalBeats: layout.totalBeats,
+          snap: SNAP,
+        },
       );
       const current = draft[interaction.noteIndex];
       if (!current) return;
       if (current.startBeat !== startBeat || current.pitch !== targetPitch) {
         draft[interaction.noteIndex] = { ...current, startBeat, pitch: targetPitch };
+        interaction.dirty = true;
         if (targetPitch !== interaction.lastAuditionPitch) {
           interaction.lastAuditionPitch = targetPitch;
           propsRef.current.onAudition(targetPitch, Math.round(current.velocity));
@@ -748,14 +834,14 @@ export function PianoRollStage(props: PianoRollStageProps) {
 
     if (interaction.mode === 'resize') {
       const rawBeat = beatAtX(x, layout);
-      const duration = clamp(
-        snapBeat(rawBeat - interaction.original.startBeat),
-        SNAP,
-        Math.max(SNAP, layout.totalBeats - interaction.original.startBeat),
-      );
+      const duration = resizeNoteDuration(interaction.original, rawBeat, {
+        totalBeats: layout.totalBeats,
+        snap: SNAP,
+      });
       const current = draft[interaction.noteIndex];
       if (!current || current.durationBeats === duration) return;
       draft[interaction.noteIndex] = { ...current, durationBeats: duration };
+      interaction.dirty = true;
       scheduleRedraw();
       return;
     }
@@ -793,17 +879,19 @@ export function PianoRollStage(props: PianoRollStageProps) {
     if (interaction.mode === 'lasso') {
       propsRef.current.onLassoChange(lassoRef.current);
       interactionRef.current = null;
+      clearHover();
+      setCursor(defaultCursor());
       return;
     }
 
     if (interaction.mode === 'erase') {
       const draft = draftRef.current;
       interactionRef.current = null;
-      if (draft && interaction.erasedAny) {
-        draftRef.current = null;
+      draftRef.current = null;
+      clearHover();
+      setCursor(defaultCursor());
+      if (draft && interaction.erasedAny && !notesEqual(propsRef.current.notes, draft)) {
         propsRef.current.onNotesChange(draft);
-      } else {
-        draftRef.current = null;
       }
       scheduleRedraw();
       return;
@@ -812,8 +900,14 @@ export function PianoRollStage(props: PianoRollStageProps) {
     // move / resize / velocity
     const draft = draftRef.current;
     interactionRef.current = null;
-    if (draft) {
-      draftRef.current = null;
+    draftRef.current = null;
+    clearHover();
+    setCursor(defaultCursor());
+    if (
+      draft &&
+      interaction.dirty &&
+      !notesEqual(propsRef.current.notes, draft)
+    ) {
       propsRef.current.onNotesChange(draft);
     }
     scheduleRedraw();
@@ -827,15 +921,15 @@ export function PianoRollStage(props: PianoRollStageProps) {
     }
     interactionRef.current = null;
     draftRef.current = null;
+    clearHover();
+    setCursor(defaultCursor());
     scheduleRedraw();
   }
 
   function handlePointerLeave(): void {
     if (interactionRef.current) return;
-    if (hoverRef.current) {
-      hoverRef.current = null;
-      redrawHover();
-    }
+    clearHover();
+    setCursor(defaultCursor());
   }
 
   function handleWheel(event: WheelEvent): void {
@@ -1061,13 +1155,14 @@ export function PianoRollStage(props: PianoRollStageProps) {
       interactionRef.current = null;
       draftRef.current = null;
       hoverRef.current = null;
+      hoverHitRef.current = null;
       sceneRef.current = null;
     },
   }, {
     canvasRef,
     role: 'application',
     ariaLabel:
-      'Piano roll editor. Select a note, then use arrow keys to move it, Shift plus arrows for larger steps, brackets to resize, Delete to remove. Scroll to pan, Ctrl or Cmd plus scroll to zoom, right-click to erase.',
+      'Piano roll editor. Click to select a note, drag to move it, drag its right edge to resize, or use arrow keys, brackets to resize, and Delete to remove. Scroll to pan, Ctrl or Cmd plus scroll to zoom, right-click to erase.',
   });
 
   // Resolve CSS theme colors once on mount and whenever theme/track changes.
@@ -1103,6 +1198,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
     ) {
       selectedRef.current = null;
     }
+    hoverRef.current = null;
+    hoverHitRef.current = null;
     scheduleRedraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.notes, props.loopBars, props.musicalKey, props.scale, props.scaleLock]);
@@ -1117,12 +1214,9 @@ export function PianoRollStage(props: PianoRollStageProps) {
 
   // Tool changes update cursor + clear hover ghost
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (canvas) {
-      canvas.style.cursor =
-        props.tool === 'erase' ? 'cell' : props.tool === 'lasso' ? 'copy' : 'crosshair';
-    }
+    setCursor(defaultCursor());
     hoverRef.current = null;
+    hoverHitRef.current = null;
     redrawHover();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.tool]);

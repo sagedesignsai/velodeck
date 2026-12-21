@@ -47,6 +47,26 @@ const MAX_EDIT_HISTORY = 50;
 const MAX_ARRANGEMENT_BEATS = 256;
 const ARRANGE_SNAP_BEATS = 0.25;
 
+function sameNotes(
+  left: readonly PreviewNote[],
+  right: readonly PreviewNote[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index++) {
+    const a = left[index]!;
+    const b = right[index]!;
+    if (
+      a.pitch !== b.pitch ||
+      a.startBeat !== b.startBeat ||
+      a.durationBeats !== b.durationBeats ||
+      a.velocity !== b.velocity
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const EFFECT_DEFAULTS: Record<TrackEffect['type'], TrackEffect> = {
   filter: {
     type: 'filter',
@@ -618,8 +638,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     replaceArrangementClipNotes: (trackId, clipId, notes) => {
       const track = get().tracks.find((item) => item.id === trackId);
       const clip = track?.arrangementClips?.find((item) => item.id === clipId);
-      if (!clip) return;
-      if (JSON.stringify(clip.notes) === JSON.stringify(notes) && clip.sourceStartBeat === 0) {
+      if (!track || !clip) return;
+      if (sameNotes(getArrangementClipPatternNotes(track.notes, clip), notes)) {
         return;
       }
 
@@ -1056,6 +1076,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     replaceTrackNotes: (trackId, notes) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      if (!track || sameNotes(track.notes, notes)) return;
       recordEdit();
       const tracks = get().tracks.map((t) =>
         t.id === trackId ? { ...t, notes } : t,

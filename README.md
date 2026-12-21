@@ -52,11 +52,12 @@ generation itself does not require an external service.
 
 ### Studio Stage (PixiJS)
 
-The arrangement timeline, piano roll, and 16-pad drum rack can run on the experimental
-PixiJS v8 WebGL stage. Enable it globally with `NEXT_PUBLIC_STUDIO_STAGE=pixi` in
-`apps/web/.env.local`, or per-session by appending `?stage=pixi` to `/studio/<id>` or
-`/sandbox` (use `?stage=legacy` to force the original DOM/2D-canvas stage). The audio
-engine, scheduler, and exporters remain unchanged and are shared by both renderers.
+The arrangement timeline, piano roll, and 16-pad drum rack run on the PixiJS v8
+WebGL stage by default. Force the original DOM/2D-canvas stage globally with
+`NEXT_PUBLIC_STUDIO_STAGE=legacy` in `apps/web/.env.local`, or per-session by
+appending `?stage=legacy` to `/studio/<id>` or `/sandbox` (`?stage=pixi` forces
+the Pixi stage). WebGL-unavailable environments fall back to legacy automatically.
+The audio engine, scheduler, and exporters remain unchanged and are shared by both renderers.
 The studio lens bar switches between **Vibe** (direction and starters), **Arrange**
 (timeline), **Shape** (piano roll and drum pads), and **Deliver** (stem exports, DAW
 guide, and checkpoints). Arrange and Shape share the selected-track inspector. Vibe
