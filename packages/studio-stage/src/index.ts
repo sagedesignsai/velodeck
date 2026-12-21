@@ -17,5 +17,35 @@ export {
   resolveStagePalette,
   type StagePalette,
 } from './colors';
+export { RackKnobBank } from './rack/RackKnobBank';
+export type { RackKnobBankProps, RackKnobSpec } from './rack/RackKnobBank';
+export {
+  RackDecayCurve,
+  RackEffectScope,
+  RackEnvelopeCurve,
+  RackFilterCurve,
+  RackWaveform,
+} from './rack/RackGraphs';
+export type {
+  RackDecayCurveProps,
+  RackEffectScopeKind,
+  RackEffectScopeProps,
+  RackEnvelopeCurveProps,
+  RackFilterCurveProps,
+  RackWaveformProps,
+} from './rack/RackGraphs';
+export {
+  buildEnvelopePoints,
+  buildLogFrequencies,
+  clamp,
+  computeFilterResponse,
+  normToValue,
+  quantizeToStep,
+  sampleWaveform,
+  sampleWaveformSeries,
+  valueToNorm,
+  type FilterResponseMode,
+  type KnobCurve,
+} from './rack/math';
 export { supportsWebGL, usePixiApp } from './use-pixi-app';
 export type { PixiAppCallbacks, StageSize } from './use-pixi-app';

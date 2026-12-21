@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTheme } from 'next-themes';
 import { ChevronRight, Download, Sparkles, Sliders, ListChecks, FileMusic } from 'lucide-react';
 import { IconMusic } from '@tabler/icons-react';
 import {
@@ -15,10 +16,12 @@ import { Button } from '@velodeck/ui/components/button';
 import { Checkbox } from '@velodeck/ui/components/checkbox';
 import { ScrollArea } from '@velodeck/ui/components/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@velodeck/ui/components/tabs';
+import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
-import { MacroKnob } from './MacroKnob';
 import { SoundCatalogDialog } from './SoundCatalogDialog';
-import { TrackEffectsRack } from './TrackEffectsRack';
+import { RackEffectsPanel } from './rack/RackEffectsPanel';
+import { RackTweaksPanel } from './rack/RackTweaksPanel';
+import { SoundEnginePanel } from './rack/SoundEnginePanel';
 import { TRACK_COLOR_MAP } from './track-colors';
 
 interface RightStudioRackProps {
@@ -26,6 +29,14 @@ interface RightStudioRackProps {
   onRequestExportUpgrade: () => void;
   isGuest?: boolean;
 }
+
+const SOUND_SECTIONS = [
+  { id: 'engine', label: 'Engine' },
+  { id: 'fx', label: 'FX' },
+  { id: 'tweaks', label: 'Tweaks' },
+] as const;
+
+type SoundSection = (typeof SOUND_SECTIONS)[number]['id'];
 
 export function RightStudioRack({
   onAskAiAboutSound,
@@ -35,6 +46,9 @@ export function RightStudioRack({
   const [collapsed, setCollapsed] = useState(false);
   const [renderingWav, setRenderingWav] = useState(false);
   const [soundDialogOpen, setSoundDialogOpen] = useState(false);
+  const [soundSection, setSoundSection] = useState<SoundSection>('engine');
+  const { resolvedTheme } = useTheme();
+  const themeKey = resolvedTheme ?? 'dark';
 
   const tracks = useStudioStore((s) => s.tracks);
   const projectId = useStudioStore((s) => s.projectId);
@@ -44,9 +58,6 @@ export function RightStudioRack({
   const loopBars = useStudioStore((s) => s.loopBars);
   const guideSteps = useStudioStore((s) => s.guideSteps);
   const targetDaw = useStudioStore((s) => s.targetDaw);
-  const updateTrackMacros = useStudioStore((s) => s.updateTrackMacros);
-  const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
-  const endEditHistory = useStudioStore((s) => s.endEditHistory);
   const toggleGuideStep = useStudioStore((s) => s.toggleGuideStep);
 
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
@@ -178,10 +189,10 @@ export function RightStudioRack({
 
         <TabsContent value="sound" className="flex-1 overflow-y-auto p-3">
           {activeTrack && (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
               <div className="rounded-md border border-studio-border bg-studio-elevated p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-studio-fg">
+                  <span className="truncate text-xs font-semibold text-studio-fg">
                     {activeTrack.synthPatch?.patchName ??
                       activeTrack.drumKit?.kitName ??
                       activeTrack.name}
@@ -200,57 +211,64 @@ export function RightStudioRack({
                   <IconMusic className="size-3.5 text-primary" aria-hidden="true" />
                   Browse sounds
                 </Button>
-
-                <div className="mt-4 grid grid-cols-3 gap-y-4 gap-x-2">
-                  <MacroKnob
-                    label="Cutoff"
-                    value={macros.cutoff}
-                    color={`var(${color.cssVar})`}
-                    onChange={(cutoff) => updateTrackMacros(activeTrack.id, { cutoff })}
-                    onEditStart={beginEditHistory}
-                    onEditEnd={endEditHistory}
-                  />
-                  <MacroKnob
-                    label="Punch"
-                    value={macros.punch}
-                    color={`var(${color.cssVar})`}
-                    onChange={(punch) => updateTrackMacros(activeTrack.id, { punch })}
-                    onEditStart={beginEditHistory}
-                    onEditEnd={endEditHistory}
-                  />
-                  <MacroKnob
-                    label="Decay"
-                    value={macros.decay}
-                    color={`var(${color.cssVar})`}
-                    onChange={(decay) => updateTrackMacros(activeTrack.id, { decay })}
-                    onEditStart={beginEditHistory}
-                    onEditEnd={endEditHistory}
-                  />
-                  <MacroKnob
-                    label="Drive"
-                    value={macros.drive}
-                    color={`var(${color.cssVar})`}
-                    onChange={(drive) => updateTrackMacros(activeTrack.id, { drive })}
-                    onEditStart={beginEditHistory}
-                    onEditEnd={endEditHistory}
-                  />
-                  <MacroKnob
-                    label="Space"
-                    value={macros.space}
-                    color={`var(${color.cssVar})`}
-                    onChange={(space) => updateTrackMacros(activeTrack.id, { space })}
-                    onEditStart={beginEditHistory}
-                    onEditEnd={endEditHistory}
-                  />
-                </div>
               </div>
 
-              <TrackEffectsRack
-                key={activeTrack.id}
-                trackId={activeTrack.id}
-                effects={activeTrack.effects ?? []}
-                accentColor={`var(${color.cssVar})`}
-              />
+              <div className="flex flex-col gap-2">
+                <div
+                  role="tablist"
+                  aria-label="Sound and FX sections"
+                  className="grid grid-cols-3 gap-1 rounded-md border border-studio-border bg-studio-bg p-1"
+                >
+                  {SOUND_SECTIONS.map((section) => {
+                    const active = soundSection === section.id;
+                    return (
+                      <button
+                        key={section.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setSoundSection(section.id)}
+                        className={cn(
+                          'rounded px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                          active
+                            ? 'bg-studio-elevated text-studio-fg'
+                            : 'text-studio-muted hover:text-studio-fg',
+                        )}
+                      >
+                        {section.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {soundSection === 'engine' && (
+                  <SoundEnginePanel
+                    key={`engine-${activeTrack.id}`}
+                    track={activeTrack}
+                    accentVar={color.cssVar}
+                    themeKey={themeKey}
+                    onBrowse={() => setSoundDialogOpen(true)}
+                  />
+                )}
+                {soundSection === 'fx' && (
+                  <RackEffectsPanel
+                    key={`fx-${activeTrack.id}`}
+                    trackId={activeTrack.id}
+                    effects={activeTrack.effects ?? []}
+                    accentVar={color.cssVar}
+                    themeKey={themeKey}
+                  />
+                )}
+                {soundSection === 'tweaks' && (
+                  <RackTweaksPanel
+                    key={`tweaks-${activeTrack.id}`}
+                    trackId={activeTrack.id}
+                    macros={macros}
+                    accentVar={color.cssVar}
+                    themeKey={themeKey}
+                  />
+                )}
+              </div>
 
               <div className="flex flex-col gap-2">
                 <Button

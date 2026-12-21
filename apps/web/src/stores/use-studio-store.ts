@@ -18,6 +18,9 @@ import {
   type SynthMacros,
   type SynthPatch,
   type DrumKitPatch,
+  type DrumPadConfig,
+  type FilterConfig,
+  type EnvelopeConfig,
   type TrackEffect,
   type TargetDaw,
 } from '@velodeck/shared';
@@ -278,6 +281,19 @@ export interface StudioState {
   toggleSolo: (trackId: string) => void;
   setTrackVolume: (trackId: string, volume: number) => void;
   updateTrackMacros: (trackId: string, macros: Partial<SynthMacros>) => void;
+  updateTrackSynthPatch: (
+    trackId: string,
+    patch: {
+      oscillators?: SynthPatch['oscillators'];
+      filter?: Partial<FilterConfig>;
+      envelope?: Partial<EnvelopeConfig>;
+    },
+  ) => void;
+  updateTrackDrumPad: (
+    trackId: string,
+    padIndex: number,
+    patch: Partial<Pick<DrumPadConfig, 'pitchHz' | 'decayMs' | 'tone'>>,
+  ) => void;
   patchSynthPreset: (trackId: string, synthPatch: SynthPatch) => void;
   applySoundPreset: (
     trackId: string,
@@ -1313,6 +1329,55 @@ export const useStudioStore = create<StudioState>((set, get) => {
           };
         }
         return t;
+      });
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    updateTrackSynthPatch: (trackId, patch) => {
+      const activeTrack = get().tracks.find((track) => track.id === trackId);
+      if (!activeTrack?.synthPatch) return;
+      const current = activeTrack.synthPatch;
+      const next: SynthPatch = {
+        ...current,
+        ...(patch.oscillators ? { oscillators: patch.oscillators } : {}),
+        ...(patch.filter
+          ? { filter: { ...current.filter, ...patch.filter } }
+          : {}),
+        ...(patch.envelope
+          ? { envelope: { ...current.envelope, ...patch.envelope } }
+          : {}),
+      };
+      if (JSON.stringify(next) === JSON.stringify(current)) return;
+
+      recordEdit();
+      const tracks = get().tracks.map((t) =>
+        t.id === trackId ? { ...t, synthPatch: next } : t,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    updateTrackDrumPad: (trackId, padIndex, patch) => {
+      const activeTrack = get().tracks.find((track) => track.id === trackId);
+      if (!activeTrack?.drumKit) return;
+      const currentPad = activeTrack.drumKit.pads[padIndex];
+      if (!currentPad) return;
+      const nextPad: DrumPadConfig = { ...currentPad, ...patch };
+      if (JSON.stringify(nextPad) === JSON.stringify(currentPad)) return;
+
+      recordEdit();
+      const tracks = get().tracks.map((t) => {
+        if (t.id !== trackId || !t.drumKit) return t;
+        return {
+          ...t,
+          drumKit: {
+            ...t.drumKit,
+            pads: t.drumKit.pads.map((pad, index) =>
+              index === padIndex ? nextPad : pad,
+            ),
+          },
+        };
       });
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });

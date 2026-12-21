@@ -17,6 +17,8 @@ export interface PixiAppOptions {
   canvasRef?: RefObject<HTMLCanvasElement | null>;
   role?: string;
   ariaLabel?: string;
+  /** Whether the canvas itself should participate in keyboard tab order. */
+  focusable?: boolean;
 }
 
 /**
@@ -49,7 +51,7 @@ export function usePixiApp(
     if (optionsRef.current.ariaLabel) {
       canvas.setAttribute('aria-label', optionsRef.current.ariaLabel);
     }
-    canvas.tabIndex = 0;
+    canvas.tabIndex = optionsRef.current.focusable === false ? -1 : 0;
     canvas.className = 'studio-stage-canvas';
     canvas.style.display = 'block';
     canvas.style.width = '100%';

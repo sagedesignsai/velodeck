@@ -1,0 +1,616 @@
+'use client';
+
+import { useEffect, useRef, type RefObject } from 'react';
+import { Graphics } from 'pixi.js';
+import type { Waveform } from '@velodeck/shared';
+import { resolveStagePalette, type StagePalette } from '../colors';
+import { usePixiApp } from '../use-pixi-app';
+import {
+  buildEnvelopePoints,
+  buildLogFrequencies,
+  computeFilterResponse,
+  sampleWaveformSeries,
+  type FilterResponseMode,
+} from './math';
+
+interface GraphBaseProps {
+  accentVar?: string;
+  themeKey?: string;
+  height?: number;
+  className?: string;
+  ariaLabel?: string;
+}
+
+type DrawGraph = (
+  gfx: Graphics,
+  palette: StagePalette,
+  width: number,
+  height: number,
+) => void;
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function drawFrame(
+  gfx: Graphics,
+  palette: StagePalette,
+  width: number,
+  height: number,
+): void {
+  gfx
+    .roundRect(0.5, 0.5, Math.max(1, width - 1), Math.max(1, height - 1), 8)
+    .fill({ color: palette.bg, alpha: 0.72 });
+  gfx
+    .roundRect(0.5, 0.5, Math.max(1, width - 1), Math.max(1, height - 1), 8)
+    .stroke({ color: palette.border, width: 1, alpha: 0.8 });
+}
+
+function drawPolyline(
+  gfx: Graphics,
+  points: readonly { x: number; y: number }[],
+  color: number,
+  width: number,
+  alpha = 1,
+): void {
+  if (points.length < 2) return;
+  gfx.moveTo(points[0]!.x, points[0]!.y);
+  for (let index = 1; index < points.length; index++) {
+    gfx.lineTo(points[index]!.x, points[index]!.y);
+  }
+  gfx.stroke({ color, width, alpha, cap: 'round', join: 'round' });
+}
+
+function useRackGraphSurface(
+  props: GraphBaseProps,
+  draw: DrawGraph,
+  deps: readonly unknown[],
+  tick?: (deltaMS: number) => boolean,
+) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
+  const tickRef = useRef(tick);
+  tickRef.current = tick;
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
+  const sceneRef = useRef<{
+    gfx: Graphics;
+    palette: StagePalette;
+    width: number;
+    height: number;
+  } | null>(null);
+  const paletteRef = useRef<StagePalette | null>(null);
+
+  function redraw(): void {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    scene.gfx.clear();
+    drawRef.current(scene.gfx, scene.palette, scene.width, scene.height);
+  }
+
+  function refreshPalette(): void {
+    const container = containerRef.current;
+    if (!container) return;
+    const palette = resolveStagePalette(container, propsRef.current.accentVar);
+    paletteRef.current = palette;
+    const scene = sceneRef.current;
+    if (!scene) return;
+    scene.palette = palette;
+    redraw();
+  }
+
+  const { unsupported } = usePixiApp(
+    hostRef,
+    {
+      onReady(app, size) {
+        const container = containerRef.current ?? document.documentElement;
+        const palette =
+          paletteRef.current ?? resolveStagePalette(container, propsRef.current.accentVar);
+        paletteRef.current = palette;
+        const gfx = new Graphics();
+        app.stage.addChild(gfx);
+        sceneRef.current = {
+          gfx,
+          palette,
+          width: size.width,
+          height: size.height,
+        };
+        redraw();
+      },
+      onResize(_app, size) {
+        const scene = sceneRef.current;
+        if (!scene) return;
+        scene.width = size.width;
+        scene.height = size.height;
+        redraw();
+      },
+      onTick(_app, deltaMS) {
+        if (tickRef.current?.(deltaMS)) redraw();
+      },
+      onDestroy() {
+        sceneRef.current = null;
+      },
+    },
+    {
+      focusable: false,
+      role: 'img',
+      ariaLabel: propsRef.current.ariaLabel,
+    },
+  );
+
+  useEffect(() => {
+    refreshPalette();
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => refreshPalette());
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-theme'],
+    });
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    refreshPalette();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.themeKey, props.accentVar]);
+
+  useEffect(() => {
+    redraw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  return { containerRef, hostRef, unsupported };
+}
+
+function GraphFrame({
+  containerRef,
+  hostRef,
+  unsupported,
+  height,
+  className,
+}: {
+  containerRef: RefObject<HTMLDivElement | null>;
+  hostRef: RefObject<HTMLDivElement | null>;
+  unsupported: boolean;
+  height: number;
+  className?: string;
+}) {
+  return (
+    <div
+      ref={containerRef}
+      className={className}
+      style={{ position: 'relative', width: '100%', height }}
+    >
+      <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
+      {unsupported && (
+        <div className="absolute inset-0 grid place-items-center text-[10px] text-studio-muted">
+          Preview unavailable
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Waveform scope
+// ---------------------------------------------------------------------------
+
+export interface RackWaveformProps extends GraphBaseProps {
+  type: Waveform;
+  gain?: number;
+  detuneCents?: number;
+  playing?: boolean;
+  cycles?: number;
+}
+
+export function RackWaveform({
+  type,
+  gain = 0.8,
+  detuneCents = 0,
+  playing = false,
+  cycles = 2.4,
+  accentVar,
+  themeKey,
+  height = 68,
+  className,
+  ariaLabel,
+}: RackWaveformProps) {
+  const phaseRef = useRef(0);
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const pad = 10;
+      const plotW = Math.max(1, width - pad * 2);
+      const plotH = Math.max(1, h - pad * 2);
+      const midY = pad + plotH / 2;
+
+      // Center line.
+      gfx.moveTo(pad, midY);
+      gfx.lineTo(width - pad, midY);
+      gfx.stroke({ color: palette.border, width: 1, alpha: 0.4 });
+
+      const count = Math.max(32, Math.floor(plotW / 2));
+      const samples = sampleWaveformSeries(type, count, cycles, phaseRef.current);
+      const amplitude = Math.max(0.18, Math.min(1, gain)) * (plotH / 2) * 0.86;
+      const points = samples.map((sample, index) => ({
+        x: pad + (index / (samples.length - 1)) * plotW,
+        y: midY - sample * amplitude,
+      }));
+
+      drawPolyline(gfx, points, palette.accent, 5, 0.16);
+      drawPolyline(gfx, points, palette.accent, 1.8, 1);
+
+      // Small phase tick for detune hint.
+      const detuneNorm = Math.max(-1, Math.min(1, detuneCents / 100));
+      gfx
+        .circle(pad + plotW * (0.5 + detuneNorm * 0.35), midY, 2.2)
+        .fill({ color: palette.fg, alpha: 0.45 });
+    },
+    [type, gain, detuneCents, cycles],
+    (deltaMS) => {
+      if (!playing || prefersReducedMotion()) return false;
+      phaseRef.current = (phaseRef.current + deltaMS * 0.00032) % 1;
+      return true;
+    },
+  );
+
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Filter response graph
+// ---------------------------------------------------------------------------
+
+export interface RackFilterCurveProps extends GraphBaseProps {
+  mode: FilterResponseMode;
+  cutoffHz: number;
+  resonance: number;
+}
+
+export function RackFilterCurve({
+  mode,
+  cutoffHz,
+  resonance,
+  accentVar,
+  themeKey,
+  height = 74,
+  className,
+  ariaLabel,
+}: RackFilterCurveProps) {
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const padX = 10;
+      const padY = 9;
+      const plotW = Math.max(1, width - padX * 2);
+      const plotH = Math.max(1, h - padY * 2);
+      const minDb = -36;
+      const maxDb = 18;
+
+      // Frequency grid lines.
+      for (const freq of [100, 1000, 10000]) {
+        const x = padX + (Math.log(freq / 20) / Math.log(20000 / 20)) * plotW;
+        gfx.moveTo(x, padY);
+        gfx.lineTo(x, padY + plotH);
+        gfx.stroke({ color: palette.border, width: 1, alpha: 0.3 });
+      }
+      // 0 dB reference.
+      const zeroY = padY + (1 - (0 - minDb) / (maxDb - minDb)) * plotH;
+      gfx.moveTo(padX, zeroY);
+      gfx.lineTo(width - padX, zeroY);
+      gfx.stroke({ color: palette.border, width: 1, alpha: 0.5 });
+
+      const freqs = buildLogFrequencies(20, 20000, Math.max(64, Math.floor(plotW / 2)));
+      const response = computeFilterResponse(mode, cutoffHz, resonance, freqs);
+      const points = response.map((db, index) => {
+        const x = padX + (index / (freqs.length - 1)) * plotW;
+        const clamped = Math.max(minDb, Math.min(maxDb, db));
+        const y = padY + (1 - (clamped - minDb) / (maxDb - minDb)) * plotH;
+        return { x, y };
+      });
+
+      drawPolyline(gfx, points, palette.accent, 5, 0.14);
+      drawPolyline(gfx, points, palette.accent, 1.8, 1);
+
+      // Cutoff marker.
+      const cutoffClamped = Math.max(20, Math.min(20000, cutoffHz));
+      const cutoffX =
+        padX + (Math.log(cutoffClamped / 20) / Math.log(20000 / 20)) * plotW;
+      gfx.moveTo(cutoffX, padY);
+      gfx.lineTo(cutoffX, padY + plotH);
+      gfx.stroke({ color: palette.fg, width: 1, alpha: 0.28 });
+      gfx.circle(cutoffX, zeroY, 2.6).fill({ color: palette.accent });
+    },
+    [mode, cutoffHz, resonance],
+  );
+
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ADSR envelope graph
+// ---------------------------------------------------------------------------
+
+export interface RackEnvelopeCurveProps extends GraphBaseProps {
+  attackMs: number;
+  decayMs: number;
+  sustain: number;
+  releaseMs: number;
+}
+
+export function RackEnvelopeCurve({
+  attackMs,
+  decayMs,
+  sustain,
+  releaseMs,
+  accentVar,
+  themeKey,
+  height = 68,
+  className,
+  ariaLabel,
+}: RackEnvelopeCurveProps) {
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const padX = 10;
+      const padY = 8;
+      const plotW = Math.max(1, width - padX * 2);
+      const plotH = Math.max(1, h - padY * 2);
+      const breakpoints = buildEnvelopePoints(attackMs, decayMs, sustain, releaseMs);
+      const points = breakpoints.map((point) => ({
+        x: padX + point.x * plotW,
+        y: padY + (1 - point.y) * plotH,
+      }));
+
+      // Filled envelope area.
+      const bottom = padY + plotH;
+      gfx.moveTo(points[0]!.x, bottom);
+      for (const point of points) gfx.lineTo(point.x, point.y);
+      gfx.lineTo(points[points.length - 1]!.x, bottom);
+      gfx.closePath();
+      gfx.fill({ color: palette.accent, alpha: 0.1 });
+
+      drawPolyline(gfx, points, palette.accent, 1.8, 1);
+      for (const point of points.slice(1, -1)) {
+        gfx.circle(point.x, point.y, 2.2).fill({ color: palette.fg, alpha: 0.7 });
+      }
+
+      // Baseline.
+      gfx.moveTo(padX, bottom);
+      gfx.lineTo(width - padX, bottom);
+      gfx.stroke({ color: palette.border, width: 1, alpha: 0.45 });
+    },
+    [attackMs, decayMs, sustain, releaseMs],
+  );
+
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Drum decay graph
+// ---------------------------------------------------------------------------
+
+export interface RackDecayCurveProps extends GraphBaseProps {
+  decayMs: number;
+  tone: number;
+}
+
+export function RackDecayCurve({
+  decayMs,
+  tone,
+  accentVar,
+  themeKey,
+  height = 64,
+  className,
+  ariaLabel,
+}: RackDecayCurveProps) {
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const padX = 10;
+      const padY = 8;
+      const plotW = Math.max(1, width - padX * 2);
+      const plotH = Math.max(1, h - padY * 2);
+      const bottom = padY + plotH;
+      const decayNorm = Math.max(0.04, Math.min(1, decayMs / 1500));
+      const points = Array.from({ length: 48 }, (_, index) => {
+        const t = index / 47;
+        const amplitude = Math.exp(-(3.2 + (1 - decayNorm) * 1.4) * t);
+        return {
+          x: padX + t * plotW,
+          y: bottom - amplitude * plotH,
+        };
+      });
+
+      gfx.moveTo(points[0]!.x, bottom);
+      for (const point of points) gfx.lineTo(point.x, point.y);
+      gfx.lineTo(points[points.length - 1]!.x, bottom);
+      gfx.closePath();
+      gfx.fill({ color: palette.accent, alpha: 0.07 + Math.max(0, Math.min(1, tone)) * 0.07 });
+      drawPolyline(gfx, points, palette.accent, 1.8, 1);
+
+      // Tone marker.
+      const markerX = padX + Math.max(0, Math.min(1, tone)) * plotW;
+      gfx.moveTo(markerX, padY);
+      gfx.lineTo(markerX, bottom);
+      gfx.stroke({ color: palette.fg, width: 1, alpha: 0.25 });
+    },
+    [decayMs, tone],
+  );
+
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Effect mini scopes
+// ---------------------------------------------------------------------------
+
+export type RackEffectScopeKind = 'delay' | 'tapeEcho' | 'reverb' | 'chorus';
+
+export interface RackEffectScopeProps extends GraphBaseProps {
+  kind: RackEffectScopeKind;
+  timeMs?: number;
+  feedback?: number;
+  decaySec?: number;
+  rateHz?: number;
+  depthMs?: number;
+  toneHz?: number;
+}
+
+export function RackEffectScope({
+  kind,
+  timeMs = 280,
+  feedback = 0.3,
+  decaySec = 1.4,
+  rateHz = 0.8,
+  depthMs = 9,
+  toneHz = 4800,
+  accentVar,
+  themeKey,
+  height = 58,
+  className,
+  ariaLabel,
+}: RackEffectScopeProps) {
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const padX = 10;
+      const padY = 8;
+      const plotW = Math.max(1, width - padX * 2);
+      const plotH = Math.max(1, h - padY * 2);
+      const bottom = padY + plotH;
+
+      if (kind === 'delay' || kind === 'tapeEcho') {
+        const fb = Math.max(0, Math.min(0.85, feedback));
+        const tapCount = 5;
+        const spacing = Math.max(0.1, Math.min(0.28, 0.18 + timeMs / 6000));
+        const topPoints: Array<{ x: number; y: number }> = [];
+        for (let index = 0; index < tapCount; index++) {
+          const ratio = Math.min(0.94, 0.06 + index * spacing);
+          const x = padX + ratio * plotW;
+          const amplitude = Math.pow(fb, index);
+          const barH = Math.max(3, amplitude * plotH);
+          const barW = kind === 'tapeEcho' ? 5 : 4;
+          gfx
+            .roundRect(x - barW / 2, bottom - barH, barW, barH, 2)
+            .fill({
+              color: palette.accent,
+              alpha: Math.max(0.2, 1 - index * 0.14),
+            });
+          topPoints.push({ x, y: bottom - barH });
+        }
+        if (kind === 'tapeEcho') {
+          drawPolyline(gfx, topPoints, palette.accent, 1.4, 0.65);
+          // Warm tone marker.
+          const toneX = padX + (Math.log(Math.max(300, toneHz) / 300) / Math.log(12000 / 300)) * plotW;
+          gfx.moveTo(toneX, padY);
+          gfx.lineTo(toneX, bottom);
+          gfx.stroke({ color: palette.fg, width: 1, alpha: 0.22 });
+        }
+        return;
+      }
+
+      if (kind === 'reverb') {
+        const rate = 2.6 + Math.min(7, Math.max(0.2, decaySec) * 1.4);
+        const points = Array.from({ length: 48 }, (_, index) => {
+          const t = index / 47;
+          const amplitude = Math.exp(-rate * t);
+          return {
+            x: padX + t * plotW,
+            y: bottom - amplitude * plotH,
+          };
+        });
+        gfx.moveTo(points[0]!.x, bottom);
+        for (const point of points) gfx.lineTo(point.x, point.y);
+        gfx.lineTo(points[points.length - 1]!.x, bottom);
+        gfx.closePath();
+        gfx.fill({ color: palette.accent, alpha: 0.09 });
+        drawPolyline(gfx, points, palette.accent, 1.8, 1);
+        return;
+      }
+
+      // Chorus / LFO.
+      const cycles = Math.max(0.5, Math.min(4, rateHz));
+      const amplitude = (0.28 + Math.max(0, Math.min(1, depthMs / 30)) * 0.55) * (plotH / 2);
+      const midY = padY + plotH / 2;
+      const primary = Array.from({ length: 64 }, (_, index) => {
+        const t = index / 63;
+        return {
+          x: padX + t * plotW,
+          y: midY - Math.sin(t * Math.PI * 2 * cycles) * amplitude,
+        };
+      });
+      const secondary = primary.map((point, index) => ({
+        x: point.x,
+        y: midY - Math.sin((index / 63) * Math.PI * 2 * cycles + Math.PI / 2) * amplitude * 0.72,
+      }));
+      drawPolyline(gfx, secondary, palette.accent, 1.2, 0.4);
+      drawPolyline(gfx, primary, palette.accent, 1.8, 1);
+    },
+    [kind, timeMs, feedback, decaySec, rateHz, depthMs, toneHz],
+  );
+
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
