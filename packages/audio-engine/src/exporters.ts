@@ -1,5 +1,5 @@
 import { resolveEffectivePatch } from './compiler';
-import { connectTrackEffects } from './effects';
+import { connectTrackEffects, getSpaceTailSec } from './effects';
 import { expandArrangementNotes } from './midi-export';
 import { triggerPlayableNote } from './note-playback';
 import type { PlayableTrack } from './scheduler';
@@ -103,14 +103,18 @@ export async function renderTrackOffline(
   sampleRate = 48000,
 ): Promise<AudioBuffer> {
   const secondsPerBeat = 60 / bpm;
-  const effectTailSec = (track.effects ?? []).reduce((longest, effect) => {
-    if (!effect.enabled) return longest;
-    if (effect.type === 'delay' || effect.type === 'tapeEcho') {
-      return Math.max(longest, (effect.timeMs / 1000) * 4);
-    }
-    if (effect.type === 'reverb') return Math.max(longest, effect.decaySec);
-    return longest;
-  }, 0);
+  const space = track.synthPatch?.macros.space ?? track.drumKit?.macros.space;
+  const effectTailSec = (track.effects ?? []).reduce(
+    (longest, effect) => {
+      if (!effect.enabled) return longest;
+      if (effect.type === 'delay' || effect.type === 'tapeEcho') {
+        return Math.max(longest, (effect.timeMs / 1000) * 4);
+      }
+      if (effect.type === 'reverb') return Math.max(longest, effect.decaySec);
+      return longest;
+    },
+    getSpaceTailSec(space),
+  );
   const synthReleaseSec =
     track.role !== 'drums' && track.synthPatch
       ? resolveEffectivePatch(track.synthPatch).releaseSec
@@ -130,7 +134,10 @@ export async function renderTrackOffline(
 
   const trackGain = ctx.createGain();
   trackGain.gain.value = track.volume;
-  connectTrackEffects(ctx, trackGain, ctx.destination, track.effects);
+  connectTrackEffects(ctx, trackGain, ctx.destination, track.effects, {
+    patchFx: track.synthPatch?.fx,
+    space,
+  });
 
   for (const note of notes) {
     const startTime = note.startBeat * secondsPerBeat;

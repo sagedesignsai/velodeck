@@ -31,7 +31,7 @@ export function resolveEffectivePatch(patch: SynthPatch, macros?: SynthMacros) {
   };
 }
 
-function createSaturationCurve(drive: number): Float32Array<ArrayBuffer> {
+export function createSaturationCurve(drive: number): Float32Array<ArrayBuffer> {
   const samples = 256;
   const buffer = new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT);
   const curve = new Float32Array(buffer);
@@ -68,17 +68,41 @@ export function triggerSynthNote(
   const envGain = ctx.createGain();
   const peak = 0.35 * velGain;
   const sustainLevel = Math.max(0.0001, peak * resolved.sustain);
+  const attackEnd = startTime + resolved.attackSec;
+  const decayEnd = attackEnd + resolved.decaySec;
   const noteOffTime = startTime + Math.max(0.04, durationSec);
-  const stopTime = noteOffTime + resolved.releaseSec + 0.02;
+  const releaseEnd = noteOffTime + resolved.releaseSec;
+  const stopTime = releaseEnd + 0.02;
 
   envGain.gain.setValueAtTime(0.0001, startTime);
-  envGain.gain.linearRampToValueAtTime(peak, startTime + resolved.attackSec);
-  envGain.gain.exponentialRampToValueAtTime(
-    sustainLevel,
-    startTime + resolved.attackSec + resolved.decaySec,
-  );
-  envGain.gain.setValueAtTime(sustainLevel, noteOffTime);
-  envGain.gain.exponentialRampToValueAtTime(0.0001, noteOffTime + resolved.releaseSec);
+  if (noteOffTime <= attackEnd) {
+    // Note ends during attack: ramp up to the reached level, then release.
+    const attackProgress = Math.max(
+      0,
+      Math.min(1, (noteOffTime - startTime) / Math.max(1e-6, resolved.attackSec)),
+    );
+    const offLevel = Math.max(0.0001, peak * attackProgress);
+    envGain.gain.linearRampToValueAtTime(offLevel, noteOffTime);
+    envGain.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
+  } else {
+    envGain.gain.linearRampToValueAtTime(peak, attackEnd);
+    if (noteOffTime < decayEnd) {
+      // Note ends during decay: continue the exponential curve to note-off.
+      const decayProgress = Math.max(
+        0,
+        Math.min(1, (noteOffTime - attackEnd) / Math.max(1e-6, resolved.decaySec)),
+      );
+      const offLevel = Math.max(
+        0.0001,
+        peak * Math.pow(sustainLevel / peak, decayProgress),
+      );
+      envGain.gain.exponentialRampToValueAtTime(offLevel, noteOffTime);
+    } else {
+      envGain.gain.exponentialRampToValueAtTime(sustainLevel, decayEnd);
+      envGain.gain.setValueAtTime(sustainLevel, noteOffTime);
+    }
+    envGain.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
+  }
 
   let postFilterNode: AudioNode = filter;
   if (resolved.drive > 0.02) {

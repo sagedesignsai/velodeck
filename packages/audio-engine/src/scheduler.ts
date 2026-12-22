@@ -8,7 +8,7 @@ import type {
 } from '@velodeck/shared';
 import { resolveEffectivePatch, triggerSynthNote } from './compiler';
 import { triggerDrumHit } from './drums';
-import { connectTrackEffects } from './effects';
+import { connectTrackEffects, getSpaceTailSec } from './effects';
 import { expandArrangementNotes } from './midi-export';
 import { triggerPlayableNote } from './note-playback';
 
@@ -141,7 +141,14 @@ export class TransportScheduler {
     if (!this.masterGain) return;
     const trackGain = ctx.createGain();
     trackGain.gain.value = track.volume;
-    const cleanup = connectTrackEffects(ctx, trackGain, this.masterGain, track.effects);
+    const space = track.synthPatch?.macros.space ?? track.drumKit?.macros.space;
+    const cleanup = connectTrackEffects(
+      ctx,
+      trackGain,
+      this.masterGain,
+      track.effects,
+      { patchFx: track.synthPatch?.fx, space },
+    );
     const resolvedPatch = track.synthPatch
       ? resolveEffectivePatch(track.synthPatch)
       : null;
@@ -174,7 +181,12 @@ export class TransportScheduler {
     const releaseSec = resolvedPatch?.releaseSec ?? 0;
     const cleanupMs = Math.min(
       12000,
-      (noteDurationSec + releaseSec + Math.max(0.9, effectTailSec) + 0.35) * 1000,
+      (
+        noteDurationSec +
+        releaseSec +
+        Math.max(0.9, effectTailSec + getSpaceTailSec(space)) +
+        0.35
+      ) * 1000,
     );
     globalThis.setTimeout(cleanup, cleanupMs);
   }
@@ -307,25 +319,36 @@ export class TransportScheduler {
     }
     const gain = this.ctx.createGain();
     gain.gain.value = track.volume;
+    const space = track.synthPatch?.macros.space ?? track.drumKit?.macros.space;
     const cleanup = connectTrackEffects(
       this.ctx,
       gain,
       this.masterGain,
       track.effects,
+      { patchFx: track.synthPatch?.fx, space },
     );
     this.trackEffectCleanups.push(cleanup);
     this.trackOutputs.set(track.id, gain);
     return gain;
   }
 
-  private releaseTrackOutputs(): void {
-    for (const cleanup of this.trackEffectCleanups.splice(0).reverse()) cleanup();
+  private releaseTrackOutputs(deferSec = 0): void {
+    const cleanups = this.trackEffectCleanups.splice(0).reverse();
     this.trackOutputs.clear();
+    const run = () => {
+      for (const cleanup of cleanups) cleanup();
+    };
+    if (deferSec > 0) {
+      // Let notes already scheduled on the old graph finish their releases and tails.
+      globalThis.setTimeout(run, deferSec * 1000);
+      return;
+    }
+    run();
   }
 
   private rebuildTrackOutputs(): void {
     if (!this.ctx || !this.masterGain) return;
-    this.releaseTrackOutputs();
+    this.releaseTrackOutputs(2.5);
     for (const track of this.tracks) this.createTrackOutput(track);
   }
 }

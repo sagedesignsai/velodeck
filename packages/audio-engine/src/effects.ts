@@ -1,4 +1,5 @@
-import type { TrackEffect } from '@velodeck/shared';
+import type { FxNode, TrackEffect } from '@velodeck/shared';
+import { createSaturationCurve } from './compiler';
 
 interface EffectStage {
   input: GainNode;
@@ -160,6 +161,42 @@ function createEffectStage(ctx: BaseAudioContext, effect: TrackEffect): EffectSt
   });
 }
 
+export interface TrackEffectOptions {
+  /** Synth patch `fx` list (saturation, delay, reverb) applied before track effects. */
+  patchFx?: readonly FxNode[];
+  /** Normalized 0..1 macro that adds a soft room reverb when above zero. */
+  space?: number;
+}
+
+const SPACE_REVERB_DECAY_SEC = 1.8;
+
+export function getSpaceTailSec(space: number | undefined): number {
+  const clamped = Math.max(0, Math.min(1, space ?? 0));
+  return clamped > 0.02 ? SPACE_REVERB_DECAY_SEC : 0;
+}
+
+function createPatchFxStage(ctx: BaseAudioContext, fx: FxNode): EffectStage {
+  if (fx.type === 'saturation') {
+    const input = ctx.createGain();
+    const output = ctx.createGain();
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = createSaturationCurve(fx.drive);
+    shaper.oversample = '2x';
+    input.connect(shaper);
+    shaper.connect(output);
+    return {
+      input,
+      output,
+      cleanup() {
+        input.disconnect();
+        shaper.disconnect();
+        output.disconnect();
+      },
+    };
+  }
+  return createEffectStage(ctx, { ...fx, enabled: true } as TrackEffect);
+}
+
 /**
  * Connects an ordered track effect chain and returns cleanup for its audio nodes.
  * Shared by real-time playback and OfflineAudioContext rendering.
@@ -169,16 +206,36 @@ export function connectTrackEffects(
   source: AudioNode,
   destination: AudioNode,
   effects: readonly TrackEffect[] = [],
+  options: TrackEffectOptions = {},
 ): () => void {
   const cleanups: Array<() => void> = [];
   let current = source;
 
-  for (const effect of effects) {
-    if (!effect.enabled) continue;
-    const stage = createEffectStage(ctx, effect);
+  const attach = (stage: EffectStage) => {
     current.connect(stage.input);
     current = stage.output;
     cleanups.push(stage.cleanup);
+  };
+
+  for (const fx of options.patchFx ?? []) {
+    attach(createPatchFxStage(ctx, fx));
+  }
+
+  const space = Math.max(0, Math.min(1, options.space ?? 0));
+  if (space > 0.02) {
+    attach(
+      createEffectStage(ctx, {
+        type: 'reverb',
+        enabled: true,
+        decaySec: SPACE_REVERB_DECAY_SEC,
+        mix: Math.min(0.55, space * 0.5),
+      }),
+    );
+  }
+
+  for (const effect of effects) {
+    if (!effect.enabled) continue;
+    attach(createEffectStage(ctx, effect));
   }
 
   current.connect(destination);
