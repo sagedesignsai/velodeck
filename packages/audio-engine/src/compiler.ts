@@ -8,7 +8,12 @@ export function midiToFrequency(midiNote: number): number {
  * Scales base patch parameters using normalized 0..1 macro knobs
  * so UI macro changes take effect immediately on live or offline renders.
  */
-export function resolveEffectivePatch(patch: SynthPatch, macros?: SynthMacros) {
+export type SynthTonePatch = Pick<SynthPatch, 'filter' | 'envelope' | 'macros'>;
+
+export function resolveEffectivePatch(
+  patch: SynthTonePatch,
+  macros?: SynthMacros,
+) {
   const m = macros ?? patch.macros;
   const cutoffMultiplier = 0.25 + m.cutoff * 2.5;
   const effectiveCutoff = Math.min(
@@ -29,6 +34,62 @@ export function resolveEffectivePatch(patch: SynthPatch, macros?: SynthMacros) {
     drive,
     space,
   };
+}
+
+export interface AmpEnvelopeShape {
+  peak: number;
+  sustain: number;
+  attackSec: number;
+  decaySec: number;
+  releaseSec: number;
+}
+
+/**
+ * Schedules the amp envelope and returns the release end time.
+ * Shared by synth voices and sampler voices so both behave the same.
+ */
+export function scheduleAmpEnvelope(
+  envGain: GainNode,
+  shape: AmpEnvelopeShape,
+  startTime: number,
+  noteOffTime: number,
+): number {
+  const { peak, sustain, attackSec, decaySec, releaseSec } = shape;
+  const sustainLevel = Math.max(0.0001, peak * sustain);
+  const attackEnd = startTime + attackSec;
+  const decayEnd = attackEnd + decaySec;
+  const releaseEnd = noteOffTime + releaseSec;
+
+  envGain.gain.setValueAtTime(0.0001, startTime);
+  if (noteOffTime <= attackEnd) {
+    // Note ends during attack: ramp up to the reached level, then release.
+    const attackProgress = Math.max(
+      0,
+      Math.min(1, (noteOffTime - startTime) / Math.max(1e-6, attackSec)),
+    );
+    const offLevel = Math.max(0.0001, peak * attackProgress);
+    envGain.gain.linearRampToValueAtTime(offLevel, noteOffTime);
+    envGain.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
+  } else {
+    envGain.gain.linearRampToValueAtTime(peak, attackEnd);
+    if (noteOffTime < decayEnd) {
+      // Note ends during decay: continue the exponential curve to note-off.
+      const decayProgress = Math.max(
+        0,
+        Math.min(1, (noteOffTime - attackEnd) / Math.max(1e-6, decaySec)),
+      );
+      const offLevel = Math.max(
+        0.0001,
+        peak * Math.pow(sustainLevel / peak, decayProgress),
+      );
+      envGain.gain.exponentialRampToValueAtTime(offLevel, noteOffTime);
+    } else {
+      envGain.gain.exponentialRampToValueAtTime(sustainLevel, decayEnd);
+      envGain.gain.setValueAtTime(sustainLevel, noteOffTime);
+    }
+    envGain.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
+  }
+  return releaseEnd;
 }
 
 export function createSaturationCurve(drive: number): Float32Array<ArrayBuffer> {
@@ -67,42 +128,20 @@ export function triggerSynthNote(
 
   const envGain = ctx.createGain();
   const peak = 0.35 * velGain;
-  const sustainLevel = Math.max(0.0001, peak * resolved.sustain);
-  const attackEnd = startTime + resolved.attackSec;
-  const decayEnd = attackEnd + resolved.decaySec;
   const noteOffTime = startTime + Math.max(0.04, durationSec);
-  const releaseEnd = noteOffTime + resolved.releaseSec;
+  const releaseEnd = scheduleAmpEnvelope(
+    envGain,
+    {
+      peak,
+      sustain: resolved.sustain,
+      attackSec: resolved.attackSec,
+      decaySec: resolved.decaySec,
+      releaseSec: resolved.releaseSec,
+    },
+    startTime,
+    noteOffTime,
+  );
   const stopTime = releaseEnd + 0.02;
-
-  envGain.gain.setValueAtTime(0.0001, startTime);
-  if (noteOffTime <= attackEnd) {
-    // Note ends during attack: ramp up to the reached level, then release.
-    const attackProgress = Math.max(
-      0,
-      Math.min(1, (noteOffTime - startTime) / Math.max(1e-6, resolved.attackSec)),
-    );
-    const offLevel = Math.max(0.0001, peak * attackProgress);
-    envGain.gain.linearRampToValueAtTime(offLevel, noteOffTime);
-    envGain.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
-  } else {
-    envGain.gain.linearRampToValueAtTime(peak, attackEnd);
-    if (noteOffTime < decayEnd) {
-      // Note ends during decay: continue the exponential curve to note-off.
-      const decayProgress = Math.max(
-        0,
-        Math.min(1, (noteOffTime - attackEnd) / Math.max(1e-6, resolved.decaySec)),
-      );
-      const offLevel = Math.max(
-        0.0001,
-        peak * Math.pow(sustainLevel / peak, decayProgress),
-      );
-      envGain.gain.exponentialRampToValueAtTime(offLevel, noteOffTime);
-    } else {
-      envGain.gain.exponentialRampToValueAtTime(sustainLevel, decayEnd);
-      envGain.gain.setValueAtTime(sustainLevel, noteOffTime);
-    }
-    envGain.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
-  }
 
   let postFilterNode: AudioNode = filter;
   if (resolved.drive > 0.02) {

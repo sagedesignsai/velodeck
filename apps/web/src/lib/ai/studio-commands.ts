@@ -2,7 +2,10 @@ import {
   StudioCommandSchema,
   StudioNotesInspectionSchema,
   describeStudioCommand,
+  getSoundEnginePreset,
   isStudioDeliveryAction,
+  resolveTrackSound,
+  SOUND_ENGINES,
   studioCommandRequiresApproval,
   type PreviewNote,
   type StudioCommand,
@@ -272,15 +275,35 @@ export function createStudioSnapshot(state: StudioState): StudioSnapshot {
       bars: Math.min(64, Math.max(1, track.bars)),
       effects: (track.effects ?? []).slice(0, 16),
       ...(track.synthPatch ? { synthPatch: track.synthPatch } : {}),
+      ...(track.samplerPatch ? { samplerPatch: track.samplerPatch } : {}),
       ...(track.drumKit ? { drumKit: track.drumKit } : {}),
-      ...(track.synthPatch?.macros || track.drumKit?.macros
-        ? { macros: track.synthPatch?.macros ?? track.drumKit?.macros }
+      ...(track.synthPatch || track.samplerPatch || track.drumKit
+        ? { sound: resolveTrackSound(track) }
+        : {}),
+      ...(track.synthPatch?.macros || track.drumKit?.macros || track.samplerPatch?.macros
+        ? {
+            macros:
+              track.synthPatch?.macros ??
+              track.drumKit?.macros ??
+              track.samplerPatch?.macros,
+          }
         : {}),
       clips: (track.arrangementClips ?? []).slice(0, 128).map((clip) => ({
         id: clip.id,
         startBeat: clip.startBeat,
         lengthBeats: clip.lengthBeats,
         noteCount: getArrangementClipPatternNotes(track.notes, clip).length,
+      })),
+    })),
+    soundEngines: SOUND_ENGINES.map((engine) => ({
+      id: engine.id,
+      name: engine.name,
+      core: engine.core,
+      presets: engine.presets.map((preset) => ({
+        id: preset.id,
+        name: preset.name,
+        role: preset.role,
+        tags: preset.tags.slice(0, 12),
       })),
     })),
     ...(selectedTrack
@@ -731,13 +754,17 @@ export function executeStudioCommand(
       };
     }
     case 'set_track_macro': {
-      const macros = track.synthPatch?.macros ?? track.drumKit?.macros;
+      const macros =
+        track.synthPatch?.macros ?? track.drumKit?.macros ?? track.samplerPatch?.macros;
       if (!macros) {
         return fail(command.action, 'invalid_state', 'This track has no editable sound macros.');
       }
       store.updateTrackMacros(command.trackId, { [command.macro]: command.value });
       const updated = getState().tracks.find((item) => item.id === command.trackId);
-      const nextMacros = updated?.synthPatch?.macros ?? updated?.drumKit?.macros;
+      const nextMacros =
+        updated?.synthPatch?.macros ??
+        updated?.drumKit?.macros ??
+        updated?.samplerPatch?.macros;
       if (!updated || !nextMacros || nextMacros[command.macro] !== command.value) {
         return fail(command.action, 'execution_failed', 'The sound macro was not applied.');
       }
@@ -745,6 +772,43 @@ export function executeStudioCommand(
         success: true,
         action: command.action,
         summary: `Set ${updated.name} ${command.macro} to ${Math.round(command.value * 100)}%.`,
+        projectDirty: getState().isDirty,
+      };
+    }
+    case 'set_sound_preset': {
+      const currentSound = resolveTrackSound(track);
+      if (currentSound.presetId !== command.expectedPresetId) {
+        return fail(
+          command.action,
+          'invalid_state',
+          'The track sound changed; inspect the current engine and preset before replacing it.',
+        );
+      }
+      const preset = getSoundEnginePreset(command.presetId);
+      if (!preset || preset.engineId !== command.engineId) {
+        return fail(command.action, 'target_not_found', 'That engine preset is not available.');
+      }
+      const compatible =
+        track.role === 'drums'
+          ? Boolean(preset.drumKit ?? preset.samplerPatch)
+          : Boolean(preset.synthPatch ?? preset.samplerPatch);
+      if (!compatible) {
+        return fail(
+          command.action,
+          'invalid_state',
+          `The ${preset.name} preset is not compatible with the ${track.role} track.`,
+        );
+      }
+      store.applySoundPreset(command.trackId, preset);
+      const updated = getState().tracks.find((item) => item.id === command.trackId);
+      const updatedSound = updated ? resolveTrackSound(updated) : null;
+      if (updatedSound?.presetId !== preset.id || updatedSound.engineId !== preset.engineId) {
+        return fail(command.action, 'execution_failed', 'The engine preset was not applied.');
+      }
+      return {
+        success: true,
+        action: command.action,
+        summary: `Applied ${preset.name} from ${command.engineId} to ${track.name}.`,
         projectDirty: getState().isDirty,
       };
     }

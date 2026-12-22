@@ -1,94 +1,119 @@
 import {
-  VIBE_STARTERS,
-  type DrumKitPatch,
-  type SynthPatch,
+  SOUND_ENGINE_PRESETS,
+  SOUND_ENGINES,
+  SOUND_SAMPLE_PACKS,
+  getSamplerPatchSampleIds,
+  getSoundEngine,
+  getSoundEnginePreset,
+  normalizeTrackSound,
+  resolveTrackSound,
+  type SampleAsset,
+  type SoundEngineDefinition,
+  type SoundEngineId,
+  type SoundEnginePreset,
+  type SamplerPatch,
   type TrackRole,
 } from '@velodeck/shared';
 
-export type SoundCategory =
-  | 'Keys & plucks'
-  | 'Bass'
-  | 'Leads'
-  | 'Pads & textures'
-  | 'Drums';
+export {
+  SOUND_ENGINE_PRESETS,
+  SOUND_ENGINES,
+  SOUND_SAMPLE_PACKS,
+  getSamplerPatchSampleIds,
+  getSoundEngine,
+  getSoundEnginePreset,
+  normalizeTrackSound,
+  resolveTrackSound,
+  type SoundEngineDefinition,
+  type SoundEngineId,
+  type SoundEnginePreset,
+};
 
-export interface SoundCatalogPreset {
-  id: string;
-  name: string;
-  category: SoundCategory;
-  description: string;
-  source: string;
-  trackRole: TrackRole;
-  synthPatch?: SynthPatch;
-  drumKit?: DrumKitPatch;
+/** Backwards-compatible alias used by drag/drop and existing callers. */
+export type SoundCatalogPreset = SoundEnginePreset;
+
+export const SOUND_CATALOG: SoundEnginePreset[] = SOUND_ENGINE_PRESETS;
+
+export const SOUND_CATEGORIES = SOUND_ENGINES.map((engine) => engine.name);
+
+export const SAMPLER_PATCH_DEFAULTS = {
+  rootNote: 60,
+  keyTrack: true,
+  gain: 1,
+  startSec: 0,
+  filter: { type: 'lowpass' as const, cutoffHz: 14000, resonance: 0.4 },
+  envelope: { attackMs: 3, decayMs: 600, sustain: 0.85, releaseMs: 280 },
+  fx: [],
+  macros: { cutoff: 0.8, punch: 0.5, decay: 0.55, drive: 0.08, space: 0.2 },
+};
+
+export function createSamplerPatchFromAsset(
+  asset: SampleAsset,
+  engineId: SoundEngineId = 'piano_keys',
+): SamplerPatch {
+  const presetId = `sample-${asset.id}`;
+  const zoneId = `zone-${asset.id}`;
+  return {
+    patchName: asset.name,
+    engine: 'sampler',
+    sampleId: asset.id,
+    rootNote: SAMPLER_PATCH_DEFAULTS.rootNote,
+    keyTrack: SAMPLER_PATCH_DEFAULTS.keyTrack,
+    gain: SAMPLER_PATCH_DEFAULTS.gain,
+    startSec: SAMPLER_PATCH_DEFAULTS.startSec,
+    zones: [
+      {
+        id: zoneId,
+        sampleId: asset.id,
+        rootNote: SAMPLER_PATCH_DEFAULTS.rootNote,
+        keyTrack: SAMPLER_PATCH_DEFAULTS.keyTrack,
+        keyRange: { low: 0, high: 127 },
+        velocityRange: { low: 1, high: 127 },
+        gain: 1,
+        tuneSemitones: 0,
+        startSec: 0,
+      },
+    ],
+    filter: { ...SAMPLER_PATCH_DEFAULTS.filter },
+    envelope: { ...SAMPLER_PATCH_DEFAULTS.envelope },
+    fx: [...SAMPLER_PATCH_DEFAULTS.fx],
+    macros: { ...SAMPLER_PATCH_DEFAULTS.macros },
+    soundEngineId: engineId,
+    presetId,
+    soundVersion: 2,
+  };
 }
 
-const categoryByRole: Record<TrackRole, SoundCategory> = {
-  drums: 'Drums',
-  bass: 'Bass',
-  chords: 'Keys & plucks',
-  melody: 'Leads',
-  fx: 'Pads & textures',
-};
+export function samplerPresetFromAsset(
+  asset: SampleAsset,
+  engineId: SoundEngineId = 'piano_keys',
+): SoundEnginePreset {
+  const role: TrackRole =
+    engineId === 'drums_percussion'
+      ? 'drums'
+      : engineId === 'plucks'
+        ? 'melody'
+        : 'chords';
+  return {
+    id: `sample-${asset.id}`,
+    engineId,
+    name: asset.name,
+    description: 'Your uploaded sample, pitch-tracked across the keys.',
+    tags: ['custom', 'sample', asset.attribution.license],
+    role,
+    previewNote: role === 'drums' ? 36 : 60,
+    source: asset.attribution.creditText ?? asset.attribution.author,
+    sampleIds: [asset.id],
+    samplerPatch: createSamplerPatchFromAsset(asset, engineId),
+  };
+}
 
-const soundsFromStarters: SoundCatalogPreset[] = VIBE_STARTERS.flatMap((starter) =>
-  starter.tracks.flatMap((track): SoundCatalogPreset[] => {
-    if (track.role === 'drums' && track.drumKit) {
-      return [{
-        id: `${starter.id}-${track.drumKit.kitName}`,
-        name: track.drumKit.kitName,
-        category: 'Drums' as const,
-        description: `${starter.title} drum kit`,
-        source: starter.title,
-        trackRole: track.role,
-        drumKit: track.drumKit,
-      }];
-    }
-    if (track.role !== 'drums' && track.synthPatch) {
-      return [{
-        id: `${starter.id}-${track.synthPatch.patchName}`,
-        name: track.synthPatch.patchName,
-        category: categoryByRole[track.role],
-        description: track.name,
-        source: starter.title,
-        trackRole: track.role,
-        synthPatch: track.synthPatch,
-      }];
-    }
-    return [];
-  }),
-);
-
-const padPreset: SoundCatalogPreset = {
-  id: 'velodeck-glass-horizon',
-  name: 'Glass Horizon',
-  category: 'Pads & textures',
-  description: 'A slow, open pad with a soft upper shimmer.',
-  source: 'VeloDeck',
-  trackRole: 'chords',
-  synthPatch: {
-    patchName: 'Glass Horizon',
-    engine: 'fm_subtractive',
-    oscillators: [
-      { type: 'triangle', detuneCents: -7, octaveOffset: 0, gain: 0.62 },
-      { type: 'sine', detuneCents: 8, octaveOffset: 1, gain: 0.28 },
-    ],
-    filter: { type: 'lowpass', cutoffHz: 2500, resonance: 0.8 },
-    envelope: { attackMs: 520, decayMs: 1400, sustain: 0.72, releaseMs: 1100 },
-    fx: [{ type: 'reverb', decaySec: 2.4, mix: 0.32 }],
-    macros: { cutoff: 0.62, punch: 0.18, decay: 0.76, drive: 0.04, space: 0.48 },
-  },
-};
-
-export const SOUND_CATALOG: SoundCatalogPreset[] = [
-  ...soundsFromStarters,
-  padPreset,
-];
-
-export const SOUND_CATEGORIES: SoundCategory[] = [
-  'Keys & plucks',
-  'Bass',
-  'Leads',
-  'Pads & textures',
-  'Drums',
-];
+export function isEnginePresetCompatible(
+  role: TrackRole,
+  preset: SoundEnginePreset,
+): boolean {
+  if (role === 'drums') {
+    return Boolean(preset.drumKit ?? preset.samplerPatch);
+  }
+  return Boolean(preset.synthPatch ?? preset.samplerPatch);
+}

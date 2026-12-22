@@ -8,6 +8,8 @@ import type {
   TrackEffect,
 } from '@velodeck/shared';
 import {
+  SOUND_ENGINE_PRESETS,
+  resolveTrackSound,
   StudioCommandResultSchema,
   StudioNotesInspectionResultSchema,
   StudioSnapshotSchema,
@@ -118,6 +120,28 @@ beforeAll(() => {
 });
 
 describe('executeStudioCommand against the live store', () => {
+  it('applies a catalog sound by engine and preset identity without changing notes', () => {
+    const before = trackById(BASS_ID);
+    const preset = SOUND_ENGINE_PRESETS.find(
+      (item) => item.engineId === 'synth' && item.role === 'bass',
+    );
+    expect(preset).toBeDefined();
+    const expectedPresetId = resolveTrackSound(before).presetId;
+    const result = executeStudioCommand({
+      action: 'set_sound_preset',
+      trackId: BASS_ID,
+      expectedPresetId,
+      engineId: 'synth',
+      presetId: preset!.id,
+    });
+
+    expect(result.success).toBe(true);
+    const after = trackById(BASS_ID);
+    expect(after.notes).toEqual(before.notes);
+    expect(after.synthPatch?.presetId).toBe(preset!.id);
+    expect(after.synthPatch?.soundEngineId).toBe('synth');
+  });
+
   it('applies and verifies a mixer command', () => {
     const result = executeStudioCommand({
       action: 'set_track_volume',

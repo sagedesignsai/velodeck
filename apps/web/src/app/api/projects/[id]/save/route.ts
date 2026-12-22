@@ -4,12 +4,14 @@ import {
   ArrangementClipSchema,
   DrumKitPatchSchema,
   PreviewNoteSchema,
+  SamplerPatchSchema,
   StudioGuideStepSchema,
   SynthPatchSchema,
   TargetDawSchema,
   TrackEffectSchema,
   TrackRoleSchema,
   TrackScaleOverrideSchema,
+  SOUND_SYSTEM_VERSION,
 } from '@velodeck/shared';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
@@ -33,6 +35,7 @@ const SaveStudioSchema = z.object({
       notes: z.array(PreviewNoteSchema),
       arrangementClips: z.array(ArrangementClipSchema).optional(),
       synthPatch: SynthPatchSchema.optional(),
+      samplerPatch: SamplerPatchSchema.optional(),
       drumKit: DrumKitPatchSchema.optional(),
       effects: z.array(TrackEffectSchema).optional(),
       scaleOverride: TrackScaleOverrideSchema.optional(),
@@ -99,12 +102,13 @@ export async function POST(
         fileName: t.fileName,
         r2Key: `projects/${id}/${packId}/${t.fileName}`,
         previewNotes: t.notes,
-        synthPatch: t.synthPatch ?? t.drumKit,
+        synthPatch: t.samplerPatch ?? t.synthPatch ?? t.drumKit,
         dawMappingMeta: {
           trackName: t.name,
           volume: t.volume,
           arrangementClips: t.arrangementClips ?? [],
           effects: t.effects ?? [],
+          soundSystemVersion: SOUND_SYSTEM_VERSION,
           ...(t.scaleOverride ? { scaleOverride: t.scaleOverride } : {}),
         },
       })),

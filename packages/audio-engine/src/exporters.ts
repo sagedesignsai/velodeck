@@ -103,7 +103,10 @@ export async function renderTrackOffline(
   sampleRate = 48000,
 ): Promise<AudioBuffer> {
   const secondsPerBeat = 60 / bpm;
-  const space = track.synthPatch?.macros.space ?? track.drumKit?.macros.space;
+  const space =
+    track.synthPatch?.macros.space ??
+    track.drumKit?.macros.space ??
+    track.samplerPatch?.macros.space;
   const effectTailSec = (track.effects ?? []).reduce(
     (longest, effect) => {
       if (!effect.enabled) return longest;
@@ -115,10 +118,13 @@ export async function renderTrackOffline(
     },
     getSpaceTailSec(space),
   );
-  const synthReleaseSec =
-    track.role !== 'drums' && track.synthPatch
-      ? resolveEffectivePatch(track.synthPatch).releaseSec
-      : 0;
+  const tonePatch =
+    track.role !== 'drums'
+      ? track.synthPatch ?? track.samplerPatch
+      : undefined;
+  const synthReleaseSec = tonePatch
+    ? resolveEffectivePatch(tonePatch).releaseSec
+    : 0;
   const tailSec = Math.max(1.0, effectTailSec + synthReleaseSec + 0.25);
   const notes = expandArrangementNotes(track.notes, track.arrangementClips);
   const arrangementEndBeat = (track.arrangementClips ?? []).reduce(
@@ -135,7 +141,7 @@ export async function renderTrackOffline(
   const trackGain = ctx.createGain();
   trackGain.gain.value = track.volume;
   connectTrackEffects(ctx, trackGain, ctx.destination, track.effects, {
-    patchFx: track.synthPatch?.fx,
+    patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx,
     space,
   });
 

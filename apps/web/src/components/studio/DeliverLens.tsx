@@ -18,6 +18,10 @@ import {
   renderTrackOffline,
 } from '@velodeck/audio-engine';
 import { dawMappings, type SandboxTrackPreset, type StudioGuideStep } from '@velodeck/shared';
+import {
+  formatMissingSamplesError,
+  preloadTrackSamples,
+} from '@/lib/sampler-samples';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
 import { Checkbox } from '@velodeck/ui/components/checkbox';
@@ -47,6 +51,7 @@ export function DeliverLens({
   onSaveProject,
 }: DeliverLensProps) {
   const [renderingTrackId, setRenderingTrackId] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
@@ -104,7 +109,13 @@ export function DeliverLens({
       return;
     }
     setRenderingTrackId(track.id);
+    setExportError(null);
     try {
+      const preload = await preloadTrackSamples([track]);
+      if (!preload.ok) {
+        setExportError(formatMissingSamplesError(preload.missing));
+        return;
+      }
       const buffer = await renderTrackOffline(track, bpm, loopBars);
       const wavBlob = encodeWavFromAudioBuffer(buffer);
       downloadBlob(wavBlob, track.fileName.replace(/\.mid$/i, '.wav'));
@@ -191,6 +202,11 @@ export function DeliverLens({
 
         <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
           <section className="rounded-md border border-studio-border bg-studio-card">
+            {exportError && (
+              <p role="alert" className="border-b border-studio-border px-4 py-2 text-xs text-destructive">
+                {exportError}
+              </p>
+            )}
             <div className="flex items-center justify-between gap-3 border-b border-studio-border px-4 py-3">
               <div>
                 <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">

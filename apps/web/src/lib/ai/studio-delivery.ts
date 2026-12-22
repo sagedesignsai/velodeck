@@ -11,6 +11,10 @@ import {
   renderTrackOffline,
 } from '@velodeck/audio-engine';
 import { getAuthHeaders } from '@/lib/auth-client';
+import {
+  formatMissingSamplesError,
+  preloadTrackSamples,
+} from '@/lib/sampler-samples';
 import { useStudioStore } from '@/stores/use-studio-store';
 
 export interface StudioDeliveryOptions {
@@ -122,6 +126,7 @@ export async function executeStudioDeliveryCommand(
             notes: track.notes,
             arrangementClips: track.arrangementClips,
             synthPatch: track.synthPatch,
+            samplerPatch: track.samplerPatch,
             drumKit: track.drumKit,
             effects: track.effects,
             scaleOverride: track.scaleOverride,
@@ -181,6 +186,13 @@ export async function executeStudioDeliveryCommand(
       );
       downloadBlob(midiBlob, track.fileName);
     } else {
+      const preload = await preloadTrackSamples([track]);
+      if (!preload.ok) {
+        return deliveryFailure(
+          command.action,
+          formatMissingSamplesError(preload.missing),
+        );
+      }
       const buffer = await renderTrackOffline(track, state.bpm, state.loopBars);
       const wavBlob = encodeWavFromAudioBuffer(buffer);
       downloadBlob(wavBlob, track.fileName.replace(/\.mid$/i, '.wav'));

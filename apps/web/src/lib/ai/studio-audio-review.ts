@@ -18,6 +18,10 @@ import {
   type StyleReferenceTrack,
 } from '@velodeck/shared';
 import { getAuthHeaders } from '@/lib/auth-client';
+import {
+  formatMissingSamplesError,
+  preloadTrackSamples,
+} from '@/lib/sampler-samples';
 import { useStudioStore } from '@/stores/use-studio-store';
 
 export async function reviewStudioAudio(
@@ -96,6 +100,14 @@ export async function reviewStudioAudio(
       pitchedNoteCount,
       ...(styleEvidence ? { styleEvidence } : {}),
     });
+    const preload = await preloadTrackSamples(audibleTracks);
+    if (!preload.ok) {
+      return {
+        success: false,
+        code: 'render_failed',
+        message: formatMissingSamplesError(preload.missing),
+      };
+    }
     const preview = await renderProjectOffline(
       state.tracks,
       state.bpm,

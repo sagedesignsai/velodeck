@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SoundIdentityShape } from './sound-engine';
 
 export const WaveformSchema = z.enum([
   'sine',
@@ -120,6 +121,7 @@ export const SynthPatchSchema = z.object({
     drive: 0.2,
     space: 0.25,
   }),
+  ...SoundIdentityShape,
 });
 export type SynthPatch = z.infer<typeof SynthPatchSchema>;
 
@@ -156,5 +158,6 @@ export const DrumKitPatchSchema = z.object({
     drive: 0.25,
     space: 0.15,
   }),
+  ...SoundIdentityShape,
 });
 export type DrumKitPatch = z.infer<typeof DrumKitPatchSchema>;

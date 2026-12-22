@@ -1,5 +1,6 @@
 import {
   boolean,
+  doublePrecision,
   integer,
   jsonb,
   pgEnum,
@@ -12,6 +13,8 @@ import {
 import type {
   DrumKitPatch,
   PreviewNote,
+  SampleAttribution,
+  SamplerPatch,
   SongSection,
   StudioGuideStep,
   SubscriptionTier,
@@ -116,7 +119,7 @@ export const midiArtifacts = pgTable('midi_artifacts', {
   r2Key: text('r2_key').notNull(),
   audioR2Key: text('audio_r2_key'),
   previewNotes: jsonb('preview_notes').$type<PreviewNote[]>().notNull().default([]),
-  synthPatch: jsonb('synth_patch').$type<SynthPatch | DrumKitPatch>(),
+  synthPatch: jsonb('synth_patch').$type<SynthPatch | DrumKitPatch | SamplerPatch>(),
   dawMappingMeta: jsonb('daw_mapping_meta')
     .$type<Record<string, unknown>>()
     .notNull()
@@ -204,4 +207,18 @@ export const usageLedger = pgTable('usage_ledger', {
   aiMessagesUsed: integer('ai_messages_used').notNull().default(0),
   midiExportsUsed: integer('midi_exports_used').notNull().default(0),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const sampleAssets = pgTable('sample_assets', {
+  id: text('id').primaryKey(),
+  /** Null for built-in samples that ship with the app. */
+  userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  r2Key: text('r2_key').notNull(),
+  durationSec: doublePrecision('duration_sec').notNull(),
+  sampleRate: integer('sample_rate'),
+  attribution: jsonb('attribution').$type<SampleAttribution>().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });

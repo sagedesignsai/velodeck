@@ -34,6 +34,11 @@ export type {
   RackFilterCurveProps,
   RackWaveformProps,
 } from './rack/RackGraphs';
+export { RackSamplerWaveform } from './rack/RackSamplerWaveform';
+export type {
+  RackSamplerWaveformProps,
+  SamplerLoopRange,
+} from './rack/RackSamplerWaveform';
 export {
   buildEnvelopePoints,
   buildLogFrequencies,

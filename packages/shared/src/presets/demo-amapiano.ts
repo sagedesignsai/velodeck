@@ -7,6 +7,7 @@ import type {
   TrackScaleOverride,
 } from '../schemas/midi';
 import type { DrumKitPatch, SynthPatch, TrackEffect } from '../schemas/synth';
+import type { SamplerPatch } from '../schemas/sampler';
 import type { StudioGuideStep } from '../schemas/guide';
 
 export interface SandboxTrackPreset {
@@ -21,6 +22,7 @@ export interface SandboxTrackPreset {
   notes: PreviewNote[];
   arrangementClips?: ArrangementClip[];
   synthPatch?: SynthPatch;
+  samplerPatch?: SamplerPatch;
   drumKit?: DrumKitPatch;
   effects?: TrackEffect[];
   scaleOverride?: TrackScaleOverride;

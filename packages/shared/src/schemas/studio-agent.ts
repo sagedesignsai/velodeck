@@ -12,6 +12,7 @@ import {
   SynthPatchSchema,
   TrackEffectSchema,
 } from './synth';
+import { SamplerPatchSchema } from './sampler';
 import { StyleEvidenceSchema } from './style';
 
 /**
@@ -94,7 +95,15 @@ export const StudioSnapshotSchema = z.object({
       bars: z.number().int().min(1).max(64),
       effects: z.array(TrackEffectSchema).max(16),
       synthPatch: SynthPatchSchema.optional(),
+      samplerPatch: SamplerPatchSchema.optional(),
       drumKit: DrumKitPatchSchema.optional(),
+      sound: z.object({
+        engineId: z.enum(['piano_keys', 'drums_percussion', 'plucks', 'synth']),
+        presetId: z.string(),
+        engineName: z.string(),
+        presetName: z.string(),
+        isCustom: z.boolean(),
+      }).optional(),
       macros: z
         .object({
           cutoff: z.number().optional(),
@@ -114,6 +123,21 @@ export const StudioSnapshotSchema = z.object({
       ).max(128),
     }),
   ).max(64),
+  soundEngines: z.array(
+    z.object({
+      id: z.enum(['piano_keys', 'drums_percussion', 'plucks', 'synth']),
+      name: z.string(),
+      core: z.enum(['sampler', 'drum_pad', 'synth']),
+      presets: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          role: TrackRoleSchema,
+          tags: z.array(z.string()).max(12),
+        }),
+      ).max(64),
+    }),
+  ).max(4).optional(),
   selectionDetail: StudioSnapshotSelectionDetailSchema.optional(),
 });
 
@@ -182,6 +206,13 @@ export const StudioCommandSchema = z.union([
     trackId: z.string().min(1),
     macro: z.enum(['cutoff', 'punch', 'decay', 'drive', 'space']),
     value: z.number().min(0).max(1),
+  }),
+  z.object({
+    action: z.literal('set_sound_preset'),
+    trackId: z.string().min(1),
+    expectedPresetId: z.string().min(1),
+    engineId: z.enum(['piano_keys', 'drums_percussion', 'plucks', 'synth']),
+    presetId: z.string().min(1).max(128),
   }),
   z.object({
     action: z.literal('set_synth_patch'),
@@ -442,6 +473,7 @@ export const STUDIO_COMMAND_ACTIONS = [
   'set_track_mute',
   'set_track_solo',
   'set_track_macro',
+  'set_sound_preset',
   'set_synth_patch',
   'add_track_effect',
   'update_track_effect',
@@ -648,6 +680,8 @@ export function describeStudioCommand(command: StudioCommand): string {
       return command.solo ? 'Solo a track' : 'Clear track solo';
     case 'set_track_macro':
       return `Set the ${command.macro} sound macro`;
+    case 'set_sound_preset':
+      return `Apply the ${command.presetId} preset from the ${command.engineId} engine`;
     case 'set_synth_patch':
       return 'Replace a synth patch';
     case 'add_track_effect':

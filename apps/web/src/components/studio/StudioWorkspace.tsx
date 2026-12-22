@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import type {
   DrumKitPatch,
   PreviewNote,
+  SamplerPatch,
   SandboxTrackPreset,
   StudioGuideStep,
   SynthPatch,
@@ -164,7 +165,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             bars: number;
             fileName: string;
             previewNotes: PreviewNote[];
-            synthPatch?: SynthPatch | DrumKitPatch | null;
+            synthPatch?: SynthPatch | DrumKitPatch | SamplerPatch | null;
             dawMappingMeta?: {
               trackName?: string;
               volume?: number;
@@ -194,7 +195,13 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           : [];
 
         const loadedTracks: SandboxTrackPreset[] = latestArtifacts.map((a) => {
-          const isDrum = a.trackRole === 'drums';
+          const isSampler =
+            Boolean(
+              a.synthPatch &&
+                'engine' in a.synthPatch &&
+                a.synthPatch.engine === 'sampler',
+            );
+          const isDrum = a.trackRole === 'drums' && !isSampler;
           const parsedClips = ArrangementClipSchema.array().safeParse(
             a.dawMappingMeta?.arrangementClips,
           );
@@ -221,7 +228,9 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
               : {}),
             ...(isDrum
               ? { drumKit: (a.synthPatch as DrumKitPatch) ?? undefined }
-              : { synthPatch: (a.synthPatch as SynthPatch) ?? undefined }),
+              : isSampler
+                ? { samplerPatch: (a.synthPatch as SamplerPatch) ?? undefined }
+                : { synthPatch: (a.synthPatch as SynthPatch) ?? undefined }),
           };
         });
 
@@ -397,6 +406,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             notes: t.notes,
             arrangementClips: t.arrangementClips,
             synthPatch: t.synthPatch,
+            samplerPatch: t.samplerPatch,
             drumKit: t.drumKit,
             effects: t.effects,
             scaleOverride: t.scaleOverride,

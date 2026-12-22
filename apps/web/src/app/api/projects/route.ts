@@ -5,6 +5,7 @@ import {
   TargetDawSchema,
   dawMappings,
   getVibeStarterPreset,
+  SOUND_SYSTEM_VERSION,
 } from '@velodeck/shared';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
@@ -92,7 +93,11 @@ export async function POST(req: Request) {
         r2Key: `projects/${created.id}/${packId}/${t.fileName}`,
         previewNotes: t.notes,
         synthPatch: t.synthPatch ?? t.drumKit,
-        dawMappingMeta: { trackName: t.name, volume: t.volume },
+        dawMappingMeta: {
+          trackName: t.name,
+          volume: t.volume,
+          soundSystemVersion: SOUND_SYSTEM_VERSION,
+        },
       })),
     );
 

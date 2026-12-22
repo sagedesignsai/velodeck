@@ -10,7 +10,12 @@ import {
   encodeWavFromAudioBuffer,
   renderTrackOffline,
 } from '@velodeck/audio-engine';
+import { resolveTrackSound } from '@velodeck/shared';
 import { getAuthHeaders } from '@/lib/auth-client';
+import {
+  formatMissingSamplesError,
+  preloadTrackSamples,
+} from '@/lib/sampler-samples';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
 import { Checkbox } from '@velodeck/ui/components/checkbox';
@@ -59,16 +64,21 @@ export function RightStudioRack({
   const guideSteps = useStudioStore((s) => s.guideSteps);
   const targetDaw = useStudioStore((s) => s.targetDaw);
   const toggleGuideStep = useStudioStore((s) => s.toggleGuideStep);
+  const sampleLoadWarning = useStudioStore((s) => s.sampleLoadWarning);
 
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
   const color = activeTrack ? TRACK_COLOR_MAP[activeTrack.role] : TRACK_COLOR_MAP.drums;
-  const macros = activeTrack?.synthPatch?.macros ?? activeTrack?.drumKit?.macros ?? {
-    cutoff: 0.65,
-    punch: 0.5,
-    decay: 0.5,
-    drive: 0.2,
-    space: 0.25,
-  };
+  const macros = activeTrack?.synthPatch?.macros ??
+    activeTrack?.drumKit?.macros ??
+    activeTrack?.samplerPatch?.macros ?? {
+      cutoff: 0.65,
+      punch: 0.5,
+      decay: 0.5,
+      drive: 0.2,
+      space: 0.25,
+    };
+  const soundIdentity = activeTrack ? resolveTrackSound(activeTrack) : null;
+  const [exportError, setExportError] = useState<string | null>(null);
 
   function handleExportMidi() {
     if (!activeTrack) return;
@@ -111,7 +121,13 @@ export function RightStudioRack({
       return;
     }
     setRenderingWav(true);
+    setExportError(null);
     try {
+      const preload = await preloadTrackSamples([activeTrack]);
+      if (!preload.ok) {
+        setExportError(formatMissingSamplesError(preload.missing));
+        return;
+      }
       const buffer = await renderTrackOffline(activeTrack, bpm, loopBars);
       const wavBlob = encodeWavFromAudioBuffer(buffer);
       const url = URL.createObjectURL(wavBlob);
@@ -190,17 +206,21 @@ export function RightStudioRack({
         <TabsContent value="sound" className="flex-1 overflow-y-auto p-3">
           {activeTrack && (
             <div className="flex flex-col gap-3">
-              <div className="rounded-md border border-studio-border bg-studio-elevated p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-semibold text-studio-fg">
-                    {activeTrack.synthPatch?.patchName ??
-                      activeTrack.drumKit?.kitName ??
-                      activeTrack.name}
+                <div className="rounded-md border border-studio-border bg-studio-elevated p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-studio-fg">
+                    {soundIdentity?.presetName ?? activeTrack.name}
                   </span>
                   <Badge variant="outline" className={color.badgeClass}>
-                    {activeTrack.role}
+                    {soundIdentity?.engineName ?? activeTrack.role}
                   </Badge>
                 </div>
+                {soundIdentity && (
+                  <p className="mt-1 text-[10px] text-studio-muted">
+                    {soundIdentity.isCustom ? 'Custom sound' : 'Curated preset'} ·{' '}
+                    {soundIdentity.presetId}
+                  </p>
+                )}
 
                 <Button
                   variant="outline"
@@ -242,13 +262,23 @@ export function RightStudioRack({
                 </div>
 
                 {soundSection === 'engine' && (
-                  <SoundEnginePanel
-                    key={`engine-${activeTrack.id}`}
-                    track={activeTrack}
-                    accentVar={color.cssVar}
-                    themeKey={themeKey}
-                    onBrowse={() => setSoundDialogOpen(true)}
-                  />
+                  <>
+                    <RackTweaksPanel
+                      key={`quick-macros-${activeTrack.id}`}
+                      trackId={activeTrack.id}
+                      macros={macros}
+                      accentVar={color.cssVar}
+                      themeKey={themeKey}
+                      engineId={soundIdentity?.engineId}
+                    />
+                    <SoundEnginePanel
+                      key={`engine-${activeTrack.id}`}
+                      track={activeTrack}
+                      accentVar={color.cssVar}
+                      themeKey={themeKey}
+                      onBrowse={() => setSoundDialogOpen(true)}
+                    />
+                  </>
                 )}
                 {soundSection === 'fx' && (
                   <RackEffectsPanel
@@ -266,6 +296,7 @@ export function RightStudioRack({
                     macros={macros}
                     accentVar={color.cssVar}
                     themeKey={themeKey}
+                    engineId={soundIdentity?.engineId}
                   />
                 )}
               </div>
@@ -303,6 +334,16 @@ export function RightStudioRack({
                   <Download className="size-3.5 text-primary" />
                   {renderingWav ? 'Rendering 48kHz WAV...' : 'Export Audio Stem (.wav)'}
                 </Button>
+                {exportError && (
+                  <p role="alert" className="text-[10px] leading-relaxed text-destructive">
+                    {exportError}
+                  </p>
+                )}
+                {sampleLoadWarning && (
+                  <p role="status" className="text-[10px] leading-relaxed text-amber-400">
+                    {sampleLoadWarning}
+                  </p>
+                )}
               </div>
             </div>
           )}

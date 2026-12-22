@@ -2,6 +2,7 @@ import type {
   ArrangementClip,
   DrumKitPatch,
   PreviewNote,
+  SamplerPatch,
   SynthPatch,
   TrackEffect,
   TrackRole,
@@ -9,6 +10,7 @@ import type {
 import { resolveEffectivePatch, triggerSynthNote } from './compiler';
 import { triggerDrumHit } from './drums';
 import { connectTrackEffects, getSpaceTailSec } from './effects';
+import { triggerSamplerNote } from './sampler';
 import { expandArrangementNotes } from './midi-export';
 import { triggerPlayableNote } from './note-playback';
 
@@ -22,6 +24,7 @@ export interface PlayableTrack {
   notes: PreviewNote[];
   arrangementClips?: ArrangementClip[];
   synthPatch?: SynthPatch;
+  samplerPatch?: SamplerPatch;
   drumKit?: DrumKitPatch;
   effects?: TrackEffect[];
 }
@@ -141,23 +144,38 @@ export class TransportScheduler {
     if (!this.masterGain) return;
     const trackGain = ctx.createGain();
     trackGain.gain.value = track.volume;
-    const space = track.synthPatch?.macros.space ?? track.drumKit?.macros.space;
+    const space =
+      track.synthPatch?.macros.space ??
+      track.drumKit?.macros.space ??
+      track.samplerPatch?.macros.space;
     const cleanup = connectTrackEffects(
       ctx,
       trackGain,
       this.masterGain,
       track.effects,
-      { patchFx: track.synthPatch?.fx, space },
+      { patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx, space },
     );
-    const resolvedPatch = track.synthPatch
-      ? resolveEffectivePatch(track.synthPatch)
+    const resolvedPatch = track.synthPatch || track.samplerPatch
+      ? resolveEffectivePatch(track.synthPatch ?? track.samplerPatch!)
       : null;
     const noteDurationSec = resolvedPatch
       ? Math.max(0.35, resolvedPatch.attackSec + resolvedPatch.decaySec + 0.15)
       : 0.35;
 
-    if (track.role === 'drums') {
+    if (track.role === 'drums' && track.drumKit) {
       triggerDrumHit(ctx, trackGain, midiNote, velocity, ctx.currentTime, track.drumKit);
+    } else if (track.samplerPatch) {
+      triggerSamplerNote(
+        ctx,
+        trackGain,
+        track.samplerPatch,
+        midiNote,
+        velocity,
+        ctx.currentTime,
+        noteDurationSec,
+      );
+    } else if (track.role === 'drums') {
+      triggerDrumHit(ctx, trackGain, midiNote, velocity, ctx.currentTime);
     } else if (track.synthPatch) {
       triggerSynthNote(
         ctx,
@@ -319,13 +337,16 @@ export class TransportScheduler {
     }
     const gain = this.ctx.createGain();
     gain.gain.value = track.volume;
-    const space = track.synthPatch?.macros.space ?? track.drumKit?.macros.space;
+    const space =
+      track.synthPatch?.macros.space ??
+      track.drumKit?.macros.space ??
+      track.samplerPatch?.macros.space;
     const cleanup = connectTrackEffects(
       this.ctx,
       gain,
       this.masterGain,
       track.effects,
-      { patchFx: track.synthPatch?.fx, space },
+      { patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx, space },
     );
     this.trackEffectCleanups.push(cleanup);
     this.trackOutputs.set(track.id, gain);

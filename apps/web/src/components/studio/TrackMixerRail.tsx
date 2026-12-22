@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Copy, Drum, MoreHorizontal, Music, Piano, Plus, Trash2, Waves } from 'lucide-react';
 import type { TrackRole } from '@velodeck/shared';
 import {
@@ -21,6 +22,11 @@ import {
 import { Slider } from '@velodeck/ui/components/slider';
 import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
+import {
+  endSoundDrag,
+  getDraggedSound,
+  isSoundCompatibleWithRole,
+} from './sound-drag';
 import { TRACK_COLOR_MAP } from './track-colors';
 
 const ADDABLE_TRACK_ROLES: TrackRole[] = ['drums', 'bass', 'chords', 'melody'];
@@ -52,8 +58,10 @@ export function TrackMixerRail() {
   const toggleMute = useStudioStore((s) => s.toggleMute);
   const toggleSolo = useStudioStore((s) => s.toggleSolo);
   const setTrackVolume = useStudioStore((s) => s.setTrackVolume);
+  const applySoundPreset = useStudioStore((s) => s.applySoundPreset);
   const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
   const endEditHistory = useStudioStore((s) => s.endEditHistory);
+  const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
   const selectedTrackName =
     tracks.find((track) => track.id === selectedTrackId)?.name ?? 'selected track';
   const selectedClip = tracks
@@ -83,9 +91,38 @@ export function TrackMixerRail() {
                 render={
                   <div
                     onClick={() => selectTrack(track.id)}
+                    onDragOver={(event) => {
+                      const sound = getDraggedSound();
+                      if (!sound || !isSoundCompatibleWithRole(track.role, sound)) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = 'copy';
+                      if (dragOverTrackId !== track.id) setDragOverTrackId(track.id);
+                    }}
+                    onDragLeave={(event) => {
+                      if (
+                        event.relatedTarget instanceof Node &&
+                        event.currentTarget.contains(event.relatedTarget)
+                      ) {
+                        return;
+                      }
+                      if (dragOverTrackId === track.id) setDragOverTrackId(null);
+                    }}
+                    onDrop={(event) => {
+                      const sound = getDraggedSound();
+                      endSoundDrag();
+                      setDragOverTrackId(null);
+                      if (!sound || !isSoundCompatibleWithRole(track.role, sound)) {
+                        return;
+                      }
+                      event.preventDefault();
+                      selectTrack(track.id);
+                      applySoundPreset(track.id, sound);
+                    }}
                     className={cn(
                       'relative flex h-[64px] cursor-pointer flex-col justify-between px-2.5 py-2 transition-colors',
                       isSelected ? 'bg-studio-elevated' : 'hover:bg-studio-elevated/50',
+                      dragOverTrackId === track.id &&
+                        'bg-primary/10 ring-1 ring-inset ring-primary/70',
                     )}
                   />
                 }

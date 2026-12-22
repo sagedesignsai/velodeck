@@ -1,6 +1,10 @@
 'use client';
 
-import type { SynthMacros } from '@velodeck/shared';
+import {
+  getSoundEngine,
+  type SynthMacros,
+  type SoundEngineId,
+} from '@velodeck/shared';
 import { RackKnobBank, type RackKnobSpec } from '@velodeck/studio-stage';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { formatPercent, MACRO_DEFAULTS } from './rack-controls';
@@ -10,6 +14,7 @@ interface RackTweaksPanelProps {
   macros: SynthMacros;
   accentVar: string;
   themeKey?: string;
+  engineId?: SoundEngineId;
 }
 
 export function RackTweaksPanel({
@@ -17,15 +22,19 @@ export function RackTweaksPanel({
   macros,
   accentVar,
   themeKey,
+  engineId,
 }: RackTweaksPanelProps) {
   const updateTrackMacros = useStudioStore((state) => state.updateTrackMacros);
   const beginEditHistory = useStudioStore((state) => state.beginEditHistory);
   const endEditHistory = useStudioStore((state) => state.endEditHistory);
+  const macroDefinitions = getSoundEngine(engineId ?? 'synth')?.macros;
+  const macroLabel = (key: keyof SynthMacros, fallback: string) =>
+    macroDefinitions?.find((item) => item.key === key)?.label ?? fallback;
 
   const knobs: RackKnobSpec[] = [
     {
       id: 'cutoff',
-      label: 'Cutoff',
+      label: macroLabel('cutoff', 'Cutoff'),
       value: macros.cutoff,
       min: 0,
       max: 1,
@@ -35,7 +44,7 @@ export function RackTweaksPanel({
     },
     {
       id: 'punch',
-      label: 'Punch',
+      label: macroLabel('punch', 'Punch'),
       value: macros.punch,
       min: 0,
       max: 1,
@@ -45,7 +54,7 @@ export function RackTweaksPanel({
     },
     {
       id: 'decay',
-      label: 'Decay',
+      label: macroLabel('decay', 'Decay'),
       value: macros.decay,
       min: 0,
       max: 1,
@@ -55,7 +64,7 @@ export function RackTweaksPanel({
     },
     {
       id: 'drive',
-      label: 'Drive',
+      label: macroLabel('drive', 'Drive'),
       value: macros.drive,
       min: 0,
       max: 1,
@@ -65,7 +74,7 @@ export function RackTweaksPanel({
     },
     {
       id: 'space',
-      label: 'Space',
+      label: macroLabel('space', 'Space'),
       value: macros.space,
       min: 0,
       max: 1,
@@ -79,7 +88,7 @@ export function RackTweaksPanel({
     <section aria-label="Tweaks and macros" className="flex flex-col gap-2">
       <div>
         <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
-          Tweaks
+          {getSoundEngine(engineId ?? 'synth')?.shortName ?? 'Sound'} macros
         </h3>
         <p className="mt-1 text-[11px] leading-relaxed text-studio-muted">
           Macro controls scale the engine, envelope, and space around the base sound.

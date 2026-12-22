@@ -1,6 +1,7 @@
 import type {
   DrumKitPatch,
   PreviewNote,
+  SamplerPatch,
   SynthPatch,
   TrackRole,
 } from '@velodeck/shared';
@@ -9,10 +10,12 @@ import { getNoteHitCount, getNoteHitOffsets } from '@velodeck/shared';
 export { getNoteHitCount };
 import { triggerSynthNote } from './compiler';
 import { triggerDrumHit } from './drums';
+import { triggerSamplerNote } from './sampler';
 
 export interface NotePlaybackTrack {
   role: TrackRole;
   synthPatch?: SynthPatch;
+  samplerPatch?: SamplerPatch;
   drumKit?: DrumKitPatch;
 }
 
@@ -59,7 +62,7 @@ export function triggerPlayableNote(
       Math.min(durationSec, (nextBeat - offsetBeat) * secondsPerBeat),
     );
     const hitDestination = createPannedDestination(ctx, destination, note.pan);
-    if (track.role === 'drums') {
+    if (track.role === 'drums' && track.drumKit) {
       triggerDrumHit(
         ctx,
         hitDestination,
@@ -67,6 +70,27 @@ export function triggerPlayableNote(
         note.velocity,
         hitTime,
         track.drumKit,
+        note.tune ?? 0,
+      );
+    } else if (track.samplerPatch) {
+      triggerSamplerNote(
+        ctx,
+        hitDestination,
+        track.samplerPatch,
+        note.pitch,
+        note.velocity,
+        hitTime,
+        hitDurationSec,
+        note.tune ?? 0,
+      );
+    } else if (track.role === 'drums') {
+      triggerDrumHit(
+        ctx,
+        hitDestination,
+        note.pitch,
+        note.velocity,
+        hitTime,
+        undefined,
         note.tune ?? 0,
       );
     } else if (track.synthPatch) {
