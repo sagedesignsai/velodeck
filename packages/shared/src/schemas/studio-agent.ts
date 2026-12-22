@@ -12,6 +12,7 @@ import {
   SynthPatchSchema,
   TrackEffectSchema,
 } from './synth';
+import { StyleEvidenceSchema } from './style';
 
 /**
  * Canonical musical keys accepted by Studio project settings commands.
@@ -386,6 +387,7 @@ export const StudioAudioReviewContextSchema = z.object({
     }
   }),
   pitchedNoteCount: z.number().int().min(0).max(1_000_000),
+  styleEvidence: StyleEvidenceSchema.optional(),
 });
 export type StudioAudioReviewContext = z.infer<typeof StudioAudioReviewContextSchema>;
 
@@ -407,6 +409,7 @@ export const StudioAudioReviewResultSchema = z.discriminatedUnion('success', [
       inScaleNoteCount: z.number().int().min(0).max(1_000_000),
       inScalePercent: z.number().min(0).max(100),
     }),
+    styleEvidence: StyleEvidenceSchema.optional(),
     metrics: z.object({
       peakDb: z.number().min(-120).max(20),
       rmsDb: z.number().min(-120).max(20),

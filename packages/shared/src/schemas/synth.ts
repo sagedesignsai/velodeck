@@ -131,6 +131,8 @@ export const DrumVoiceTypeSchema = z.enum([
   'openHat',
   'perc',
   'logDrum',
+  'tom',
+  'rim',
 ]);
 export type DrumVoiceType = z.infer<typeof DrumVoiceTypeSchema>;
 

@@ -36,7 +36,9 @@ const DEFAULT_PAD_MAP: Record<number, DrumPadConfig> = {
   38: { midiNote: 38, label: 'Snare', voice: 'snare', pitchHz: 190, decayMs: 150, tone: 0.6 },
   39: { midiNote: 39, label: 'Clap', voice: 'clap', decayMs: 160, tone: 0.7 },
   42: { midiNote: 42, label: 'Closed Hat', voice: 'closedHat', decayMs: 70, tone: 0.8 },
+  45: { midiNote: 45, label: 'Tom', voice: 'tom', pitchHz: 110, decayMs: 240, tone: 0.45 },
   46: { midiNote: 46, label: 'Open Hat', voice: 'openHat', decayMs: 260, tone: 0.75 },
+  51: { midiNote: 51, label: 'Rim', voice: 'rim', pitchHz: 420, decayMs: 55, tone: 0.7 },
 };
 
 export function triggerDrumHit(
@@ -68,7 +70,7 @@ export function triggerDrumHit(
   );
   const tunedHz = (hz: number) => Math.min(18000, hz * tuneRatio);
 
-  if (pad.voice === 'kick' || pad.voice === 'logDrum') {
+  if (pad.voice === 'kick' || pad.voice === 'logDrum' || pad.voice === 'tom') {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
@@ -79,6 +81,22 @@ export function triggerDrumHit(
     gain.gain.setValueAtTime(0.9 * vel, startTime);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + decaySec);
 
+    osc.connect(gain);
+    gain.connect(destination);
+    osc.start(startTime);
+    osc.stop(startTime + decaySec + 0.02);
+    return;
+  }
+
+  if (pad.voice === 'rim') {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    const rimHz = tunedHz(pad.pitchHz ?? 420);
+    osc.frequency.setValueAtTime(rimHz, startTime);
+    osc.frequency.exponentialRampToValueAtTime(rimHz * 0.72, startTime + decaySec);
+    gain.gain.setValueAtTime(0.4 * vel, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + decaySec);
     osc.connect(gain);
     gain.connect(destination);
     osc.start(startTime);

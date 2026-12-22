@@ -18,6 +18,7 @@ import {
   type UIMessage,
 } from 'ai';
 import type {
+  ActiveStyleProfile,
   DrumKitPatch,
   PreviewNote,
   SandboxTrackPreset,
@@ -26,6 +27,7 @@ import type {
   StudioCommand,
   StudioCommandResult,
   StudioGuideStep,
+  StyleEvidence,
   SynthPatch,
   TrackRole,
 } from '@velodeck/shared';
@@ -88,9 +90,12 @@ import {
 } from '@/lib/ai/studio-commands';
 import { executeStudioDeliveryCommand } from '@/lib/ai/studio-delivery';
 import {
+  ActiveStyleProfileSchema,
+  StyleEvidenceSchema,
   StudioAudioReviewResultSchema,
   StudioCommandResultSchema,
   StudioNotesInspectionResultSchema,
+  formatStyleEvidenceSummary,
 } from '@velodeck/shared';
 import { reviewStudioAudio } from '@/lib/ai/studio-audio-review';
 import type { StudioNotesInspectionResult } from '@velodeck/shared';
@@ -309,8 +314,14 @@ export function AiCoProducerPanel({
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [pendingTracks, setPendingTracks] = useState<SandboxTrackPreset[]>([]);
+  const [pendingStyle, setPendingStyle] = useState<{
+    profile: ActiveStyleProfile;
+    evidence: StyleEvidence;
+  } | null>(null);
   const [applyMode, setApplyMode] = useState<'add' | 'replace'>('add');
   const [previousTracks, setPreviousTracks] = useState<SandboxTrackPreset[] | null>(null);
+  const [previousStyleProfile, setPreviousStyleProfile] =
+    useState<ActiveStyleProfile | null>(null);
   const [pendingApproval, setPendingApproval] = useState<{
     toolCallId: string;
     sessionId: string;
@@ -332,6 +343,7 @@ export function AiCoProducerPanel({
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
   const checkpoints = useStudioStore((s) => s.checkpoints);
+  const activeStyleProfile = useStudioStore((s) => s.activeStyleProfile);
   const restoreCheckpoint = useStudioStore((s) => s.restoreCheckpoint);
   const setTracks = useStudioStore((s) => s.setTracks);
   const setGuideSteps = useStudioStore((s) => s.setGuideSteps);
@@ -560,6 +572,7 @@ export function AiCoProducerPanel({
     setEditingText('');
     setPendingApproval(null);
     setPendingAudioReview(null);
+    setPendingStyle(null);
   }, [sessionId]);
 
   // Sync live tool outputs into the Zustand store
@@ -606,15 +619,33 @@ export function AiCoProducerPanel({
             drumKit: st.drumKit,
             effects: st.effects ?? [],
           }));
+          const parsedProfile =
+            partType === 'tool-compose_original_beat'
+              ? ActiveStyleProfileSchema.safeParse(output.styleProfile)
+              : null;
+          const parsedEvidence =
+            partType === 'tool-compose_original_beat'
+              ? StyleEvidenceSchema.safeParse(output.styleEvidence)
+              : null;
+          const generatedStyle =
+            parsedProfile?.success && parsedEvidence?.success
+              ? { profile: parsedProfile.data, evidence: parsedEvidence.data }
+              : null;
           if (mappedTracks.length > 0) {
             const studio = useStudioStore.getState();
             if (
               partType === 'tool-compose_original_beat' &&
               studio.tracks.length === 0
             ) {
+              setPreviousTracks(null);
+              setPreviousStyleProfile(studio.activeStyleProfile);
               studio.setTracks(mappedTracks);
+              if (generatedStyle) {
+                studio.setActiveStyleProfile(generatedStyle.profile);
+              }
             } else {
               setPendingTracks((current) => [...current, ...mappedTracks]);
+              if (generatedStyle) setPendingStyle(generatedStyle);
             }
           }
         } else if (partType === 'tool-save_studio_guide' && Array.isArray(output.steps)) {
@@ -789,9 +820,13 @@ export function AiCoProducerPanel({
 
   function applyTracks() {
     if (!pendingTracks.length) return;
+    const studio = useStudioStore.getState();
     setPreviousTracks(tracks);
+    setPreviousStyleProfile(studio.activeStyleProfile);
     setTracks(applyMode === 'replace' ? pendingTracks : [...tracks, ...pendingTracks]);
+    studio.setActiveStyleProfile(pendingStyle?.profile ?? null);
     setPendingTracks([]);
+    setPendingStyle(null);
   }
 
   function handleSend(text: string) {
@@ -1013,6 +1048,14 @@ export function AiCoProducerPanel({
         <span aria-live="polite">
           {isLoading ? 'Working on your request…' : 'Agent activity'}
         </span>
+        {activeStyleProfile && (
+          <span
+            className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[9px] font-medium text-primary"
+            title={`Active style profile: ${activeStyleProfile.label} v${activeStyleProfile.version}`}
+          >
+            {activeStyleProfile.label}
+          </span>
+        )}
         <span className="ml-auto font-mono tabular-nums">{toolSteps.length} steps</span>
         <ChevronDown
           className={`size-3.5 transition-transform ${activityOpen ? 'rotate-180' : ''}`}
@@ -1366,8 +1409,9 @@ export function AiCoProducerPanel({
                 {pendingAudioReview.input.startBar + pendingAudioReview.input.bars - 1}
                 {' '}as WAV and send it to Google Gemini. On Google’s Free tier, Google may use
                 submitted content to improve its products. The request also includes the current
-                BPM/key/scale and a summary of audible pitched MIDI notes. VeloDeck will not save
-                the preview file. Nothing is sent unless you approve.
+                BPM/key/scale, a summary of audible pitched MIDI notes, and—when a style profile
+                is active—the profile name with exact note-derived style evidence. VeloDeck will
+                not save the preview file. Nothing is sent unless you approve.
               </p>
             </div>
           </div>
@@ -1438,6 +1482,15 @@ export function AiCoProducerPanel({
             New MIDI · {pendingTracks.length}{' '}
             {pendingTracks.length === 1 ? 'track' : 'tracks'}
           </div>
+          {pendingStyle && (
+            <div className="mb-2 rounded-md border border-primary/20 bg-studio-bg/70 px-2.5 py-1.5 text-[10px] leading-4 text-studio-muted">
+              <span className="font-semibold text-studio-fg">
+                {pendingStyle.profile.label}
+              </span>
+              <span className="mx-1 text-studio-border">·</span>
+              <span>{formatStyleEvidenceSummary(pendingStyle.evidence)}</span>
+            </div>
+          )}
           {pendingTracks.map((track) => {
             const color = TRACK_COLOR_MAP[track.role];
             return (
@@ -1500,7 +1553,9 @@ export function AiCoProducerPanel({
             className="inline-flex items-center gap-1 text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
             onClick={() => {
               setTracks(previousTracks);
+              useStudioStore.getState().setActiveStyleProfile(previousStyleProfile);
               setPreviousTracks(null);
+              setPreviousStyleProfile(null);
             }}
           >
             <Undo2 className="size-3" />

@@ -7,12 +7,15 @@ import {
   renderProjectOffline,
 } from '@velodeck/audio-engine';
 import {
+  buildStyleEvidence,
+  getScaleIntervals,
   getScalePitchClasses,
   pitchClassFromName,
   StudioAudioReviewContextSchema,
   StudioAudioReviewResultSchema,
   type StudioAudioReviewInput,
   type StudioAudioReviewResult,
+  type StyleReferenceTrack,
 } from '@velodeck/shared';
 import { getAuthHeaders } from '@/lib/auth-client';
 import { useStudioStore } from '@/stores/use-studio-store';
@@ -69,12 +72,29 @@ export async function reviewStudioAudio(
         total + (scalePitchClasses.has(pitchClass.pitchClass) ? pitchClass.count : 0),
       0,
     );
+    const activeProfile = state.activeStyleProfile;
+    const styleEvidence = activeProfile
+      ? buildStyleEvidence({
+          profileId: activeProfile.id,
+          profileVersion: activeProfile.version,
+          label: activeProfile.label,
+          tracks: audibleTracks.map(
+            (track): StyleReferenceTrack => ({
+              role: track.role,
+              notes: expandArrangementNotes(track.notes, track.arrangementClips),
+            }),
+          ),
+          musicalKeyPitchClass: pitchClassFromName(state.musicalKey),
+          scaleIntervals: getScaleIntervals(state.scale),
+        })
+      : undefined;
     const context = StudioAudioReviewContextSchema.parse({
       bpm: state.bpm,
       musicalKey: state.musicalKey,
       scale: state.scale,
       pitchClassCounts,
       pitchedNoteCount,
+      ...(styleEvidence ? { styleEvidence } : {}),
     });
     const preview = await renderProjectOffline(
       state.tracks,

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { generateText } from 'ai';
 import {
+  formatStyleEvidenceSummary,
   getScalePitchClasses,
+  getStyleProfile,
   pitchClassName,
   pitchClassFromName,
   StudioAudioReviewContextSchema,
@@ -153,6 +155,22 @@ export async function POST(req: Request) {
           `${pitchClassName(pitchClass)}:${count}`,
       )
       .join(', ') || 'no pitched MIDI notes';
+    const styleEvidence = context.data.styleEvidence;
+    const styleProfile = styleEvidence
+      ? getStyleProfile(styleEvidence.profileId)
+      : undefined;
+    const styleGuidance = styleEvidence
+      ? [
+          `The active production style profile is ${styleEvidence.label} (${styleEvidence.profileId} v${styleEvidence.profileVersion}).`,
+          `Exact arrangement evidence from the MIDI: ${formatStyleEvidenceSummary(styleEvidence)}; ${styleEvidence.inScalePercent}% of pitched notes fit the current scale.`,
+          styleProfile
+            ? `Listen for these high-level production traits: ${styleProfile.reviewFocus.join(' ')}`
+            : '',
+          'Assess how well the excerpt realizes these traits audibly. Do not assign an authenticity score and do not claim a trait that is not supported by the audio or exact note evidence.',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : '';
     const messages = [
       {
         role: 'user' as const,
@@ -165,6 +183,7 @@ export async function POST(req: Request) {
               `The live Studio settings are ${context.data.bpm} BPM, ${context.data.musicalKey} ${context.data.scale}.`,
               `Across audible non-drum MIDI tracks, exact pitch-class counts are ${pitchClassSummary}; ${inScaleNoteCount} of ${context.data.pitchedNoteCount} note events (${inScalePercent}%) fit the current scale.`,
               `Measured peak: ${metrics.data.peakDb} dBFS; RMS: ${metrics.data.rmsDb} dBFS; samples at or near clipping: ${metrics.data.clippedPercent}%.`,
+              ...(styleGuidance ? [styleGuidance] : []),
               'Give a concise, evidence-based critique of groove, kick/bass relationship, tonal balance, space, and section energy audible in this excerpt.',
               'You may suggest a BPM change only when the audible groove clearly feels rushed or sluggish relative to the current BPM; give the current BPM, a small suggested BPM change, and an audible reason. Do not suggest tempo changes as generic polish.',
               'You may suggest a key or scale change only when the exact MIDI pitch-class counts show a meaningful mismatch with the current scale and a musically coherent alternative is supported by those counts. Name the current and proposed settings and cite the pitch evidence. If the evidence is weak, do not recommend a key or scale change.',
@@ -224,6 +243,7 @@ export async function POST(req: Request) {
           inScaleNoteCount,
           inScalePercent,
         },
+        ...(styleEvidence ? { styleEvidence } : {}),
         metrics: metrics.data,
       }),
     );

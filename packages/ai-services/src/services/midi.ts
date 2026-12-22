@@ -1,110 +1,22 @@
 import { tool } from 'ai';
 import {
   getVibeStarterPreset,
-  getNoteHitOffsets,
+  getStyleProfile,
+  StyleProfileIdSchema,
   StudioMusicalKeySchema,
   StudioScaleSchema,
   TargetDawSchema,
   type DrumKitPatch,
   type PreviewNote,
   type TrackEffect,
-  type TrackRole,
   type SynthPatch,
 } from '@velodeck/shared';
 import dawMappings from '../../../shared/src/daw-mappings.json' with { type: 'json' };
 import { z } from 'zod';
+import { buildStyleProfileBeat } from './style-composer';
+import { createStem, type GeneratedMidiStem } from './stem-builder';
 
-const noteToMidi = (notes: PreviewNote[], bpm: number, name: string) => {
-  const encoder = new TextEncoder();
-  const u16 = (value: number) => [(value >> 8) & 255, value & 255];
-  const u32 = (value: number) => [
-    (value >>> 24) & 255,
-    (value >>> 16) & 255,
-    (value >>> 8) & 255,
-    value & 255,
-  ];
-  const variableLength = (value: number) => {
-    let buffer = value & 0x7f;
-    const bytes: number[] = [];
-    while ((value >>= 7)) {
-      buffer <<= 8;
-      buffer |= (value & 0x7f) | 0x80;
-    }
-    while (true) {
-      bytes.push(buffer & 255);
-      if (buffer & 0x80) buffer >>= 8;
-      else break;
-    }
-    return bytes;
-  };
-
-  const events: Array<{ tick: number; order: number; bytes: number[] }> = [];
-  const ticksPerBeat = 480;
-  for (const note of notes) {
-    const hitOffsets = getNoteHitOffsets(note);
-    for (let hit = 0; hit < hitOffsets.length; hit++) {
-      const startBeat = note.startBeat + hitOffsets[hit]!;
-      const endOffset = hitOffsets[hit + 1] ?? note.durationBeats;
-      const start = Math.max(0, Math.round(startBeat * ticksPerBeat));
-      const end = Math.max(
-        start + 1,
-        Math.round((note.startBeat + endOffset) * ticksPerBeat),
-      );
-      events.push({ tick: start, order: 1, bytes: [0x90, note.pitch, note.velocity] });
-      events.push({ tick: end, order: 0, bytes: [0x80, note.pitch, 0] });
-    }
-  }
-  events.sort((a, b) => a.tick - b.tick || a.order - b.order);
-
-  const track: number[] = [];
-  const nameBytes = [...encoder.encode(name)];
-  track.push(0, 0xff, 0x03, ...variableLength(nameBytes.length), ...nameBytes);
-  const microsecondsPerBeat = Math.round(60_000_000 / bpm);
-  track.push(0, 0xff, 0x51, 3, ...[
-    (microsecondsPerBeat >> 16) & 255,
-    (microsecondsPerBeat >> 8) & 255,
-    microsecondsPerBeat & 255,
-  ]);
-
-  let previousTick = 0;
-  for (const event of events) {
-    track.push(...variableLength(event.tick - previousTick), ...event.bytes);
-    previousTick = event.tick;
-  }
-  track.push(0, 0xff, 0x2f, 0);
-  return Buffer.from([
-    ...encoder.encode('MThd'), ...u32(6), ...u16(0), ...u16(1), ...u16(ticksPerBeat),
-    ...encoder.encode('MTrk'), ...u32(track.length), ...track,
-  ]).toString('base64');
-};
-
-const createStem = (
-  role: TrackRole,
-  fileName: string,
-  notes: PreviewNote[],
-  bpm: number,
-  section = 'chorus',
-  sound: {
-    name: string;
-    volume: number;
-    synthPatch?: SynthPatch;
-    drumKit?: DrumKitPatch;
-    effects: TrackEffect[];
-  } = { name: fileName.replace(/\.mid$/i, ''), volume: 0.8, effects: [] },
-) => ({
-  trackRole: role,
-  section,
-  bars: Math.max(1, Math.ceil(Math.max(0, ...notes.map((note) => note.startBeat + note.durationBeats)) / 4)),
-  fileName,
-  midiBase64: noteToMidi(notes, bpm, fileName.replace(/\.mid$/i, '')),
-  previewNotes: notes,
-  trackName: sound.name,
-  volume: sound.volume,
-  synthPatch: sound.synthPatch,
-  drumKit: sound.drumKit,
-  effects: sound.effects,
-});
-export type GeneratedMidiStem = ReturnType<typeof createStem>;
+export { createStem, type GeneratedMidiStem };
 
 export interface MidiPersistenceResult {
   success: boolean;
@@ -485,41 +397,122 @@ export function createMidiTools(
 
     compose_original_beat: tool({
       description:
-        'Compose a complete original, section-aware 8–32 bar beat as four coordinated MIDI stems. Use this for a complete beat request instead of the simpler one-loop MIDI generators. Every generated stem includes a playable sound patch and considered effects; section energy and motif inputs create variation rather than repeating an identical bar.',
-      inputSchema: z.object({
-        title: z.string().trim().min(1).max(80),
-        bpm: z.number().int().min(40).max(240),
-        musicalKey: StudioMusicalKeySchema,
-        scale: StudioScaleSchema,
-        groove: z.enum(['boom_bap', 'neo_soul', 'broken_beat', 'lofi_hip_hop']),
-        swing: z.number().min(0).max(0.35),
-        chordProgression: z.array(CHORD_SYMBOL_SCHEMA).min(2).max(16),
-        motifDegrees: z.array(z.number().int().min(0).max(6)).min(3).max(8),
-        structure: z.array(
-          z.object({
-            section: z.string().trim().min(1).max(24),
-            bars: z.number().int().min(1).max(16),
-            energy: z.number().min(0).max(1),
-          }),
-        ).min(2).max(8).refine(
-          (sections) => {
-            const total = sections.reduce((sum, section) => sum + section.bars, 0);
-            return total >= 8 && total <= 32;
-          },
-          'The complete arrangement must be 8–32 bars long.',
-        ),
-      }),
+        'Compose a complete original, section-aware 8–32 bar beat as four coordinated MIDI stems. Prefer a styleProfile (amapiano, sa_afropop, sa_gospel, gqom, kwaito) for South African genre requests: the profile deterministically supplies the voicings, groove, bass cells, motif, sound patches, and review evidence, and returns styleEvidence alongside the stems. A custom structure may override the profile sections. Legacy custom writing uses one of the groove enum values with chordProgression, motifDegrees, and structure. Use this instead of the one-loop MIDI generators for complete beats.',
+      inputSchema: z
+        .object({
+          title: z.string().trim().min(1).max(80),
+          bpm: z.number().int().min(40).max(240),
+          musicalKey: StudioMusicalKeySchema,
+          scale: StudioScaleSchema,
+          styleProfile: StyleProfileIdSchema.optional(),
+          groove: z.enum(['boom_bap', 'neo_soul', 'broken_beat', 'lofi_hip_hop']).optional(),
+          swing: z.number().min(0).max(0.35).optional(),
+          seed: z.number().int().min(0).max(2_147_483_647).optional(),
+          chordProgression: z.array(CHORD_SYMBOL_SCHEMA).min(2).max(16).optional(),
+          motifDegrees: z.array(z.number().int().min(0).max(6)).min(3).max(8).optional(),
+          structure: z.array(
+            z.object({
+              section: z.string().trim().min(1).max(24),
+              bars: z.number().int().min(1).max(16),
+              energy: z.number().min(0).max(1),
+            }),
+          ).min(2).max(8).refine(
+            (sections) => {
+              const total = sections.reduce((sum, section) => sum + section.bars, 0);
+              return total >= 8 && total <= 32;
+            },
+            'The complete arrangement must be 8–32 bars long.',
+          ).optional(),
+        })
+        .superRefine((value, ctx) => {
+          if (value.styleProfile) return;
+          if (!value.groove) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['groove'],
+              message: 'Provide a styleProfile or a legacy groove.',
+            });
+          }
+          if (!value.chordProgression) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['chordProgression'],
+              message: 'chordProgression is required without a styleProfile.',
+            });
+          }
+          if (!value.motifDegrees) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['motifDegrees'],
+              message: 'motifDegrees is required without a styleProfile.',
+            });
+          }
+          if (!value.structure) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['structure'],
+              message: 'structure is required without a styleProfile.',
+            });
+          }
+        }),
       execute: async (plan) => {
         try {
-          const stems = buildOriginalBeatStems(plan);
+          if (plan.styleProfile) {
+            const result = buildStyleProfileBeat({
+              title: plan.title,
+              bpm: plan.bpm,
+              musicalKey: plan.musicalKey,
+              scale: plan.scale,
+              styleProfile: plan.styleProfile,
+              ...(plan.seed !== undefined ? { seed: plan.seed } : {}),
+              ...(plan.swing !== undefined ? { swing: plan.swing } : {}),
+              ...(plan.structure ? { structure: plan.structure } : {}),
+            });
+            const persistence = await finishGeneratedStems(result.stems);
+            return {
+              title: plan.title,
+              bpm: plan.bpm,
+              musicalKey: plan.musicalKey,
+              scale: plan.scale,
+              styleProfile: result.profile,
+              styleProfileId: result.profile.id,
+              styleEvidence: result.evidence,
+              structure: plan.structure ?? getStyleProfile(plan.styleProfile)?.sections ?? [],
+              totalBars: result.totalBars,
+              ...persistence,
+            };
+          }
+          if (
+            !plan.groove ||
+            !plan.chordProgression ||
+            !plan.motifDegrees ||
+            !plan.structure
+          ) {
+            throw new Error('A legacy beat requires groove, chords, motif, and structure.');
+          }
+          const legacyPlan: OriginalBeatPlan = {
+            title: plan.title,
+            bpm: plan.bpm,
+            musicalKey: plan.musicalKey,
+            scale: plan.scale,
+            groove: plan.groove,
+            swing: plan.swing ?? 0.08,
+            chordProgression: plan.chordProgression,
+            motifDegrees: plan.motifDegrees,
+            structure: plan.structure,
+          };
+          const stems = buildOriginalBeatStems(legacyPlan);
           const persistence = await finishGeneratedStems(stems);
           return {
             title: plan.title,
             bpm: plan.bpm,
             musicalKey: plan.musicalKey,
             scale: plan.scale,
-            structure: plan.structure,
-            totalBars: plan.structure.reduce((sum, section) => sum + section.bars, 0),
+            structure: legacyPlan.structure,
+            totalBars: legacyPlan.structure.reduce(
+              (sum, section) => sum + section.bars,
+              0,
+            ),
             ...persistence,
           };
         } catch (error) {

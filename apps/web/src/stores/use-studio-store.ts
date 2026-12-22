@@ -5,10 +5,12 @@ import {
   DEMO_AMAPIANO_113BPM,
   capturedNotesToPreviewNotes,
   getVibeStarterPreset,
+  getStyleProfile,
   getArrangementClipPatternNotes,
   pitchClassFromName,
   snapToNearestScaleNote,
   wrapBeat,
+  type ActiveStyleProfile,
   type ArrangementClip,
   type PreviewNote,
   type SandboxTrackPreset,
@@ -69,7 +71,16 @@ type StudioEditSnapshot = Pick<
   | 'loopBars'
   | 'tracks'
   | 'guideSteps'
+  | 'activeStyleProfile'
 >;
+
+function activeStyleProfileFor(id: string | undefined): ActiveStyleProfile | null {
+  if (!id) return null;
+  const profile = getStyleProfile(id);
+  return profile
+    ? { id: profile.id, version: profile.version, label: profile.label }
+    : null;
+}
 
 const MAX_EDIT_HISTORY = 50;
 const MAX_ARRANGEMENT_BEATS = 256;
@@ -178,6 +189,7 @@ function captureEditSnapshot(state: StudioState): StudioEditSnapshot {
     loopBars: state.loopBars,
     tracks: state.tracks,
     guideSteps: state.guideSteps,
+    activeStyleProfile: state.activeStyleProfile,
   });
 }
 
@@ -199,6 +211,7 @@ export interface StudioState {
   selectedClipId: string | null;
   tracks: SandboxTrackPreset[];
   guideSteps: StudioGuideStep[];
+  activeStyleProfile: ActiveStyleProfile | null;
   checkpoints: StudioCheckpoint[];
   canUndo: boolean;
   canRedo: boolean;
@@ -231,6 +244,7 @@ export interface StudioState {
   endEditHistory: () => void;
   setGuideSteps: (steps: StudioGuideStep[]) => void;
   setTracks: (tracks: SandboxTrackPreset[]) => void;
+  setActiveStyleProfile: (profile: ActiveStyleProfile | null) => void;
   selectClip: (clipId: string | null) => void;
   replaceArrangementClipNotes: (
     trackId: string,
@@ -458,6 +472,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     selectedClipId: initialTracks[0]!.arrangementClips?.[0]?.id ?? null,
     tracks: initialTracks,
     guideSteps: DEMO_AMAPIANO_113BPM.guideSteps,
+    activeStyleProfile: activeStyleProfileFor('amapiano'),
     checkpoints: [],
     canUndo: false,
     canRedo: false,
@@ -505,6 +520,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
         tracks,
         guideSteps: payload.guideSteps,
+        activeStyleProfile: null,
         checkpoints: [],
         canUndo: false,
         canRedo: false,
@@ -557,6 +573,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
         tracks,
         guideSteps,
+        activeStyleProfile: activeStyleProfileFor(starter.styleProfileId),
         checkpoints: [...state.checkpoints, checkpoint],
         isDirty: true,
       }));
@@ -609,8 +626,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedTrack?.arrangementClips?.[0]?.id ??
         null;
       scheduler.setTracks(nextTracks);
-      set({ tracks: nextTracks, selectedTrackId, selectedClipId, isDirty: true });
+      set({
+        tracks: nextTracks,
+        selectedTrackId,
+        selectedClipId,
+        activeStyleProfile: null,
+        isDirty: true,
+      });
     },
+    setActiveStyleProfile: (activeStyleProfile) => set({ activeStyleProfile }),
     selectClip: (selectedClipId) => set({ selectedClipId }),
     addTrack: (role) => {
       const template = DEMO_AMAPIANO_113BPM.tracks.find(

@@ -1,6 +1,7 @@
 import type { StudioGuideStep } from '../schemas/guide';
 import type { PreviewNote, SongSection } from '../schemas/midi';
 import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
+import type { StyleProfileId } from '../schemas/style';
 import {
   DEMO_AMAPIANO_113BPM,
   type SandboxProjectPreset,
@@ -12,6 +13,7 @@ export interface VibeStarter extends SandboxProjectPreset {
   description: string;
   harmony: string;
   groove: string;
+  styleProfileId?: StyleProfileId;
 }
 
 const fourBarArrangement: SongSection[] = [
@@ -393,6 +395,7 @@ const amapianoStarter: VibeStarter = {
   ...DEMO_AMAPIANO_113BPM,
   id: 'amapiano',
   title: 'Amapiano Log Groove',
+  styleProfileId: 'amapiano',
   color: 'text-[#22C55E]',
   description: 'A patient 113 BPM piano-house pocket: steady shaker pulse, syncopated log-drum answers, and open Rhodes voicings.',
   harmony: 'Fm7 – Dbmaj7 – Eb6 – Cm7  ·  i – ♭VI – ♭VII – v',

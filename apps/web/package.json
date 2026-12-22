@@ -3,11 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "skills:build": "node scripts/build-skills.mjs",
+    "predev": "pnpm skills:build",
     "dev": "next dev",
+    "prebuild": "pnpm skills:build",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
+    "pretypecheck": "pnpm skills:build",
     "typecheck": "tsc --noEmit",
+    "pretest": "pnpm skills:build",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push"
