@@ -10,7 +10,7 @@ Use the installed profile that matches the user's regional and musical intent. D
 
 ## Pick the profile
 
-- **`sa_afropop`** — warm South African pop with bright keys, rounded bass, plucked hooks, and a light percussive pocket. Use for SA pop or Afro-soul requests. If the user explicitly wants West African Afrobeats, say that VeloDeck's current profile is SA Afropop and follow their described traits.
+- **`sa_afropop`** — warm South African pop with bright keys, rounded bass, plucked hooks, and a light percussive pocket. Use for SA pop or Afro-soul requests. For contemporary global pop, load `producing-pop`; for West African Afrobeats/Afrofusion, load `producing-afrobeats`; for SA hip-hop, load `producing-sa-hiphop`.
 - **`sa_gospel`** — instrumental gospel/worship pocket with organ-like keys, live-feel drums, and call-and-response phrasing. Do not generate vocals or lyrics.
 - **`gqom`** — dark, minimal Durban club groove with a broken kick grid, tom/rim weight, deep sub, and sparse minor stabs.
 - **`kwaito`** — slower Soweto house-adjacent groove with deep bass, shuffled shaker motion, and short looping chord stabs.

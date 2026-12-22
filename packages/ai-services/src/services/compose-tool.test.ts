@@ -1,7 +1,32 @@
 import { describe, expect, it } from 'vitest';
+import { STYLE_PROFILE_IDS } from '@velodeck/shared';
 import { createMidiTools } from './midi';
 
 describe('compose_original_beat tool contract', () => {
+  it('accepts every installed style profile without legacy fields', () => {
+    const tools = createMidiTools({
+      targetDaw: 'fl_mobile',
+      bpm: 113,
+      musicalKey: 'F',
+      scale: 'minor',
+    });
+    const compose = tools.compose_original_beat as unknown as {
+      inputSchema: { safeParse: (value: unknown) => { success: boolean } };
+    };
+    for (const styleProfile of STYLE_PROFILE_IDS) {
+      expect(
+        compose.inputSchema.safeParse({
+          title: `${styleProfile} sketch`,
+          bpm: 113,
+          musicalKey: 'F',
+          scale: 'minor',
+          styleProfile,
+        }).success,
+        `${styleProfile} should be accepted by compose_original_beat`,
+      ).toBe(true);
+    }
+  });
+
   it('accepts a style profile without legacy chord, motif, or structure fields', async () => {
     const tools = createMidiTools({
       targetDaw: 'fl_mobile',

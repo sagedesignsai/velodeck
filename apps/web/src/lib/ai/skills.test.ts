@@ -44,6 +44,35 @@ describe('Agent Skills runtime', () => {
     });
   });
 
+  it('loads the SA hip-hop, pop, and Afrobeats production skills with references', () => {
+    const hiphop = loadProducerSkill('producing-sa-hiphop');
+    expect(hiphop.ok).toBe(true);
+    if (!hiphop.ok) return;
+    expect(hiphop.skill.references).toEqual([
+      { id: 'subgenre-map', title: 'South African hip-hop subgenre map' },
+    ]);
+
+    const pop = loadProducerSkill('producing-pop');
+    expect(pop.ok).toBe(true);
+    if (!pop.ok) return;
+    expect(pop.skill.references).toEqual([
+      { id: 'arrangement', title: 'Pop arrangement and review reference' },
+    ]);
+
+    const afrobeats = loadProducerSkill('producing-afrobeats');
+    expect(afrobeats.ok).toBe(true);
+    if (!afrobeats.ok) return;
+    expect(afrobeats.skill.references).toEqual([
+      { id: 'rhythm-map', title: 'Afrobeats and Afrofusion rhythm map' },
+    ]);
+
+    const reference = readProducerSkillReference('producing-afrobeats', 'rhythm-map');
+    expect(reference).toMatchObject({
+      ok: true,
+      reference: { content: expect.stringContaining('3-2 clave') },
+    });
+  });
+
   it('returns structured errors for unknown skills and references', () => {
     expect(loadProducerSkill('not-a-skill')).toMatchObject({
       ok: false,

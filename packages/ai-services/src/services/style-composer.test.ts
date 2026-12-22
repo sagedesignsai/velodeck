@@ -122,6 +122,145 @@ describe('buildStyleProfileBeat', () => {
     expect(drums.drumKit?.pads.some((pad) => pad.voice === 'rim')).toBe(true);
   });
 
+  it('gives SA trap a half-time backbeat, rolling hats, and a tuned 808', () => {
+    const result = buildStyleProfileBeat({
+      title: 'ATM Half-Time',
+      bpm: 140,
+      musicalKey: 'D',
+      scale: 'minor',
+      styleProfile: 'sa_hiphop_trap',
+      seed: 5,
+    });
+    const drums = result.stems.find((stem) => stem.trackRole === 'drums')!;
+    const chorusStart = 12 * 4;
+    const chorusBar = drums.previewNotes.filter(
+      (note) => note.startBeat >= chorusStart && note.startBeat < chorusStart + 4,
+    );
+    expect(result.evidence.kickStepsInFirstBar).toEqual([0, 7, 10]);
+    expect(
+      chorusBar
+        .filter((note) => note.pitch === 38)
+        .map((note) => note.startBeat - chorusStart),
+    ).toEqual([2]);
+    expect(chorusBar.filter((note) => note.pitch === 42).length).toBe(16);
+    expect(drums.drumKit?.kitName).toBe('SA_Trap_HalfTime_Kit_v1');
+    expect(result.stems.find((stem) => stem.trackRole === 'bass')!.synthPatch?.patchName)
+      .toBe('SA_Trap_808_Bass_v1');
+    expect(result.evidence.bassRangeSemitones).toBeGreaterThan(0);
+  });
+
+  it('gives SA boom bap a swung two-and-four backbeat and warm extensions', () => {
+    const result = buildStyleProfileBeat({
+      title: 'Dusty Kasi Loop',
+      bpm: 90,
+      musicalKey: 'A',
+      scale: 'minor',
+      styleProfile: 'sa_hiphop_boombap',
+      seed: 9,
+    });
+    const drums = result.stems.find((stem) => stem.trackRole === 'drums')!;
+    const chorusStart = 12 * 4;
+    const chorusBar = drums.previewNotes.filter(
+      (note) => note.startBeat >= chorusStart && note.startBeat < chorusStart + 4,
+    );
+    expect(result.evidence.kickStepsInFirstBar).toEqual([0, 6, 8, 14]);
+    expect(
+      chorusBar
+        .filter((note) => note.pitch === 38)
+        .map((note) => note.startBeat - chorusStart),
+    ).toEqual([1, 3]);
+    expect(drums.drumKit?.kitName).toBe('SA_BoomBap_Dusty_Kit_v1');
+    expect(result.stems.find((stem) => stem.trackRole === 'bass')!.synthPatch?.patchName)
+      .toBe('SA_BoomBap_Upright_Bass_v1');
+    expect(result.evidence.chordAvgVoicing).toBeGreaterThanOrEqual(4);
+    expect(result.evidence.chordExtensionEvents).toBeGreaterThan(0);
+  });
+
+  it('gives SA local rap a relaxed bounce with offbeat rim answers', () => {
+    const result = buildStyleProfileBeat({
+      title: 'Local Bounce',
+      bpm: 96,
+      musicalKey: 'G',
+      scale: 'minor',
+      styleProfile: 'sa_hiphop_local',
+      seed: 13,
+    });
+    const drums = result.stems.find((stem) => stem.trackRole === 'drums')!;
+    const chorusStart = 12 * 4;
+    const chorusBar = drums.previewNotes.filter(
+      (note) => note.startBeat >= chorusStart && note.startBeat < chorusStart + 4,
+    );
+    expect(result.evidence.kickStepsInFirstBar).not.toEqual([0, 4, 8, 12]);
+    const rimBeats = chorusBar
+      .filter((note) => note.pitch === 37)
+      .map((note) => note.startBeat - chorusStart);
+    expect(rimBeats).toHaveLength(4);
+    [0.5, 1.5, 2.5, 3.5].forEach((expected, index) => {
+      expect(rimBeats[index]!).toBeCloseTo(expected, 1);
+    });
+    expect(result.evidence.percussionHitsPerBar).toBeGreaterThan(4);
+    expect(result.stems.find((stem) => stem.trackRole === 'chords')!.synthPatch?.patchName)
+      .toBe('SA_Local_Warm_Loop_Keys_v1');
+  });
+
+  it('gives Pop a bright hook-forward backbeat and extended harmony', () => {
+    const result = buildStyleProfileBeat({
+      title: 'Radio Lift',
+      bpm: 112,
+      musicalKey: 'C',
+      scale: 'major',
+      styleProfile: 'pop',
+      seed: 17,
+    });
+    const drums = result.stems.find((stem) => stem.trackRole === 'drums')!;
+    const firstBar = drums.previewNotes.filter((note) => note.startBeat < 4);
+    expect(result.evidence.kickStepsInFirstBar).toEqual([0, 8, 14]);
+    expect(
+      firstBar
+        .filter((note) => note.pitch === 38)
+        .map((note) => note.startBeat),
+    ).toEqual([1, 3]);
+    expect(drums.drumKit?.kitName).toBe('Pop_Radio_Kit_v1');
+    expect(result.evidence.chordAvgVoicing).toBeGreaterThanOrEqual(4);
+    expect(result.stems.find((stem) => stem.trackRole === 'melody')!.synthPatch?.patchName)
+      .toBe('Pop_Lead_Pluck_v1');
+  });
+
+  it('gives Afrobeats a clave percussion motif and a different pocket from SA Afropop', () => {
+    const result = buildStyleProfileBeat({
+      title: 'West African Bounce',
+      bpm: 106,
+      musicalKey: 'G',
+      scale: 'major',
+      styleProfile: 'afrobeats',
+      seed: 21,
+    });
+    const drums = result.stems.find((stem) => stem.trackRole === 'drums')!;
+    const firstBar = drums.previewNotes.filter((note) => note.startBeat < 4);
+    expect(result.evidence.kickStepsInFirstBar).toEqual([0, 6, 8]);
+    const rimBeats = firstBar
+      .filter((note) => note.pitch === 37)
+      .map((note) => note.startBeat);
+    expect(rimBeats).toHaveLength(5);
+    [0, 0.75, 1.5, 2.5, 3].forEach((expected, index) => {
+      expect(rimBeats[index]!).toBeCloseTo(expected, 1);
+    });
+    expect(result.evidence.percussionHitsPerBar).toBeGreaterThan(6);
+    expect(drums.drumKit?.kitName).toBe('Afrobeats_Clave_Perc_Kit_v1');
+    expect(result.stems.find((stem) => stem.trackRole === 'bass')!.synthPatch?.patchName)
+      .toBe('Afrobeats_Bounce_Bass_v1');
+    const saAfropop = buildStyleProfileBeat({
+      title: 'SA Pop Compare',
+      bpm: 104,
+      musicalKey: 'C',
+      scale: 'major',
+      styleProfile: 'sa_afropop',
+      seed: 21,
+    });
+    expect(result.evidence.kickStepsInFirstBar)
+      .not.toEqual(saAfropop.evidence.kickStepsInFirstBar);
+  });
+
   it('accepts a custom bounded structure and rejects unsupported lengths', () => {
     const result = buildStyleProfileBeat({
       title: 'Short Form',

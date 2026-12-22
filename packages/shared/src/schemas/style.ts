@@ -8,6 +8,11 @@ export const StyleProfileIdSchema = z.enum([
   'sa_gospel',
   'gqom',
   'kwaito',
+  'sa_hiphop_trap',
+  'sa_hiphop_boombap',
+  'sa_hiphop_local',
+  'pop',
+  'afrobeats',
 ]);
 export type StyleProfileId = z.infer<typeof StyleProfileIdSchema>;
 

@@ -397,7 +397,7 @@ export function createMidiTools(
 
     compose_original_beat: tool({
       description:
-        'Compose a complete original, section-aware 8–32 bar beat as four coordinated MIDI stems. Prefer a styleProfile (amapiano, sa_afropop, sa_gospel, gqom, kwaito) for South African genre requests: the profile deterministically supplies the voicings, groove, bass cells, motif, sound patches, and review evidence, and returns styleEvidence alongside the stems. A custom structure may override the profile sections. Legacy custom writing uses one of the groove enum values with chordProgression, motifDegrees, and structure. Use this instead of the one-loop MIDI generators for complete beats.',
+        'Compose a complete original, section-aware 8–32 bar beat as four coordinated MIDI stems. Prefer a styleProfile for genre requests: amapiano, sa_afropop, sa_gospel, gqom, kwaito, sa_hiphop_trap, sa_hiphop_boombap, sa_hiphop_local, pop, or afrobeats. The profile deterministically supplies the voicings, groove, bass cells, motif, sound patches, and review evidence, and returns styleEvidence alongside the stems. A custom structure may override the profile sections. Legacy custom writing uses one of the groove enum values with chordProgression, motifDegrees, and structure. Use this instead of the one-loop MIDI generators for complete beats.',
       inputSchema: z
         .object({
           title: z.string().trim().min(1).max(80),

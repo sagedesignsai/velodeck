@@ -16,6 +16,11 @@ describe('South African style profiles', () => {
       'sa_gospel',
       'gqom',
       'kwaito',
+      'sa_hiphop_trap',
+      'sa_hiphop_boombap',
+      'sa_hiphop_local',
+      'pop',
+      'afrobeats',
     ]);
     expect(new Set(STYLE_PROFILES.map((profile) => profile.id)).size).toBe(
       STYLE_PROFILES.length,

@@ -16,6 +16,16 @@ describe('curated South African music references', () => {
       .toContain('slower-than-house');
     expect(getCuratedSouthAfricanReferences('south african pop like Tyla')[0]?.text)
       .toContain('not a synonym for South African pop');
+    expect(getCuratedSouthAfricanReferences('south african trap beat')[0]?.text)
+      .toContain('half-time');
+    expect(getCuratedSouthAfricanReferences('boombap')[0]?.text)
+      .toContain('swung');
+    expect(getCuratedSouthAfricanReferences('motswako local rap')[0]?.text)
+      .toContain('Motswako');
+    expect(getCuratedSouthAfricanReferences('contemporary pop song')[0]?.text)
+      .toContain('hook-first');
+    expect(getCuratedSouthAfricanReferences('afrofusion')[0]?.text)
+      .toContain('3-2 clave');
     expect(getCuratedSouthAfricanReferences('baroque counterpoint')).toEqual([]);
   });
 

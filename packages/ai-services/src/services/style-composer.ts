@@ -95,6 +95,13 @@ function stepToBeat(step: number, swing: number): number {
   return base;
 }
 
+function barSafeDuration(offsetWithinBar: number, durationBeats: number): number {
+  // Keep a note inside its bar even when swing delays an off-grid onset, so a
+  // final-bar note can never create a phantom extra bar on the stem.
+  const remaining = 4 - offsetWithinBar - 0.0001;
+  return Math.max(0.05, Math.min(durationBeats, remaining));
+}
+
 function chordPitchesFor(
   rootPitchClass: number,
   quality: StyleChordQuality,
@@ -174,10 +181,11 @@ export function buildStyleProfileBeat(plan: StyleBeatPlan): StyleBeatResult {
           if (isBridge && layer.minEnergy >= 0.2 && step % 4 === 1 && intensity < 0.4) {
             continue;
           }
+          const stepBeat = stepToBeat(step, swing);
           drums.push({
             pitch: layer.pitch,
-            startBeat: barStart + stepToBeat(step, swing),
-            durationBeats: layer.durationBeats,
+            startBeat: barStart + stepBeat,
+            durationBeats: barSafeDuration(stepBeat, layer.durationBeats),
             velocity: withHumanizedVelocity(
               layer.velocity * intensity,
               energy,
@@ -190,10 +198,11 @@ export function buildStyleProfileBeat(plan: StyleBeatPlan): StyleBeatResult {
       if (isLastBarOfSection && !isIntroOrOutro) {
         for (const fill of profile.drums.fills) {
           if (energy + 0.001 < fill.minEnergy) continue;
+          const fillBeat = stepToBeat(fill.step, swing);
           drums.push({
             pitch: fill.pitch,
-            startBeat: barStart + stepToBeat(fill.step, swing),
-            durationBeats: fill.durationBeats,
+            startBeat: barStart + fillBeat,
+            durationBeats: barSafeDuration(fillBeat, fill.durationBeats),
             velocity: withHumanizedVelocity(fill.velocity, energy, rng, 4),
           });
         }
@@ -204,10 +213,11 @@ export function buildStyleProfileBeat(plan: StyleBeatPlan): StyleBeatResult {
         if (energy + 0.001 < cell.minEnergy) continue;
         const rootMidi = midiAtOctave(chordRootPitchClass, profile.bass.rootOctave);
         const pitch = rootMidi + bassToneInterval(chord.quality, cell.tone);
+        const cellBeat = stepToBeat(cell.step, swing);
         bass.push({
           pitch,
-          startBeat: barStart + stepToBeat(cell.step, swing),
-          durationBeats: Math.min(3.9, cell.lengthSteps * 0.25),
+          startBeat: barStart + cellBeat,
+          durationBeats: barSafeDuration(cellBeat, Math.min(3.9, cell.lengthSteps * 0.25)),
           velocity: withHumanizedVelocity(cell.velocity, energy, rng, 3),
         });
       }
@@ -225,11 +235,12 @@ export function buildStyleProfileBeat(plan: StyleBeatPlan): StyleBeatResult {
           tones,
           (absoluteBar + hitIndex) % Math.min(3, tones.length),
         );
+        const hitBeat = stepToBeat(hit.step, swing);
         for (let voiceIndex = 0; voiceIndex < voiced.length; voiceIndex++) {
           chords.push({
             pitch: voiced[voiceIndex]!,
-            startBeat: barStart + stepToBeat(hit.step, swing),
-            durationBeats: Math.min(3.85, hit.lengthSteps * 0.25),
+            startBeat: barStart + hitBeat,
+            durationBeats: barSafeDuration(hitBeat, Math.min(3.85, hit.lengthSteps * 0.25)),
             velocity: withHumanizedVelocity(
               hit.velocity - voiceIndex * 0.012,
               energy,
@@ -252,10 +263,11 @@ export function buildStyleProfileBeat(plan: StyleBeatPlan): StyleBeatResult {
           degree = Math.max(0, degree + 1);
         }
         const pitch = melodyBase + degreeSemitones(scaleIntervals, degree);
+        const cellBeat = stepToBeat(cell.step, swing);
         melody.push({
           pitch,
-          startBeat: barStart + stepToBeat(cell.step, swing),
-          durationBeats: Math.min(3.8, cell.lengthSteps * 0.25),
+          startBeat: barStart + cellBeat,
+          durationBeats: barSafeDuration(cellBeat, Math.min(3.8, cell.lengthSteps * 0.25)),
           velocity: withHumanizedVelocity(cell.velocity, energy, rng, 3),
           pan: cellIndex % 2 === 0 ? -0.08 : 0.08,
         });
