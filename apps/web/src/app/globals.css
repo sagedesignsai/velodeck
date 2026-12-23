@@ -18,6 +18,25 @@
   }
 }
 
+@keyframes drum-pad-flash {
+  0% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.drum-pad-flash {
+  animation: drum-pad-flash 220ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drum-pad-flash {
+    animation-duration: 120ms;
+  }
+}
+
 .ai-prompt-shell {
   position: relative;
   isolation: isolate;

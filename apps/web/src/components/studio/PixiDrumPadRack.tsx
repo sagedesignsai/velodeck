@@ -1,24 +1,35 @@
 'use client';
 
 import { useTheme } from 'next-themes';
-import { DrumPadStage } from '@velodeck/studio-stage';
-import { PAD_LAYOUT } from './drum-pad-layout';
+import { DrumPadStage, type StagePad } from '@velodeck/studio-stage';
 import type { PadPattern } from './drum-pattern';
 import { useDrumPadTrigger } from './use-drum-pad-trigger';
 
 interface PixiDrumPadRackProps {
   pattern?: PadPattern;
+  pads: readonly StagePad[];
+  trackId: string;
+  selectedMidi?: number | null;
+  flashPulses?: Readonly<Record<number, number>>;
 }
 
-export function PixiDrumPadRack({ pattern }: PixiDrumPadRackProps) {
+export function PixiDrumPadRack({
+  pattern,
+  pads,
+  trackId,
+  selectedMidi,
+  flashPulses,
+}: PixiDrumPadRackProps) {
   const { resolvedTheme } = useTheme();
-  const { activeKey, triggerPad } = useDrumPadTrigger();
+  const { activeKey, triggerPad } = useDrumPadTrigger(pads, trackId);
 
   return (
     <div className="h-full min-h-0 w-full bg-studio-bg">
       <DrumPadStage
-        pads={PAD_LAYOUT}
+        pads={pads}
         activeKey={activeKey}
+        selectedMidi={selectedMidi}
+        flashPulses={flashPulses}
         accentVar="--track-drums"
         themeKey={resolvedTheme ?? 'dark'}
         patternBeats={pattern?.totalBeats}

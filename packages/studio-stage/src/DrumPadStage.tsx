@@ -8,7 +8,11 @@ import {
   Text,
   type TextStyleOptions,
 } from 'pixi.js';
-import { resolveStagePalette, type StagePalette } from './colors';
+import {
+  resolveCssColorValue,
+  resolveStagePalette,
+  type StagePalette,
+} from './colors';
 import { StageAmbience } from './StageAmbience';
 import { StageFallback } from './StageFallback';
 import { usePixiApp, type StageSize } from './use-pixi-app';
@@ -17,6 +21,11 @@ export interface StagePad {
   key: string;
   label: string;
   midi: number;
+  /** Optional CSS color used to tint the pad by drum voice. */
+  tint?: string;
+  disabled?: boolean;
+  muted?: boolean;
+  soloed?: boolean;
 }
 
 export interface PadPatternHit {
@@ -34,6 +43,10 @@ export interface DrumPadStageProps {
   activeKey?: string | null;
   accentVar?: string;
   themeKey?: string;
+  /** MIDI note of the pad selected in the rack (persistent highlight). */
+  selectedMidi?: number | null;
+  /** Playback pulse counters keyed by MIDI note; each change flashes the pad. */
+  flashPulses?: Readonly<Record<number, number>>;
   patternBeats?: number;
   padHitsByMidi?: Readonly<Record<number, readonly PadPatternHit[]>>;
   onTrigger: (pad: StagePad) => void;
@@ -50,6 +63,7 @@ interface PadNode {
   pad: StagePad;
   keyText: Text;
   labelText: Text;
+  tintColor: number;
   x: number;
   y: number;
   w: number;
@@ -79,6 +93,7 @@ export function DrumPadStage(props: DrumPadStageProps) {
   const sceneRef = useRef<PadScene | null>(null);
   const paletteRef = useRef<StagePalette | null>(null);
   const flashRef = useRef<Map<string, number>>(new Map());
+  const lastPulsesRef = useRef<Readonly<Record<number, number>>>({});
 
   function computeLayout(
     size: StageSize,
@@ -144,26 +159,53 @@ export function DrumPadStage(props: DrumPadStageProps) {
     if (!scene) return;
     const palette = scene.palette;
     const gfx = scene.gfx;
+    const selectedMidi = propsRef.current.selectedMidi ?? null;
     gfx.clear();
 
     for (const node of scene.nodes) {
       const flash = flashStrength(node.pad.key, now);
+      const selected =
+        selectedMidi != null && node.pad.midi === selectedMidi;
+      const dimmed = Boolean(node.pad.disabled || node.pad.muted);
+      const tint = node.tintColor;
       const { x, y, w, h } = node;
       const radius = 9;
+      const baseAlpha = node.pad.disabled
+        ? 0.34
+        : node.pad.muted
+          ? 0.64
+          : 1;
 
       gfx
         .roundRect(x, y, w, h, radius)
+        .fill({ color: palette.elevated, alpha: baseAlpha });
+      gfx
+        .roundRect(x, y, w, h, radius)
         .fill({
-          color: flash > 0 ? palette.accent : palette.elevated,
-          alpha: flash > 0 ? 0.1 + flash * 0.2 : 1,
+          color: tint,
+          alpha:
+            (selected ? 0.2 : flash > 0 ? 0.2 + flash * 0.18 : 0.07) *
+            baseAlpha,
         });
       gfx
         .roundRect(x, y, w, h, radius)
         .stroke({
-          width: flash > 0 ? 1.25 : 1,
-          color: flash > 0 ? palette.accent : palette.border,
-          alpha: flash > 0 ? 0.45 + flash * 0.5 : 0.75,
+          width: selected ? 1.75 : flash > 0 ? 1.4 : 1,
+          color: selected || flash > 0 ? tint : palette.border,
+          alpha: selected
+            ? 0.92
+            : flash > 0
+              ? 0.55 + flash * 0.4
+              : dimmed
+                ? 0.45
+                : 0.75,
         });
+
+      if (selected) {
+        gfx
+          .roundRect(x - 2, y - 2, w + 4, h + 4, radius + 2)
+          .stroke({ width: 1, color: tint, alpha: 0.28 });
+      }
 
       if (flash > 0) {
         const expand = (1 - flash) * 7;
@@ -177,7 +219,7 @@ export function DrumPadStage(props: DrumPadStageProps) {
           )
           .stroke({
             width: 1.5,
-            color: palette.accent,
+            color: tint,
             alpha: flash * 0.35,
           });
       }
@@ -207,7 +249,7 @@ export function DrumPadStage(props: DrumPadStageProps) {
           gfx
             .roundRect(left, stripY, hitWidth, stripH, 2)
             .fill({
-              color: hit.selected ? palette.fg : palette.accent,
+              color: hit.selected ? palette.fg : tint,
               alpha,
             });
           const offsets =
@@ -252,8 +294,17 @@ export function DrumPadStage(props: DrumPadStageProps) {
     if (!scene) return;
     scene.palette = palette;
     for (const node of scene.nodes) {
-      node.keyText.style.fill = palette.accent;
+      node.tintColor = node.pad.tint
+        ? resolveCssColorValue(node.pad.tint, palette.accent)
+        : palette.accent;
+      node.keyText.style.fill = node.tintColor;
       node.labelText.style.fill = palette.fg;
+      node.keyText.alpha = node.pad.disabled ? 0.5 : 1;
+      node.labelText.alpha = node.pad.disabled
+        ? 0.45
+        : node.pad.muted
+          ? 0.6
+          : 1;
     }
     redrawPads();
   }
@@ -274,10 +325,27 @@ export function DrumPadStage(props: DrumPadStageProps) {
       fill: palette.fg,
     };
     scene.nodes = propsRef.current.pads.map((pad) => {
-      const keyText = new Text({ text: pad.key, style: keyStyle });
+      const tintColor = pad.tint
+        ? resolveCssColorValue(pad.tint, palette.accent)
+        : palette.accent;
+      const keyText = new Text({
+        text: pad.key,
+        style: { ...keyStyle, fill: tintColor },
+      });
       const labelText = new Text({ text: pad.label, style: labelStyle });
+      keyText.alpha = pad.disabled ? 0.5 : 1;
+      labelText.alpha = pad.disabled ? 0.45 : pad.muted ? 0.6 : 1;
       scene.layer.addChild(keyText, labelText);
-      return { pad, keyText, labelText, x: 0, y: 0, w: 0, h: 0 };
+      return {
+        pad,
+        keyText,
+        labelText,
+        tintColor,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+      };
     });
     layoutNodes(scene);
   }
@@ -292,6 +360,15 @@ export function DrumPadStage(props: DrumPadStageProps) {
     buildNodes(scene);
     redrawPads();
   }
+
+  const padsSignature = props.pads
+    .map(
+      (pad) =>
+        `${pad.key}\u0000${pad.label}\u0000${pad.midi}\u0000${pad.tint ?? ''}\u0000${
+          pad.disabled ? 1 : 0
+        }${pad.muted ? 1 : 0}`,
+    )
+    .join('\u0001');
 
   const { unsupported: pixiUnsupported } = usePixiApp(hostRef, {
     onReady(app, size) {
@@ -348,7 +425,7 @@ export function DrumPadStage(props: DrumPadStageProps) {
     canvasRef,
     role: 'application',
     ariaLabel:
-      '16-pad drum rack. Tap pads or use the mapped keyboard keys 1-4, Q-R, A-F, and Z-V.',
+      'Drum pad rack. Tap pads or use the mapped keyboard keys shown on each pad.',
   });
 
   useEffect(() => {
@@ -368,19 +445,45 @@ export function DrumPadStage(props: DrumPadStageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.themeKey, props.accentVar]);
 
-  // Rebuild pads if the layout definition changes
+  // Rebuild pads only when their visible structure changes
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
     rebuildSceneNodes(scene);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.pads]);
+  }, [padsSignature]);
 
   // Refresh pattern hit strips when notes or selection change
   useEffect(() => {
     redrawPads();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.padHitsByMidi, props.patternBeats]);
+
+  // Persistent selection highlight synced from the rack pad editor
+  useEffect(() => {
+    redrawPads();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.selectedMidi]);
+
+  // Playback pulses flash every matching pad while notes fire
+  useEffect(() => {
+    const pulses = props.flashPulses ?? {};
+    const previous = lastPulsesRef.current;
+    let triggered = false;
+    for (const [midiKey, pulse] of Object.entries(pulses)) {
+      const midi = Number(midiKey);
+      if (pulse <= (previous[midi] ?? 0)) continue;
+      for (const node of sceneRef.current?.nodes ?? []) {
+        if (node.pad.midi === midi) {
+          flashRef.current.set(node.pad.key, performance.now());
+          triggered = true;
+        }
+      }
+    }
+    lastPulsesRef.current = { ...pulses };
+    if (triggered) redrawPads();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.flashPulses]);
 
   // Keyboard / external triggers light up the matching pad
   useEffect(() => {

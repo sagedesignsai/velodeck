@@ -237,6 +237,8 @@ export interface StudioState {
   masterVolume: number;
   selectedTrackId: string;
   selectedClipId: string | null;
+  /** Selected drum pad MIDI note per track, shared by Shape and the rack. */
+  selectedDrumPadByTrack: Record<string, number>;
   tracks: SandboxTrackPreset[];
   customPatches: StudioPatch[];
   activeStyleProfile: ActiveStyleProfile | null;
@@ -317,6 +319,7 @@ export interface StudioState {
   setLoopBars: (bars: number) => void;
   setMasterVolume: (vol: number) => void;
   selectTrack: (trackId: string) => void;
+  selectDrumPad: (trackId: string, midiNote: number) => void;
   toggleMute: (trackId: string) => void;
   toggleSolo: (trackId: string) => void;
   setTrackVolume: (trackId: string, volume: number) => void;
@@ -436,6 +439,10 @@ export function getTrackOutputLevel(trackId: string): number {
   return scheduler.getTrackLevel(trackId);
 }
 
+export function getPlaybackLengthBeats(): number {
+  return scheduler.getPlaybackLengthBeats();
+}
+
 export const useStudioStore = create<StudioState>((set, get) => {
   const undoStack: StudioEditSnapshot[] = [];
   const redoStack: StudioEditSnapshot[] = [];
@@ -545,6 +552,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     masterVolume: 0.85,
     selectedTrackId: initialTracks[0]!.id,
     selectedClipId: initialTracks[0]!.arrangementClips?.[0]?.id ?? null,
+    selectedDrumPadByTrack: {},
     tracks: initialTracks,
     customPatches: [],
     activeStyleProfile: activeStyleProfileFor('amapiano'),
@@ -600,6 +608,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         currentBeat: 0,
         selectedTrackId: tracks[0]?.id ?? 'trk-drums',
         selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
+        selectedDrumPadByTrack: {},
         tracks,
         customPatches: payload.customPatches ?? [],
         activeStyleProfile: null,
@@ -1378,6 +1387,16 @@ export const useStudioStore = create<StudioState>((set, get) => {
             state.isInKeyMode && selectedTrack?.role !== 'drums',
         };
       }),
+
+    selectDrumPad: (trackId, midiNote) => {
+      if (get().selectedDrumPadByTrack[trackId] === midiNote) return;
+      set((state) => ({
+        selectedDrumPadByTrack: {
+          ...state.selectedDrumPadByTrack,
+          [trackId]: midiNote,
+        },
+      }));
+    },
 
     toggleMute: (trackId) => {
       recordEdit();

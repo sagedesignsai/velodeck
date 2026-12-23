@@ -31,6 +31,13 @@ import { getSampleWaveform, loadSampleWaveform } from '@/lib/sampler-samples';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { SampleUploadDialog } from '../../SampleUploadDialog';
 import {
+  DRUM_PAD_KEYS,
+  padTint,
+  padVoice,
+  resolveSelectedDrumPadMidi,
+} from '../../drum-pad-layout';
+import { useDrumPlaybackFlash } from '../../use-drum-playback-flash';
+import {
   defaultPadPitch,
   formatHz,
   formatMs,
@@ -45,18 +52,6 @@ interface DrumFaceplateProps {
   accentVar: string;
   themeKey?: string;
 }
-
-const PAD_TINTS: Record<DrumVoiceType, string> = {
-  kick: 'oklch(0.72 0.18 55)',
-  snare: 'oklch(0.72 0.18 25)',
-  clap: 'oklch(0.72 0.16 345)',
-  closedHat: 'oklch(0.78 0.14 195)',
-  openHat: 'oklch(0.78 0.14 210)',
-  perc: 'oklch(0.74 0.15 145)',
-  logDrum: 'oklch(0.72 0.16 290)',
-  tom: 'oklch(0.74 0.14 95)',
-  rim: 'oklch(0.74 0.12 235)',
-};
 
 const DEFAULT_SAMPLE_FOR_VOICE: Record<DrumVoiceType, string> = {
   kick: 'drum-kick-amapiano',
@@ -74,29 +69,6 @@ const SOURCE_OPTIONS = [
   { value: 'synth', label: 'Synth', title: 'Synthesized drum voice' },
   { value: 'sample', label: 'Sample', title: 'One-shot sample pad' },
 ] as const;
-
-function inferSampleVoice(sampleId: string): DrumVoiceType {
-  const id = sampleId.toLowerCase();
-  if (id.includes('kick') || id.includes('808')) return 'kick';
-  if (id.includes('clap')) return 'clap';
-  if (id.includes('snare')) return 'snare';
-  if (id.includes('open') && id.includes('hat')) return 'openHat';
-  if (id.includes('hat')) return 'closedHat';
-  if (id.includes('log')) return 'logDrum';
-  if (id.includes('tom')) return 'tom';
-  if (id.includes('rim')) return 'rim';
-  return 'perc';
-}
-
-function padVoice(pad: DrumPadConfig): DrumVoiceType {
-  return pad.source.kind === 'synth'
-    ? pad.source.voice
-    : inferSampleVoice(pad.source.sampleId);
-}
-
-function padTint(voice: DrumVoiceType): string {
-  return PAD_TINTS[voice] ?? PAD_TINTS.perc;
-}
 
 function formatPan(value: number): string {
   if (Math.abs(value) < 0.005) return 'C';
@@ -204,6 +176,7 @@ interface PadView {
   pad: DrumPadConfig;
   middleNote: number;
   label: string;
+  key: string;
   voice: DrumVoiceType;
   subtitle: string;
 }
@@ -211,33 +184,44 @@ interface PadView {
 function DrumPadGrid({
   pads,
   selectedIndex,
+  flashPulses,
   onSelect,
 }: {
   pads: PadView[];
   selectedIndex: number;
+  flashPulses: Readonly<Record<number, number>>;
   onSelect: (index: number) => void;
 }) {
+  const [manualPulses, setManualPulses] = useState<Record<number, number>>({});
   return (
     <div
       className="grid grid-cols-4 gap-1.5"
       role="group"
       aria-label="Drum kit pads"
     >
-      {pads.map(({ pad, middleNote, label, voice, subtitle }, index) => {
+      {pads.map(({ pad, middleNote, label, key, voice, subtitle }, index) => {
         const selected = index === selectedIndex;
         const tint = padTint(voice);
+        const pulse =
+          (flashPulses[middleNote] ?? 0) + (manualPulses[middleNote] ?? 0);
         return (
           <button
             key={pad.id}
             type="button"
             aria-pressed={selected}
-            aria-label={`${label} pad, note ${middleNote}, ${
+            aria-label={`${label} pad, key ${key}, note ${middleNote}, ${
               pad.source.kind === 'sample' ? 'sample' : voice
             }${pad.mute ? ', muted' : ''}${pad.solo ? ', solo' : ''}`}
-            title={`${label} · note ${middleNote} · ${subtitle}${
+            title={`${label} · key ${key} · note ${middleNote} · ${subtitle}${
               pad.mute ? ' · Muted' : ''
             }${pad.solo ? ' · Solo' : ''}`}
-            onClick={() => onSelect(index)}
+            onClick={() => {
+              setManualPulses((current) => ({
+                ...current,
+                [middleNote]: (current[middleNote] ?? 0) + 1,
+              }));
+              onSelect(index);
+            }}
             className={cn(
               'relative flex min-h-[54px] flex-col items-start justify-between overflow-hidden rounded-md border px-2 py-1.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
               !pad.enabled && 'opacity-40',
@@ -254,15 +238,33 @@ function DrumPadGrid({
                 : undefined,
             }}
           >
-            <span className="flex w-full items-center justify-between gap-1">
-              <span className="truncate text-[10px] font-semibold leading-tight text-studio-fg">
-                {label}
+            {pulse > 0 && (
+              <span
+                key={pulse}
+                aria-hidden="true"
+                className="drum-pad-flash pointer-events-none absolute inset-0 rounded-md"
+                style={{
+                  backgroundColor: `color-mix(in oklch, ${tint} 48%, transparent)`,
+                }}
+              />
+            )}
+            <span className="relative flex w-full items-center justify-between gap-1">
+              <span className="flex min-w-0 items-center gap-1">
+                <span
+                  className="shrink-0 rounded-sm bg-studio-bg/75 px-1 font-mono text-[7px] font-bold leading-[1.35]"
+                  style={{ color: tint }}
+                >
+                  {key}
+                </span>
+                <span className="truncate text-[10px] font-semibold leading-tight text-studio-fg">
+                  {label}
+                </span>
               </span>
               <span className="shrink-0 font-mono text-[7px] tabular-nums text-studio-muted">
                 {middleNote}
               </span>
             </span>
-            <span className="flex w-full items-center justify-between gap-1">
+            <span className="relative flex w-full items-center justify-between gap-1">
               <span className="truncate text-[7px] font-semibold uppercase tracking-[0.1em] text-studio-muted">
                 {subtitle}
               </span>
@@ -1080,22 +1082,24 @@ export function DrumFaceplate({
 }: DrumFaceplateProps) {
   const auditionPad = useStudioStore((state) => state.auditionPad);
   const applySoundPreset = useStudioStore((state) => state.applySoundPreset);
-  const [selectedPadIndex, setSelectedPadIndex] = useState(0);
+  const selectedDrumPadByTrack = useStudioStore(
+    (state) => state.selectedDrumPadByTrack,
+  );
+  const selectDrumPad = useStudioStore((state) => state.selectDrumPad);
   const { assets: sampleAssets, addAsset } = useSampleAssets();
   const kit = track.drumKit;
-
-  useEffect(() => {
-    setSelectedPadIndex(0);
-  }, [kit?.presetId]);
+  const storedSelectedMidi = selectedDrumPadByTrack[track.id];
+  const flashPulses = useDrumPlaybackFlash(track);
 
   const pads = useMemo<PadView[]>(() => {
     if (!kit) return [];
-    return kit.pads.map((pad) => {
+    return kit.pads.map((pad, index) => {
       const voice = padVoice(pad);
       return {
         pad,
         middleNote: pad.midiNote,
         label: pad.label,
+        key: DRUM_PAD_KEYS[index] ?? String(index + 1),
         voice,
         subtitle:
           pad.source.kind === 'sample'
@@ -1106,12 +1110,15 @@ export function DrumFaceplate({
   }, [kit]);
 
   useEffect(() => {
-    if (pads.length === 0) {
-      setSelectedPadIndex(0);
+    if (!kit || kit.pads.length === 0) return;
+    if (
+      storedSelectedMidi != null &&
+      kit.pads.some((pad) => pad.midiNote === storedSelectedMidi)
+    ) {
       return;
     }
-    if (selectedPadIndex >= pads.length) setSelectedPadIndex(pads.length - 1);
-  }, [pads.length, selectedPadIndex]);
+    selectDrumPad(track.id, kit.pads[0]!.midiNote);
+  }, [kit, selectDrumPad, storedSelectedMidi, track.id]);
 
   if (!kit) {
     const fallbackPack = DRUM_PACK_PRESETS[0]!;
@@ -1150,9 +1157,12 @@ export function DrumFaceplate({
     );
   }
 
+  const selectedMidi = resolveSelectedDrumPadMidi(kit, storedSelectedMidi);
   const safePadIndex = Math.max(
     0,
-    Math.min(selectedPadIndex, Math.max(0, kit.pads.length - 1)),
+    selectedMidi != null
+      ? kit.pads.findIndex((pad) => pad.midiNote === selectedMidi)
+      : 0,
   );
   const selectedPad = kit.pads[safePadIndex];
 
@@ -1184,10 +1194,12 @@ export function DrumFaceplate({
           <DrumPadGrid
             pads={pads}
             selectedIndex={safePadIndex}
+            flashPulses={flashPulses}
             onSelect={(index) => {
-              setSelectedPadIndex(index);
               const pad = pads[index];
-              if (pad) auditionPad(track.id, pad.middleNote, 108);
+              if (!pad) return;
+              selectDrumPad(track.id, pad.middleNote);
+              auditionPad(track.id, pad.middleNote, 108);
             }}
           />
         ) : (
@@ -1213,7 +1225,10 @@ export function DrumFaceplate({
         kit={kit}
         selectedPad={safePadIndex}
         accentVar={accentVar}
-        onSelect={setSelectedPadIndex}
+        onSelect={(index) => {
+          const pad = kit.pads[index];
+          if (pad) selectDrumPad(track.id, pad.midiNote);
+        }}
       />
 
       <DrumKitBusPanel track={track} kit={kit} accentVar={accentVar} />

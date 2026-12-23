@@ -1,29 +1,46 @@
 'use client';
 
+import type { StagePad } from '@velodeck/studio-stage';
 import { cn } from '@velodeck/ui/lib/utils';
-import { PAD_LAYOUT } from './drum-pad-layout';
 import type { PadPattern } from './drum-pattern';
 import { useDrumPadTrigger } from './use-drum-pad-trigger';
 
 interface LegacyDrumPadRackProps {
   pattern?: PadPattern;
+  pads: readonly StagePad[];
+  trackId: string;
+  selectedMidi?: number | null;
+  flashPulses?: Readonly<Record<number, number>>;
 }
 
-export function LegacyDrumPadRack({ pattern }: LegacyDrumPadRackProps) {
-  const { activeKey, triggerPad } = useDrumPadTrigger();
+export function LegacyDrumPadRack({
+  pattern,
+  pads,
+  trackId,
+  selectedMidi,
+  flashPulses,
+}: LegacyDrumPadRackProps) {
+  const { activeKey, triggerPad } = useDrumPadTrigger(pads, trackId);
 
   return (
     <div className="h-full min-h-0 w-full bg-studio-bg p-2 sm:p-3">
-      <div className="grid h-full w-full grid-cols-4 grid-rows-4 gap-2 sm:gap-3">
-        {PAD_LAYOUT.map((pad) => {
+      <div className="grid h-full w-full auto-rows-fr grid-cols-4 gap-2 sm:gap-3">
+        {pads.map((pad) => {
           const isLit = activeKey === pad.key;
+          const isSelected =
+            selectedMidi != null && pad.midi === selectedMidi;
           const hits = pattern?.hitsByMidi[pad.midi] ?? [];
           const totalBeats = pattern?.totalBeats ?? 0;
+          const pulse = flashPulses?.[pad.midi] ?? 0;
+          const tint = pad.tint ?? 'var(--track-drums)';
+          const dimmed = Boolean(pad.disabled || pad.muted);
           return (
             <button
               key={pad.key}
               type="button"
               aria-label={`${pad.label}, key ${pad.key}`}
+              aria-pressed={isSelected}
+              title={`${pad.label} · key ${pad.key} · MIDI ${pad.midi}`}
               onPointerDown={() => triggerPad(pad.key, pad.midi)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -32,14 +49,39 @@ export function LegacyDrumPadRack({ pattern }: LegacyDrumPadRackProps) {
                 }
               }}
               className={cn(
-                'flex min-h-0 flex-col justify-between rounded-md border p-2.5 text-left transition-colors select-none sm:p-4',
+                'relative flex min-h-0 flex-col justify-between overflow-hidden rounded-md border p-2.5 text-left transition-colors select-none sm:p-4',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
-                isLit
-                  ? 'border-track-drums bg-track-drums/25'
-                  : 'border-studio-border bg-studio-elevated hover:border-track-drums/60 hover:bg-studio-elevated/80',
+                dimmed && 'opacity-55',
               )}
+              style={{
+                borderColor:
+                  isSelected || isLit
+                    ? `color-mix(in oklch, ${tint} 72%, transparent)`
+                    : `color-mix(in oklch, ${tint} 26%, var(--studio-border))`,
+                backgroundColor: isSelected
+                  ? `color-mix(in oklch, ${tint} 20%, var(--studio-bg))`
+                  : isLit
+                    ? `color-mix(in oklch, ${tint} 14%, var(--studio-bg))`
+                    : `color-mix(in oklch, ${tint} 7%, var(--studio-bg))`,
+                boxShadow: isSelected
+                  ? `inset 0 0 0 1px color-mix(in oklch, ${tint} 28%, transparent), 0 0 14px color-mix(in oklch, ${tint} 16%, transparent)`
+                  : undefined,
+              }}
             >
-              <span className="font-mono text-xs font-bold text-track-drums sm:text-sm">
+              {pulse > 0 && (
+                <span
+                  key={pulse}
+                  aria-hidden="true"
+                  className="drum-pad-flash pointer-events-none absolute inset-0 rounded-md"
+                  style={{
+                    backgroundColor: `color-mix(in oklch, ${tint} 48%, transparent)`,
+                  }}
+                />
+              )}
+              <span
+                className="relative font-mono text-xs font-bold sm:text-sm"
+                style={{ color: tint }}
+              >
                 {pad.key}
               </span>
               {hits.length > 0 && totalBeats > 0 && (
@@ -47,14 +89,12 @@ export function LegacyDrumPadRack({ pattern }: LegacyDrumPadRackProps) {
                   {hits.map((hit, index) => (
                     <span
                       key={index}
-                      className={cn(
-                        'absolute inset-y-0 rounded-full',
-                        hit.selected ? 'bg-studio-fg' : 'bg-track-drums',
-                      )}
+                      className="absolute inset-y-0 rounded-full"
                       style={{
                         left: `${Math.min(100, (hit.beat / totalBeats) * 100)}%`,
                         width: `max(3px, ${Math.max(0, (hit.durationBeats / totalBeats) * 100)}%)`,
                         opacity: 0.35 + (hit.velocity / 127) * 0.65,
+                        backgroundColor: hit.selected ? 'var(--studio-fg)' : tint,
                       }}
                     >
                       {(hit.hitOffsets ?? []).slice(1).map((offset, tick) => (
@@ -73,7 +113,7 @@ export function LegacyDrumPadRack({ pattern }: LegacyDrumPadRackProps) {
                   ))}
                 </span>
               )}
-              <span className="truncate text-sm font-semibold text-studio-fg sm:text-base">
+              <span className="relative truncate text-sm font-semibold text-studio-fg sm:text-base">
                 {pad.label}
               </span>
             </button>

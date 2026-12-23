@@ -11,9 +11,13 @@ import { useStudioStore } from '@/stores/use-studio-store';
 import { DrumArrangementStrip } from './DrumArrangementStrip';
 import { DrumNoteInspector } from './DrumNoteInspector';
 import { DrumPadRack } from './DrumPadRack';
-import { PAD_LAYOUT } from './drum-pad-layout';
+import {
+  buildShapePadLayout,
+  resolveSelectedDrumPadMidi,
+} from './drum-pad-layout';
 import type { PadPattern } from './drum-pattern';
 import { TRACK_COLOR_MAP } from './track-colors';
+import { useDrumPlaybackFlash } from './use-drum-playback-flash';
 
 export function DrumPadWorkspace() {
   const tracks = useStudioStore((s) => s.tracks);
@@ -25,12 +29,28 @@ export function DrumPadWorkspace() {
     (s) => s.replaceArrangementClipNotes,
   );
   const auditionPad = useStudioStore((s) => s.auditionPad);
+  const selectedDrumPadByTrack = useStudioStore(
+    (s) => s.selectedDrumPadByTrack,
+  );
 
   const activeTrack =
     tracks.find((track) => track.id === selectedTrackId) ?? tracks[0];
   const activeClip = activeTrack?.arrangementClips?.find(
     (clip) => clip.id === selectedClipId,
   );
+  const padLayout = useMemo(
+    () => buildShapePadLayout(activeTrack?.drumKit),
+    [activeTrack?.drumKit],
+  );
+  const padMidis = useMemo(
+    () => padLayout.map((pad) => pad.midi),
+    [padLayout],
+  );
+  const selectedMidi = resolveSelectedDrumPadMidi(
+    activeTrack?.drumKit,
+    activeTrack ? selectedDrumPadByTrack[activeTrack.id] : undefined,
+  );
+  const flashPulses = useDrumPlaybackFlash(activeTrack);
 
   const activeNotes = useMemo<PreviewNote[]>(() => {
     if (!activeTrack) return [];
@@ -61,14 +81,11 @@ export function DrumPadWorkspace() {
 
   const padLabels = useMemo(() => {
     const labels: Record<number, string> = {};
-    for (const pad of PAD_LAYOUT) {
-      if (!(pad.midi in labels)) labels[pad.midi] = pad.label;
-    }
-    for (const pad of activeTrack?.drumKit?.pads ?? []) {
-      labels[pad.midiNote] = pad.label;
+    for (const pad of padLayout) {
+      labels[pad.midi] = pad.label;
     }
     return labels;
-  }, [activeTrack]);
+  }, [padLayout]);
 
   const pattern = useMemo<PadPattern>(() => {
     const hitsByMidi: Record<number, PadPatternHit[]> = {};
@@ -128,10 +145,24 @@ export function DrumPadWorkspace() {
         selectedIndex={selectedNoteIndex}
         accentVar={TRACK_COLOR_MAP[activeTrack.role].cssVar}
         padLabels={padLabels}
+        padMidis={padMidis}
         onSelectIndex={setSelectedNoteIndex}
       />
       <div className="min-h-0 flex-1">
-        <DrumPadRack pattern={pattern} />
+        {padLayout.length > 0 ? (
+          <DrumPadRack
+            pattern={pattern}
+            pads={padLayout}
+            trackId={activeTrack.id}
+            selectedMidi={selectedMidi}
+            flashPulses={flashPulses}
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center bg-studio-bg px-6 text-center text-xs text-studio-muted">
+            Load a drum pack in the right rack to play this track on the pad
+            grid.
+          </div>
+        )}
       </div>
       {selectedNote && selectedNoteIndex != null && (
         <DrumNoteInspector

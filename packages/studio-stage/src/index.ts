@@ -14,6 +14,7 @@ export { ArrangeStage } from './ArrangeStage';
 export type { ArrangeClip, ArrangeStageProps, ArrangeTrack } from './ArrangeStage';
 export {
   resolveCssColor,
+  resolveCssColorValue,
   resolveStagePalette,
   type StagePalette,
 } from './colors';

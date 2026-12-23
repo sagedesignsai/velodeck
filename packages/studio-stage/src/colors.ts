@@ -46,26 +46,17 @@ function getProbeElement(): HTMLDivElement | null {
   return probeEl;
 }
 
-/**
- * Resolves a CSS custom property (including nested var()/color-mix() values)
- * to a Pixi-friendly 0xRRGGBB number by letting the browser resolve it and
- * sampling a 1x1 canvas pixel.
- */
-export function resolveCssColor(
-  element: Element,
-  cssVar: string,
-  fallback = 0xffffff,
-): number {
+function resolveCssColorExpression(cssValue: string, fallback: number): number {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return fallback;
   }
 
   const probe = getProbeElement();
   const ctx = getProbeContext();
-  if (!probe || !ctx) return fallback;
+  if (!probe || !ctx || !cssValue) return fallback;
 
   probe.style.color = '';
-  probe.style.color = `var(${cssVar})`;
+  probe.style.color = cssValue;
   const computed = getComputedStyle(probe).color;
   probe.style.color = '';
 
@@ -81,6 +72,27 @@ export function resolveCssColor(
     return fallback;
   }
   return (data[0] << 16) | (data[1] << 8) | data[2];
+}
+
+/**
+ * Resolves a CSS custom property (including nested var()/color-mix() values)
+ * to a Pixi-friendly 0xRRGGBB number by letting the browser resolve it and
+ * sampling a 1x1 canvas pixel.
+ */
+export function resolveCssColor(
+  _element: Element,
+  cssVar: string,
+  fallback = 0xffffff,
+): number {
+  return resolveCssColorExpression(`var(${cssVar})`, fallback);
+}
+
+/** Resolves any CSS color expression (oklch, rgb, var(), color-mix()) to Pixi hex. */
+export function resolveCssColorValue(
+  cssValue: string,
+  fallback = 0xffffff,
+): number {
+  return resolveCssColorExpression(cssValue, fallback);
 }
 
 export function resolveStagePalette(

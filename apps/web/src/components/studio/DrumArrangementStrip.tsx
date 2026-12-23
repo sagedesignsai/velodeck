@@ -8,7 +8,6 @@ import {
 } from '@velodeck/shared';
 import { cn } from '@velodeck/ui/lib/utils';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
-import { PAD_LAYOUT } from './drum-pad-layout';
 
 interface DrumArrangementStripProps {
   notes: readonly PreviewNote[];
@@ -16,6 +15,7 @@ interface DrumArrangementStripProps {
   selectedIndex: number | null;
   accentVar: string;
   padLabels: Readonly<Record<number, string>>;
+  padMidis: readonly number[];
   onSelectIndex: (index: number | null) => void;
 }
 
@@ -39,6 +39,7 @@ export function DrumArrangementStrip({
   selectedIndex,
   accentVar,
   padLabels,
+  padMidis,
   onSelectIndex,
 }: DrumArrangementStripProps) {
   const playheadRef = useRef<HTMLDivElement | null>(null);
@@ -74,15 +75,15 @@ export function DrumArrangementStrip({
   const [viewportWidth, setViewportWidth] = useState(0);
 
   const { minPitch, maxPitch } = useMemo(() => {
-    const pitches = [
-      ...PAD_LAYOUT.map((pad) => pad.midi),
-      ...notes.map((note) => note.pitch),
-    ];
+    const pitches = [...padMidis, ...notes.map((note) => note.pitch)];
+    if (pitches.length === 0) {
+      return { minPitch: 36, maxPitch: 96 };
+    }
     return {
       minPitch: Math.min(...pitches),
       maxPitch: Math.max(...pitches),
     };
-  }, [notes]);
+  }, [notes, padMidis]);
 
   const pitchSpan = Math.max(1, maxPitch - minPitch);
   const bars = Math.max(1, Math.ceil(totalBeats / 4));
