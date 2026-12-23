@@ -8,7 +8,12 @@ import type {
   TrackRole,
 } from '@velodeck/shared';
 import { resolveEffectivePatch, triggerSynthNote } from './compiler';
-import { triggerDrumHit } from './drums';
+import {
+  createDrumKitBus,
+  getDrumKitTailSec,
+  triggerDrumHit,
+  type DrumKitBusHandle,
+} from './drums';
 import { connectTrackEffects, getSpaceTailSec } from './effects';
 import { triggerSamplerNote } from './sampler';
 import { expandArrangementNotes } from './midi-export';
@@ -72,7 +77,7 @@ export class TransportScheduler {
   private arrangementBars = 1;
   private playbackBars = 4;
   private tracks: PlayableTrack[] = [];
-  private trackOutputs = new Map<string, GainNode>();
+  private trackOutputs = new Map<string, AudioNode>();
   private trackEffectCleanups: Array<() => void> = [];
   private synthNoteState = new Map<string, SynthNoteGlideState>();
 
@@ -215,9 +220,10 @@ export class TransportScheduler {
     const trackGain = ctx.createGain();
     trackGain.gain.value = track.volume;
     const space =
-      track.synthPatch?.macros.space ??
-      track.drumKit?.macros.space ??
-      track.samplerPatch?.macros.space;
+      track.role === 'drums'
+        ? undefined
+        : track.synthPatch?.macros.space ??
+          track.samplerPatch?.macros.space;
     const cleanup = connectTrackEffects(
       ctx,
       trackGain,
@@ -225,6 +231,12 @@ export class TransportScheduler {
       track.effects,
       { patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx, space },
     );
+    let drumBus: DrumKitBusHandle | null = null;
+    let hitDestination: AudioNode = trackGain;
+    if (track.role === 'drums' && track.drumKit) {
+      drumBus = createDrumKitBus(ctx, trackGain, track.drumKit);
+      hitDestination = drumBus.input;
+    }
     const resolvedPatch = track.synthPatch || track.samplerPatch
       ? resolveEffectivePatch(track.synthPatch ?? track.samplerPatch!)
       : null;
@@ -233,7 +245,14 @@ export class TransportScheduler {
       : 0.35;
 
     if (track.role === 'drums' && track.drumKit) {
-      triggerDrumHit(ctx, trackGain, midiNote, velocity, ctx.currentTime, track.drumKit);
+      triggerDrumHit(
+        ctx,
+        hitDestination,
+        midiNote,
+        velocity,
+        ctx.currentTime,
+        track.drumKit,
+      );
     } else if (track.samplerPatch) {
       triggerSamplerNote(
         ctx,
@@ -269,16 +288,24 @@ export class TransportScheduler {
       return longest;
     }, 0);
     const releaseSec = resolvedPatch?.releaseSec ?? 0;
+    const drumTailSec = track.drumKit ? getDrumKitTailSec(track.drumKit) : 0;
     const cleanupMs = Math.min(
       12000,
       (
         noteDurationSec +
         releaseSec +
-        Math.max(0.9, effectTailSec + getSpaceTailSec(space)) +
+        Math.max(
+          0.9,
+          effectTailSec + getSpaceTailSec(space),
+          drumTailSec + 0.25,
+        ) +
         0.35
       ) * 1000,
     );
-    globalThis.setTimeout(cleanup, cleanupMs);
+    globalThis.setTimeout(() => {
+      cleanup();
+      drumBus?.cleanup();
+    }, cleanupMs);
   }
 
   public start(startBeat = 0): void {
@@ -429,7 +456,7 @@ export class TransportScheduler {
     }
   }
 
-  private createTrackOutput(track: PlayableTrack): GainNode {
+  private createTrackOutput(track: PlayableTrack): AudioNode {
     if (!this.ctx || !this.masterGain) {
       throw new Error('Audio context must be initialized before creating track outputs');
     }
@@ -440,9 +467,10 @@ export class TransportScheduler {
     analyser.smoothingTimeConstant = 0.7;
     gain.connect(analyser);
     const space =
-      track.synthPatch?.macros.space ??
-      track.drumKit?.macros.space ??
-      track.samplerPatch?.macros.space;
+      track.role === 'drums'
+        ? undefined
+        : track.synthPatch?.macros.space ??
+          track.samplerPatch?.macros.space;
     const cleanup = connectTrackEffects(
       this.ctx,
       analyser,
@@ -450,13 +478,20 @@ export class TransportScheduler {
       track.effects,
       { patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx, space },
     );
+    let drumBus: DrumKitBusHandle | null = null;
+    let hitDestination: AudioNode = gain;
+    if (track.role === 'drums' && track.drumKit) {
+      drumBus = createDrumKitBus(this.ctx, gain, track.drumKit);
+      hitDestination = drumBus.input;
+    }
     this.trackEffectCleanups.push(() => {
+      drumBus?.cleanup();
       cleanup();
       gain.disconnect();
     });
-    this.trackOutputs.set(track.id, gain);
+    this.trackOutputs.set(track.id, hitDestination);
     this.trackAnalysers.set(track.id, analyser);
-    return gain;
+    return hitDestination;
   }
 
   private releaseTrackOutputs(deferSec = 0): void {

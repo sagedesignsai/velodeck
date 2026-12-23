@@ -1,5 +1,5 @@
 import type { PreviewNote, SongSection } from '../schemas/midi';
-import { normalizeSynthPatch, type DrumKitPatch, type SynthPatch } from '../schemas/synth';
+import { normalizeDrumKitPatch, normalizeSynthPatch, type DrumKitPatch, type SynthPatch } from '../schemas/synth';
 import type { StyleProfileId } from '../schemas/style';
 import {
   DEMO_AMAPIANO_113BPM,
@@ -31,18 +31,27 @@ const note = (
   velocity: number,
 ): PreviewNote => ({ pitch, startBeat, durationBeats, velocity });
 
-const drumKit = (kitName: string, kickPitch = 52): DrumKitPatch => ({
-  kitName,
-  macros: { cutoff: 0.78, punch: 0.76, decay: 0.42, drive: 0.2, space: 0.12 },
-  pads: [
-    { midiNote: 36, label: 'Kick', voice: 'kick', pitchHz: kickPitch, decayMs: 180, tone: 0.48 },
-    { midiNote: 38, label: 'Snare', voice: 'snare', pitchHz: 190, decayMs: 145, tone: 0.62 },
-    { midiNote: 39, label: 'Clap', voice: 'clap', decayMs: 155, tone: 0.68 },
-    { midiNote: 42, label: 'Closed Hat', voice: 'closedHat', decayMs: 65, tone: 0.82 },
-    { midiNote: 46, label: 'Open Hat', voice: 'openHat', decayMs: 230, tone: 0.74 },
-    { midiNote: 51, label: 'Ride', voice: 'perc', decayMs: 190, tone: 0.68 },
-  ],
-});
+const drumKit = (kitName: string, kickPitch = 52): DrumKitPatch =>
+  normalizeDrumKitPatch({
+    kitName,
+    packId: 'custom',
+    packName: kitName,
+    macros: { cutoff: 0.78, punch: 0.76, decay: 0.42, drive: 0.2, space: 0.12 },
+    pads: [
+      { midiNote: 36, label: 'Kick', voice: 'kick', pitchHz: kickPitch, decayMs: 180, tone: 0.48 },
+      { midiNote: 38, label: 'Snare', voice: 'snare', pitchHz: 190, decayMs: 145, tone: 0.62 },
+      { midiNote: 39, label: 'Clap', voice: 'clap', decayMs: 155, tone: 0.68 },
+      { midiNote: 37, label: 'Rim', voice: 'rim', pitchHz: 420, decayMs: 55, tone: 0.7 },
+      { midiNote: 42, label: 'Closed Hat', voice: 'closedHat', decayMs: 65, tone: 0.82 },
+      { midiNote: 46, label: 'Open Hat', voice: 'openHat', decayMs: 230, tone: 0.74 },
+      { midiNote: 45, label: 'Low Tom', voice: 'tom', pitchHz: 105, decayMs: 240, tone: 0.45 },
+      { midiNote: 47, label: 'Mid Tom', voice: 'tom', pitchHz: 138, decayMs: 210, tone: 0.5 },
+      { midiNote: 50, label: 'High Tom', voice: 'tom', pitchHz: 176, decayMs: 180, tone: 0.54 },
+      { midiNote: 51, label: 'Ride', voice: 'perc', pitchHz: 6200, decayMs: 190, tone: 0.68 },
+      { midiNote: 54, label: 'Shaker', voice: 'closedHat', decayMs: 80, tone: 0.76 },
+      { midiNote: 56, label: 'Perc', voice: 'perc', pitchHz: 360, decayMs: 130, tone: 0.62 },
+    ],
+  });
 
 const lofiDrums = Array.from({ length: 4 }, (_, bar) => {
   const start = bar * 4;

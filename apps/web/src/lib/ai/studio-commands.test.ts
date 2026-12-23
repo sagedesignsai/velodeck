@@ -9,6 +9,7 @@ import type {
 } from '@velodeck/shared';
 import {
   SOUND_ENGINE_PRESETS,
+  normalizeDrumKitPatch,
   normalizeSynthPatch,
   resolveTrackSound,
   StudioCommandResultSchema,
@@ -36,14 +37,14 @@ const synthPatch: SynthPatch = normalizeSynthPatch({
   macros: { cutoff: 0.65, punch: 0.5, decay: 0.5, drive: 0.2, space: 0.25 },
 });
 
-const drumKit: DrumKitPatch = {
+const drumKit: DrumKitPatch = normalizeDrumKitPatch({
   kitName: 'Amapiano Kit',
   pads: [
     { midiNote: 36, label: 'Kick', voice: 'kick', pitchHz: 60, decayMs: 180, tone: 0.4 },
     { midiNote: 38, label: 'Snare', voice: 'snare', decayMs: 200, tone: 0.5 },
   ],
   macros: { cutoff: 0.75, punch: 0.7, decay: 0.45, drive: 0.25, space: 0.15 },
-};
+});
 
 function timelineNotes(): PreviewNote[] {
   return [
@@ -320,7 +321,11 @@ describe('executeStudioCommand against the live store', () => {
       tone: 0.7,
     });
     expect(pad.success).toBe(true);
-    expect(trackById(DRUMS_ID).drumKit?.pads[0]!.decayMs).toBe(320);
+    expect(
+      trackById(DRUMS_ID).drumKit?.pads[0]!.source.kind === 'synth'
+        ? trackById(DRUMS_ID).drumKit?.pads[0]!.source.decayMs
+        : undefined,
+    ).toBe(320);
 
     const stalePad = executeStudioCommand({
       action: 'set_drum_pad',

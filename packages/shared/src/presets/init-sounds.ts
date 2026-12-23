@@ -1,7 +1,7 @@
 import type { SamplerPatch } from '../schemas/sampler';
 import { SOUND_SYSTEM_VERSION, type SoundEngineId } from '../schemas/sound-engine';
 import type { StudioPatch } from '../schemas/studio-session';
-import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
+import { normalizeDrumKitPatch, type DrumKitPatch, type SynthPatch } from '../schemas/synth';
 
 export interface SoundPatchBundle {
   synthPatch?: SynthPatch;
@@ -102,21 +102,34 @@ export function createInitSoundForEngine(engineId: SoundEngineId): SoundPatchBun
       };
     case 'drums_percussion':
       return {
-        drumKit: {
+        drumKit: normalizeDrumKitPatch({
           kitName: 'Init Kit',
+          packId: 'init',
+          packName: 'Init',
           pads: [
             { midiNote: 36, label: 'Kick', voice: 'kick', pitchHz: 52, decayMs: 180, tone: 0.48 },
             { midiNote: 38, label: 'Snare', voice: 'snare', pitchHz: 190, decayMs: 145, tone: 0.62 },
             { midiNote: 39, label: 'Clap', voice: 'clap', decayMs: 155, tone: 0.68 },
+            { midiNote: 37, label: 'Rim', voice: 'rim', pitchHz: 420, decayMs: 55, tone: 0.7 },
             { midiNote: 42, label: 'Closed Hat', voice: 'closedHat', decayMs: 65, tone: 0.82 },
             { midiNote: 46, label: 'Open Hat', voice: 'openHat', decayMs: 230, tone: 0.74 },
-            { midiNote: 51, label: 'Perc', voice: 'perc', decayMs: 190, tone: 0.68 },
+            { midiNote: 45, label: 'Low Tom', voice: 'tom', pitchHz: 105, decayMs: 240, tone: 0.45 },
+            { midiNote: 47, label: 'Mid Tom', voice: 'tom', pitchHz: 140, decayMs: 210, tone: 0.5 },
+            { midiNote: 35, label: 'Kick 2', voice: 'kick', pitchHz: 46, decayMs: 220, tone: 0.42 },
+            { midiNote: 40, label: 'Snare 2', voice: 'snare', pitchHz: 205, decayMs: 130, tone: 0.66 },
+            { midiNote: 50, label: 'High Tom', voice: 'tom', pitchHz: 180, decayMs: 170, tone: 0.54 },
+            { midiNote: 44, label: 'Pedal Hat', voice: 'closedHat', decayMs: 50, tone: 0.74 },
+            { midiNote: 49, label: 'Crash', voice: 'perc', pitchHz: 5200, decayMs: 300, tone: 0.68 },
+            { midiNote: 51, label: 'Ride', voice: 'perc', pitchHz: 6400, decayMs: 240, tone: 0.72 },
+            { midiNote: 54, label: 'Shaker', voice: 'closedHat', decayMs: 80, tone: 0.76 },
+            { midiNote: 56, label: 'Cowbell', voice: 'rim', pitchHz: 560, decayMs: 120, tone: 0.62 },
           ],
+          bus: { drive: 0.15, tone: 0.82, glue: 0.18, room: 0.08, level: 0.92, sendA: 0.08, sendB: 0.04 },
           macros: { cutoff: 0.75, punch: 0.7, decay: 0.45, drive: 0.25, space: 0.15 },
           soundEngineId: 'drums_percussion',
           presetId,
           soundVersion: SOUND_SYSTEM_VERSION,
-        },
+        }),
       };
   }
 }

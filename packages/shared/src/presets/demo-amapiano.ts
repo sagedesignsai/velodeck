@@ -5,7 +5,7 @@ import type {
   TrackRole,
   TrackScaleOverride,
 } from '../schemas/midi';
-import { normalizeSynthPatch, type DrumKitPatch, type SynthPatch, type TrackEffect } from '../schemas/synth';
+import { normalizeDrumKitPatch, normalizeSynthPatch, type DrumKitPatch, type SynthPatch, type TrackEffect } from '../schemas/synth';
 import type { SamplerPatch } from '../schemas/sampler';
 
 export interface SandboxTrackPreset {
@@ -62,8 +62,11 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
       volume: 0.88,
       muted: false,
       solo: false,
-      drumKit: {
+      drumKit: normalizeDrumKitPatch({
         kitName: 'Amapiano_Shaker_Kit_v1',
+        packId: 'custom',
+        packName: 'Amapiano Shaker',
+        bus: { drive: 0, tone: 1, glue: 0, room: 0, level: 1, sendA: 0, sendB: 0 },
         macros: { cutoff: 0.8, punch: 0.75, decay: 0.4, drive: 0.25, space: 0.15 },
         pads: [
           { midiNote: 36, label: 'Kick', voice: 'kick', pitchHz: 52, decayMs: 220, tone: 0.5 },
@@ -71,8 +74,10 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
           { midiNote: 39, label: 'Clap', voice: 'clap', decayMs: 160, tone: 0.7 },
           { midiNote: 42, label: 'Shaker', voice: 'closedHat', decayMs: 75, tone: 0.8 },
           { midiNote: 46, label: 'Open Hat', voice: 'openHat', decayMs: 240, tone: 0.75 },
+          { midiNote: 37, label: 'Rim', voice: 'rim', pitchHz: 420, decayMs: 55, tone: 0.7 },
+          { midiNote: 45, label: 'Log Tom', voice: 'logDrum', pitchHz: 82, decayMs: 320, tone: 0.56 },
         ],
-      },
+      }),
       notes: [
         // 4-bar four-on-the-floor kick + syncopated rim & shaker groove
         ...[0, 1, 2, 3].flatMap((bar) => {

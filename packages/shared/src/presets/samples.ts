@@ -113,6 +113,20 @@ export const BUILT_IN_SAMPLES: BuiltInSample[] = [
   builtIn('perc-log-drum', 'Log Drum', 'perc-log-drum.mp3', 0.62, ORIGINAL_ATTRIBUTION),
   builtIn('perc-tom-low', 'Low Tom', 'perc-tom-low.mp3', 0.38, ORIGINAL_ATTRIBUTION),
   builtIn('perc-conga-afro', 'Afro Conga', 'perc-conga-afro.mp3', 0.28, ORIGINAL_ATTRIBUTION),
+  builtIn('drum-kick-trap-808', 'Trap 808 Kick', 'drum-kick-trap-808.mp3', 0.95, ORIGINAL_ATTRIBUTION),
+  builtIn('drum-snare-trap', 'Trap Snare', 'drum-snare-trap.mp3', 0.32, ORIGINAL_ATTRIBUTION),
+  builtIn('perc-trap-rim', 'Trap Rimshot', 'perc-trap-rim.mp3', 0.10, ORIGINAL_ATTRIBUTION),
+  builtIn('drum-kick-house', 'House Kick', 'drum-kick-house.mp3', 0.48, ORIGINAL_ATTRIBUTION),
+  builtIn('drum-clap-house', 'House Clap', 'drum-clap-house.mp3', 0.38, ORIGINAL_ATTRIBUTION),
+  builtIn('drum-hat-house-open', 'House Open Hat', 'drum-hat-house-open.mp3', 0.34, ORIGINAL_ATTRIBUTION),
+  builtIn('drum-kick-boom-bap', 'Boom Bap Kick', 'drum-kick-boom-bap.mp3', 0.52, ORIGINAL_ATTRIBUTION),
+  builtIn('drum-snare-boom-bap', 'Boom Bap Snare', 'drum-snare-boom-bap.mp3', 0.36, ORIGINAL_ATTRIBUTION),
+  builtIn('drum-hat-boom-bap', 'Boom Bap Hat', 'drum-hat-boom-bap.mp3', 0.15, ORIGINAL_ATTRIBUTION),
+  builtIn('perc-afro-talking-drum', 'Afro Talking Drum', 'perc-afro-talking-drum.mp3', 0.42, ORIGINAL_ATTRIBUTION),
+  builtIn('perc-afro-shaker', 'Afro Shaker', 'perc-afro-shaker.mp3', 0.17, ORIGINAL_ATTRIBUTION),
+  builtIn('perc-afro-agogo', 'Afro Agogo', 'perc-afro-agogo.mp3', 0.44, ORIGINAL_ATTRIBUTION),
+  builtIn('perc-amapiano-log-hi', 'Amapiano High Log', 'perc-amapiano-log-hi.mp3', 0.46, ORIGINAL_ATTRIBUTION),
+  builtIn('perc-house-shaker', 'House Shaker', 'perc-house-shaker.mp3', 0.14, ORIGINAL_ATTRIBUTION),
 ];
 
 export function getBuiltInSample(id: string): BuiltInSample | undefined {

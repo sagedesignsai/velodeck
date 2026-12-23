@@ -50,8 +50,10 @@ describe('South African style profiles', () => {
           pad,
           `${profile.id} drum layer uses pitch ${layer.pitch} with no kit pad`,
         ).toBeDefined();
+        const padVoice =
+          pad?.source.kind === 'synth' ? pad.source.voice : undefined;
         expect(
-          pad?.voice,
+          padVoice,
           `${profile.id} layer ${layer.voice} at pitch ${layer.pitch} mismatches kit pad`,
         ).toBe(layer.voice);
       }

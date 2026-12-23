@@ -118,8 +118,16 @@ describe('buildStyleProfileBeat', () => {
     expect(result.evidence.kickStepsInFirstBar).not.toEqual([0, 4, 8, 12]);
     expect(drums.previewNotes.some((note) => note.pitch === 45)).toBe(true);
     expect(drums.previewNotes.some((note) => note.pitch === 37)).toBe(true);
-    expect(drums.drumKit?.pads.some((pad) => pad.voice === 'tom')).toBe(true);
-    expect(drums.drumKit?.pads.some((pad) => pad.voice === 'rim')).toBe(true);
+    expect(
+      drums.drumKit?.pads.some(
+        (pad) => pad.source.kind === 'synth' && pad.source.voice === 'tom',
+      ),
+    ).toBe(true);
+    expect(
+      drums.drumKit?.pads.some(
+        (pad) => pad.source.kind === 'synth' && pad.source.voice === 'rim',
+      ),
+    ).toBe(true);
   });
 
   it('gives SA trap a half-time backbeat, rolling hats, and a tuned 808', () => {

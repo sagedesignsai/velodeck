@@ -77,7 +77,9 @@ export function defaultPadPitch(voice: DrumVoiceType): number {
 }
 
 export function effectivePadPitch(pad: DrumPadConfig): number {
-  return pad.pitchHz ?? defaultPadPitch(pad.voice);
+  return pad.source.kind === 'synth'
+    ? pad.source.pitchHz ?? defaultPadPitch(pad.source.voice)
+    : defaultPadPitch('perc');
 }
 
 export function buildEffectKnobs(effect: TrackEffect): RackKnobSpec[] {

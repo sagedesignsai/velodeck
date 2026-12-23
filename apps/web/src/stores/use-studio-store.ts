@@ -21,14 +21,17 @@ import {
   type SamplerPatch,
   type SamplerZone,
   type DrumKitPatch,
-  type DrumPadConfig,
+  type DrumPadSource,
+  type DrumBusConfig,
   type FilterConfig,
   type EnvelopeConfig,
   type TrackEffect,
   type StudioPatch,
   normalizeTrackSound,
   normalizeSynthPatch,
-  getSamplerPatchSampleIds,
+  normalizeDrumKitPatch,
+  drumKitFromSamplerPatch,
+  getTrackSampleIds,
   resolveTrackSound,
   resolveSamplerZones,
   createInitSoundForEngine,
@@ -36,7 +39,7 @@ import {
 } from '@velodeck/shared';
 import { TransportScheduler, getSampleBuffer } from '@velodeck/audio-engine';
 import {
-  ensureSamplerPatchLoaded,
+  ensureSoundPatchLoaded,
   preloadTrackSamples,
 } from '@/lib/sampler-samples';
 import {
@@ -64,6 +67,19 @@ export interface ActiveLiveNote {
   midiNote: number;
   velocity: number;
   startBeat: number;
+}
+
+export interface DrumPadUpdate {
+  label?: string;
+  midiNote?: number;
+  enabled?: boolean;
+  source?: DrumPadSource;
+  level?: number;
+  pan?: number;
+  mute?: boolean;
+  solo?: boolean;
+  sendA?: number;
+  sendB?: number;
 }
 
 export interface StudioCheckpoint {
@@ -341,7 +357,11 @@ export interface StudioState {
   updateTrackDrumPad: (
     trackId: string,
     padIndex: number,
-    patch: Partial<Pick<DrumPadConfig, 'pitchHz' | 'decayMs' | 'tone'>>,
+    patch: DrumPadUpdate,
+  ) => void;
+  updateTrackDrumBus: (
+    trackId: string,
+    patch: Partial<DrumBusConfig>,
   ) => void;
   patchSynthPreset: (trackId: string, synthPatch: SynthPatch) => void;
   saveTrackPatch: (trackId: string) => string | null;
@@ -1563,20 +1583,67 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (!activeTrack?.drumKit) return;
       const currentPad = activeTrack.drumKit.pads[padIndex];
       if (!currentPad) return;
-      const nextPad: DrumPadConfig = { ...currentPad, ...patch };
-      if (JSON.stringify(nextPad) === JSON.stringify(currentPad)) return;
+      const nextKit = normalizeDrumKitPatch({
+        ...activeTrack.drumKit,
+        pads: activeTrack.drumKit.pads.map((pad, index) =>
+          index === padIndex
+            ? {
+                ...pad,
+                ...patch,
+                source: patch.source ?? pad.source,
+              }
+            : pad,
+        ),
+      });
+      const nextPad = nextKit.pads[padIndex];
+      if (!nextPad || JSON.stringify(nextPad) === JSON.stringify(currentPad)) {
+        return;
+      }
 
       recordEdit();
       const tracks = get().tracks.map((t) => {
         if (t.id !== trackId || !t.drumKit) return t;
         return {
           ...t,
-          drumKit: {
-            ...t.drumKit,
-            pads: t.drumKit.pads.map((pad, index) =>
-              index === padIndex ? nextPad : pad,
-            ),
-          },
+          drumKit: nextKit,
+        };
+      });
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+
+      if (
+        nextPad.source.kind === 'sample' &&
+        !getSampleBuffer(nextPad.source.sampleId)
+      ) {
+        void ensureSoundPatchLoaded({
+          drumKit: { ...nextKit, pads: [nextPad] },
+        }).then((result) => {
+          set({
+            sampleLoadWarning: result.ok
+              ? null
+              : `Could not load sample: ${result.missing.map((item) => item.sampleId).join(', ')}. This pad may be silent.`,
+          });
+        });
+      }
+    },
+
+    updateTrackDrumBus: (trackId, patch) => {
+      const activeTrack = get().tracks.find((track) => track.id === trackId);
+      if (!activeTrack?.drumKit) return;
+      const nextKit = normalizeDrumKitPatch({
+        ...activeTrack.drumKit,
+        bus: { ...activeTrack.drumKit.bus, ...patch },
+      });
+      if (JSON.stringify(nextKit.bus) === JSON.stringify(activeTrack.drumKit.bus)) {
+        return;
+      }
+
+      recordEdit();
+      const tracks = get().tracks.map((t) => {
+        if (t.id !== trackId || !t.drumKit) return t;
+        return {
+          ...t,
+          drumKit: nextKit,
         };
       });
       scheduler.setTracks(tracks);
@@ -1698,8 +1765,19 @@ export const useStudioStore = create<StudioState>((set, get) => {
       ) {
         return;
       }
-      if (sound.samplerPatch) {
-        void ensureSamplerPatchLoaded(sound.samplerPatch).then((result) => {
+      const nextDrumKit = sound.drumKit
+        ? normalizeDrumKitPatch(sound.drumKit)
+        : target.role === 'drums' && sound.samplerPatch
+          ? normalizeDrumKitPatch(drumKitFromSamplerPatch(sound.samplerPatch))
+          : undefined;
+      const nextSynthPatch = sound.synthPatch
+        ? normalizeSynthPatch(sound.synthPatch)
+        : undefined;
+      if (nextDrumKit || sound.samplerPatch) {
+        void ensureSoundPatchLoaded({
+          samplerPatch: sound.samplerPatch,
+          drumKit: nextDrumKit,
+        }).then((result) => {
           set({
             sampleLoadWarning: result.ok
               ? null
@@ -1708,14 +1786,16 @@ export const useStudioStore = create<StudioState>((set, get) => {
         });
       }
 
-      const nextSynthPatch = sound.synthPatch
-        ? normalizeSynthPatch(sound.synthPatch)
-        : undefined;
       recordEdit();
       const tracks = get().tracks.map((track) => {
         if (track.id !== trackId) return track;
         return target.role === 'drums'
-          ? { ...track, drumKit: sound.drumKit, samplerPatch: sound.samplerPatch, synthPatch: undefined }
+          ? {
+              ...track,
+              drumKit: nextDrumKit,
+              samplerPatch: nextDrumKit ? undefined : sound.samplerPatch,
+              synthPatch: undefined,
+            }
           : {
               ...track,
               synthPatch: nextSynthPatch,
@@ -1737,11 +1817,30 @@ export const useStudioStore = create<StudioState>((set, get) => {
       ) {
         return;
       }
-      const previewTrack = { ...track, ...sound };
-      const sampleId = sound.samplerPatch?.sampleId;
-      const sampleIds = getSamplerPatchSampleIds(sound.samplerPatch);
-      if (sampleId && sampleIds.some((id) => !getSampleBuffer(id))) {
-        void ensureSamplerPatchLoaded(sound.samplerPatch).then((result) => {
+      const nextDrumKit =
+        track.role === 'drums'
+          ? sound.drumKit
+            ? normalizeDrumKitPatch(sound.drumKit)
+            : sound.samplerPatch
+              ? normalizeDrumKitPatch(drumKitFromSamplerPatch(sound.samplerPatch))
+              : undefined
+          : undefined;
+      const previewTrack =
+        track.role === 'drums'
+          ? {
+              ...track,
+              ...sound,
+              drumKit: nextDrumKit,
+              samplerPatch: nextDrumKit ? undefined : sound.samplerPatch,
+              synthPatch: undefined,
+            }
+          : {
+              ...track,
+              ...sound,
+            };
+      const sampleIds = getTrackSampleIds(previewTrack);
+      if (sampleIds.some((id) => !getSampleBuffer(id))) {
+        void ensureSoundPatchLoaded(previewTrack).then((result) => {
           set({
             sampleLoadWarning: result.ok
               ? null
@@ -1879,10 +1978,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
     auditionPad: (trackId, midiNote, velocity = 108) => {
       const track = get().tracks.find((t) => t.id === trackId);
       if (!track) return;
-      const sampleId = track.samplerPatch?.sampleId;
-      const sampleIds = getSamplerPatchSampleIds(track.samplerPatch);
-      if (sampleId && sampleIds.some((id) => !getSampleBuffer(id))) {
-        void ensureSamplerPatchLoaded(track.samplerPatch).then((result) => {
+      const sampleIds = getTrackSampleIds(track);
+      if (sampleIds.some((id) => !getSampleBuffer(id))) {
+        void ensureSoundPatchLoaded(track).then((result) => {
           set({
             sampleLoadWarning: result.ok
               ? null

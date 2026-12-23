@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { SynthPatchSchema, normalizeSynthPatch } from './synth';
+import {
+  DrumKitPatchSchema,
+  SynthPatchSchema,
+  normalizeDrumKitPatch,
+  normalizeSynthPatch,
+} from './synth';
 
 describe('SynthPatchSchema v3', () => {
   it('migrates legacy single-filter patches into the canonical v3 shape', () => {
@@ -167,5 +172,111 @@ describe('SynthPatchSchema v3', () => {
       glideMs: 85,
       pitchBendRange: 7,
     });
+  });
+});
+
+describe('DrumKitPatchSchema v3', () => {
+  it('migrates legacy synth drum pads into hybrid pad sources and mixer defaults', () => {
+    const parsed = DrumKitPatchSchema.parse({
+      kitName: 'Legacy Kit',
+      macros: { cutoff: 0.8, punch: 0.7, decay: 0.45, drive: 0.2, space: 0.1 },
+      pads: [
+        {
+          midiNote: 36,
+          label: 'Kick',
+          voice: 'kick',
+          pitchHz: 52,
+          decayMs: 220,
+          tone: 0.5,
+        },
+        {
+          midiNote: 38,
+          label: 'Snare',
+          voice: 'snare',
+          decayMs: 145,
+          tone: 0.6,
+        },
+      ],
+    });
+
+    expect(parsed.packId).toBe('custom');
+    expect(parsed.packName).toBe('Legacy Kit');
+    expect(parsed.pads[0]).toMatchObject({
+      id: 'pad-1-36',
+      midiNote: 36,
+      enabled: true,
+      level: 1,
+      pan: 0,
+      mute: false,
+      solo: false,
+      sendA: 0,
+      sendB: 0,
+      source: {
+        kind: 'synth',
+        voice: 'kick',
+        pitchHz: 52,
+        decayMs: 220,
+        tone: 0.5,
+      },
+    });
+    // Legacy kits get a neutral bus so their existing sound is preserved.
+    expect(parsed.bus).toEqual({
+      drive: 0,
+      tone: 1,
+      glue: 0,
+      room: 0,
+      level: 1,
+      sendA: 0,
+      sendB: 0,
+    });
+  });
+
+  it('preserves canonical sample pads, bus settings and identity', () => {
+    const parsed = normalizeDrumKitPatch({
+      kitName: 'Hybrid Kit',
+      packId: 'trap',
+      packName: 'Trap',
+      pads: [
+        {
+          id: 'kick',
+          midiNote: 36,
+          label: '808',
+          source: {
+            kind: 'sample',
+            sampleId: 'drum-kick-trap-808',
+            tuneSemitones: -2,
+            decayMs: 800,
+            tone: 0.6,
+          },
+          level: 1.1,
+          pan: -0.1,
+          sendA: 0.2,
+          sendB: 0.1,
+        },
+      ],
+      bus: {
+        drive: 0.3,
+        tone: 0.7,
+        glue: 0.4,
+        room: 0.2,
+        level: 0.9,
+        sendA: 0.12,
+        sendB: 0.08,
+      },
+      macros: { cutoff: 0.7, punch: 0.8, decay: 0.5, drive: 0.3, space: 0.1 },
+      soundEngineId: 'drums_percussion',
+      presetId: 'drums-trap-kit',
+      soundVersion: 3,
+    });
+
+    expect(parsed.pads[0]?.source).toEqual({
+      kind: 'sample',
+      sampleId: 'drum-kick-trap-808',
+      tuneSemitones: -2,
+      decayMs: 800,
+      tone: 0.6,
+    });
+    expect(parsed.bus.glue).toBe(0.4);
+    expect(parsed.presetId).toBe('drums-trap-kit');
   });
 });

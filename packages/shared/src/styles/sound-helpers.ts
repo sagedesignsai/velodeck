@@ -1,7 +1,7 @@
 import {
+  normalizeDrumKitPatch,
   normalizeSynthPatch,
   type DrumKitPatch,
-  type DrumPadConfig,
   type SynthPatch,
   type TrackEffect,
   type Waveform,
@@ -214,10 +214,14 @@ export function createDrumKit(options: {
   kitName: string;
   kickHz: number;
   kickDecayMs?: number;
-  pads?: DrumPadConfig[];
+  /** Legacy or canonical pad inputs; normalized into DrumKitPatch v3. */
+  pads?: unknown[];
 }): DrumKitPatch {
-  return {
+  return normalizeDrumKitPatch({
     kitName: options.kitName,
+    packId: 'custom',
+    packName: options.kitName,
+    bus: { drive: 0, tone: 1, glue: 0, room: 0, level: 1, sendA: 0, sendB: 0 },
     macros: { cutoff: 0.8, punch: 0.76, decay: 0.42, drive: 0.22, space: 0.13 },
     pads: options.pads ?? [
       {
@@ -236,7 +240,7 @@ export function createDrumKit(options: {
       { midiNote: 46, label: 'Open Hat', voice: 'openHat', decayMs: 240, tone: 0.74 },
       { midiNote: 51, label: 'Perc', voice: 'perc', pitchHz: 320, decayMs: 120, tone: 0.6 },
     ],
-  };
+  });
 }
 
 export const DRUM_MIX_REVERB = (mix: number): TrackEffect => ({

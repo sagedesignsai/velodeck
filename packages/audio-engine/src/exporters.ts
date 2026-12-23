@@ -1,4 +1,5 @@
 import { resolveEffectivePatch } from './compiler';
+import { createDrumKitBus, getDrumKitTailSec } from './drums';
 import { connectTrackEffects, getSpaceTailSec } from './effects';
 import { expandArrangementNotes } from './midi-export';
 import {
@@ -111,10 +112,12 @@ export async function renderTrackOffline(
   sampleRate = 48000,
 ): Promise<AudioBuffer> {
   const secondsPerBeat = 60 / bpm;
+  // Drum space is handled by the kit bus room, not the track FX chain.
   const space =
-    track.synthPatch?.macros.space ??
-    track.drumKit?.macros.space ??
-    track.samplerPatch?.macros.space;
+    track.role === 'drums'
+      ? undefined
+      : track.synthPatch?.macros.space ??
+        track.samplerPatch?.macros.space;
   const effectTailSec = (track.effects ?? []).reduce(
     (longest, effect) => {
       if (!effect.enabled) return longest;
@@ -133,7 +136,14 @@ export async function renderTrackOffline(
   const synthReleaseSec = tonePatch
     ? resolveEffectivePatch(tonePatch).releaseSec
     : 0;
-  const tailSec = Math.max(1.0, effectTailSec + synthReleaseSec + 0.25);
+  const drumTailSec =
+    track.role === 'drums' && track.drumKit
+      ? getDrumKitTailSec(track.drumKit)
+      : 0;
+  const tailSec = Math.max(
+    1.0,
+    effectTailSec + synthReleaseSec + drumTailSec + 0.25,
+  );
   const expandedNotes = expandArrangementNotes(track.notes, track.arrangementClips);
   const notes = track.synthPatch
     ? prepareSynthNotes(expandedNotes, track.synthPatch.voice)
@@ -155,6 +165,11 @@ export async function renderTrackOffline(
     patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx,
     space,
   });
+  const drumBus =
+    track.role === 'drums' && track.drumKit
+      ? createDrumKitBus(ctx, trackGain, track.drumKit)
+      : null;
+  const hitDestination = drumBus?.input ?? trackGain;
 
   const orderedNotes = track.synthPatch
     ? [...notes].sort(
@@ -181,7 +196,7 @@ export async function renderTrackOffline(
     }
     triggerPlayableNote(
       ctx,
-      trackGain,
+      hitDestination,
       track,
       note,
       startTime,

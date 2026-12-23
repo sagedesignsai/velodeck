@@ -9,7 +9,7 @@ import { getNoteHitCount, getNoteHitOffsets } from '@velodeck/shared';
 
 export { getNoteHitCount };
 import { triggerSynthNote } from './compiler';
-import { triggerDrumHit } from './drums';
+import { triggerDrumHit, type DrumHitOptions } from './drums';
 import { triggerSamplerNote } from './sampler';
 
 export interface NotePlaybackTrack {
@@ -24,6 +24,7 @@ export interface PlayableNoteOptions {
     glideFromPitch?: number;
     legato?: boolean;
   };
+  drum?: DrumHitOptions;
 }
 
 export function createPannedDestination(
@@ -79,6 +80,7 @@ export function triggerPlayableNote(
         hitTime,
         track.drumKit,
         note.tune ?? 0,
+        options.drum,
       );
     } else if (track.samplerPatch) {
       triggerSamplerNote(
@@ -100,6 +102,7 @@ export function triggerPlayableNote(
         hitTime,
         undefined,
         note.tune ?? 0,
+        options.drum,
       );
     } else if (track.synthPatch) {
       triggerSynthNote(

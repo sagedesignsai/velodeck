@@ -1,7 +1,10 @@
 import { computeSamplePeaks, getSampleBuffer, loadSampleBuffer } from '@velodeck/audio-engine';
 import {
   BUILT_IN_SAMPLES,
+  getDrumKitSampleIds,
   getSamplerPatchSampleIds,
+  getTrackSampleIds,
+  type DrumKitPatch,
   type SamplerPatch,
 } from '@velodeck/shared';
 
@@ -163,22 +166,41 @@ export function ensureSamplerPatchLoaded(
   return preloadSampleIds(getSamplerPatchSampleIds(patch));
 }
 
+export function ensureDrumKitLoaded(
+  kit: DrumKitPatch | undefined,
+): Promise<SamplePreloadResult> {
+  if (!kit) return Promise.resolve({ loadedIds: [], missing: [], ok: true });
+  return preloadSampleIds(getDrumKitSampleIds(kit));
+}
+
+export function ensureSoundPatchLoaded(sound: {
+  samplerPatch?: SamplerPatch;
+  drumKit?: DrumKitPatch;
+}): Promise<SamplePreloadResult> {
+  return preloadSampleIds(
+    [
+      ...getSamplerPatchSampleIds(sound.samplerPatch),
+      ...getDrumKitSampleIds(sound.drumKit),
+    ],
+  );
+}
+
 export function preloadTrackSamples(
-  tracks: readonly { samplerPatch?: SamplerPatch }[],
+  tracks: readonly { samplerPatch?: SamplerPatch; drumKit?: DrumKitPatch }[],
 ): Promise<SamplePreloadResult> {
   const ids: string[] = [];
   for (const track of tracks) {
-    ids.push(...getSamplerPatchSampleIds(track.samplerPatch));
+    ids.push(...getTrackSampleIds(track));
   }
   return preloadSampleIds(ids);
 }
 
 export function getMissingTrackSampleIds(
-  tracks: readonly { samplerPatch?: SamplerPatch }[],
+  tracks: readonly { samplerPatch?: SamplerPatch; drumKit?: DrumKitPatch }[],
 ): string[] {
   const missing = new Set<string>();
   for (const track of tracks) {
-    for (const id of getSamplerPatchSampleIds(track.samplerPatch)) {
+    for (const id of getTrackSampleIds(track)) {
       if (!getSampleBuffer(id)) missing.add(id);
     }
   }

@@ -961,19 +961,34 @@ export function executeStudioCommand(
           'The drum kit changed; inspect the Studio again before editing this pad.',
         );
       }
-      const patch = {
-        ...(command.pitchHz !== undefined ? { pitchHz: command.pitchHz } : {}),
-        ...(command.decayMs !== undefined ? { decayMs: command.decayMs } : {}),
-        ...(command.tone !== undefined ? { tone: command.tone } : {}),
-      };
-      store.updateTrackDrumPad(command.trackId, command.padIndex, patch);
+      const nextSource =
+        pad.source.kind === 'synth'
+          ? {
+              ...pad.source,
+              ...(command.pitchHz !== undefined ? { pitchHz: command.pitchHz } : {}),
+              ...(command.decayMs !== undefined ? { decayMs: command.decayMs } : {}),
+              ...(command.tone !== undefined ? { tone: command.tone } : {}),
+            }
+          : {
+              ...pad.source,
+              ...(command.decayMs !== undefined ? { decayMs: command.decayMs } : {}),
+              ...(command.tone !== undefined ? { tone: command.tone } : {}),
+            };
+      store.updateTrackDrumPad(command.trackId, command.padIndex, {
+        source: nextSource,
+      });
       const updatedPad = getState().tracks.find((item) => item.id === command.trackId)
         ?.drumKit?.pads[command.padIndex];
+      const currentSource = updatedPad?.source;
       if (
         !updatedPad ||
-        (command.pitchHz !== undefined && updatedPad.pitchHz !== command.pitchHz) ||
-        (command.decayMs !== undefined && updatedPad.decayMs !== command.decayMs) ||
-        (command.tone !== undefined && updatedPad.tone !== command.tone)
+        (command.pitchHz !== undefined &&
+          (currentSource?.kind !== 'synth' ||
+            currentSource.pitchHz !== command.pitchHz)) ||
+        (command.decayMs !== undefined &&
+          currentSource?.decayMs !== command.decayMs) ||
+        (command.tone !== undefined &&
+          currentSource?.tone !== command.tone)
       ) {
         return fail(command.action, 'execution_failed', 'The drum pad change was not applied.');
       }

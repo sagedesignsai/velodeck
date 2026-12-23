@@ -19,6 +19,7 @@ export * from './presets/demo-amapiano';
 export * from './presets/vibe-starters';
 export * from './presets/samples';
 export * from './presets/sound-engines';
+export * from './presets/drum-packs';
 export * from './presets/init-sounds';
 export * from './presets/wavetables';
 export { dawMappings };

@@ -1,38 +1,43 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { IconPlayerPlay } from '@tabler/icons-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { IconPlayerPlay, IconUpload } from '@tabler/icons-react';
 import {
   BUILT_IN_SAMPLES,
-  SOUND_ENGINE_PRESETS,
-  resolveSamplerZones,
+  DEFAULT_DRUM_BUS,
+  DRUM_PACK_PRESETS,
+  type DrumBusConfig,
   type DrumKitPatch,
   type DrumPadConfig,
+  type DrumSampleSource,
+  type DrumSynthSource,
   type DrumVoiceType,
-  type ResolvedSamplerZone,
-  type SamplerPatch,
+  type SampleAsset,
   type SandboxTrackPreset,
 } from '@velodeck/shared';
 import {
   FaceplateButton,
   FaceplateKnob,
   FaceplateSection,
+  FaceplateSegmented,
+  FaceplateSelect,
+  FaceplateToggle,
   RackDecayCurve,
   RackSamplerWaveform,
 } from '@velodeck/studio-stage';
 import { cn } from '@velodeck/ui/lib/utils';
+import { getAuthHeaders } from '@/lib/auth-client';
 import { getSampleWaveform, loadSampleWaveform } from '@/lib/sampler-samples';
 import { useStudioStore } from '@/stores/use-studio-store';
+import { SampleUploadDialog } from '../../SampleUploadDialog';
 import {
   defaultPadPitch,
-  effectivePadPitch,
   formatHz,
   formatMs,
   formatPercent,
 } from '../rack-controls';
 import { FaceplateHeader } from './FaceplateHeader';
 import { MacroPanel } from './MacroPanel';
-import { EnvelopeSection, FilterSection } from './ToneSections';
 import { formatNoteName, formatSignedSemitones } from './faceplate-utils';
 
 interface DrumFaceplateProps {
@@ -40,12 +45,6 @@ interface DrumFaceplateProps {
   accentVar: string;
   themeKey?: string;
 }
-
-const DRUM_PACK_PRESETS = SOUND_ENGINE_PRESETS.filter(
-  (preset) =>
-    preset.engineId === 'drums_percussion' &&
-    Boolean(preset.drumKit ?? preset.samplerPatch),
-);
 
 const PAD_TINTS: Record<DrumVoiceType, string> = {
   kick: 'oklch(0.72 0.18 55)',
@@ -59,38 +58,26 @@ const PAD_TINTS: Record<DrumVoiceType, string> = {
   rim: 'oklch(0.74 0.12 235)',
 };
 
-const SAMPLE_PAD_LABELS: Record<string, string> = {
-  'drum-kick-amapiano': 'Kick',
-  'drum-snare-tight': 'Snare',
-  'drum-clap-club': 'Clap',
-  'drum-hat-closed': 'C.Hat',
-  'drum-hat-open': 'O.Hat',
-  'perc-shaker-amapiano': 'Shaker',
-  'perc-rim-click': 'Rim',
-  'perc-log-drum': 'Log Drum',
-  'perc-tom-low': 'Low Tom',
-  'perc-conga-afro': 'Conga',
+const DEFAULT_SAMPLE_FOR_VOICE: Record<DrumVoiceType, string> = {
+  kick: 'drum-kick-amapiano',
+  snare: 'drum-snare-tight',
+  clap: 'drum-clap-club',
+  closedHat: 'drum-hat-closed',
+  openHat: 'drum-hat-open',
+  perc: 'perc-conga-afro',
+  logDrum: 'perc-log-drum',
+  tom: 'perc-tom-low',
+  rim: 'perc-rim-click',
 };
 
-function sampleName(sampleId: string): string {
-  return (
-    BUILT_IN_SAMPLES.find((item) => item.asset.id === sampleId)?.asset.name ??
-    sampleId
-  );
-}
-
-function sampleCredit(sampleId: string): string {
-  const asset = BUILT_IN_SAMPLES.find(
-    (item) => item.asset.id === sampleId,
-  )?.asset;
-  if (!asset) return 'Uploaded sample. Keep its credit with the project.';
-  const attribution = asset.attribution;
-  return `${attribution.creditText ?? attribution.author} (${attribution.license})`;
-}
+const SOURCE_OPTIONS = [
+  { value: 'synth', label: 'Synth', title: 'Synthesized drum voice' },
+  { value: 'sample', label: 'Sample', title: 'One-shot sample pad' },
+] as const;
 
 function inferSampleVoice(sampleId: string): DrumVoiceType {
   const id = sampleId.toLowerCase();
-  if (id.includes('kick')) return 'kick';
+  if (id.includes('kick') || id.includes('808')) return 'kick';
   if (id.includes('clap')) return 'clap';
   if (id.includes('snare')) return 'snare';
   if (id.includes('open') && id.includes('hat')) return 'openHat';
@@ -101,11 +88,47 @@ function inferSampleVoice(sampleId: string): DrumVoiceType {
   return 'perc';
 }
 
-function padLabelForSample(sampleId: string): string {
-  const known = SAMPLE_PAD_LABELS[sampleId];
-  if (known) return known;
-  const name = sampleName(sampleId);
-  return name.length > 12 ? `${name.slice(0, 11)}…` : name;
+function padVoice(pad: DrumPadConfig): DrumVoiceType {
+  return pad.source.kind === 'synth'
+    ? pad.source.voice
+    : inferSampleVoice(pad.source.sampleId);
+}
+
+function padTint(voice: DrumVoiceType): string {
+  return PAD_TINTS[voice] ?? PAD_TINTS.perc;
+}
+
+function formatPan(value: number): string {
+  if (Math.abs(value) < 0.005) return 'C';
+  const amount = Math.round(Math.abs(value) * 100);
+  return `${value < 0 ? 'L' : 'R'} ${amount}`;
+}
+
+function sampleAssetFromBuiltIn(sampleId: string): SampleAsset | undefined {
+  return BUILT_IN_SAMPLES.find((item) => item.asset.id === sampleId)?.asset;
+}
+
+function sampleNameFor(
+  sampleId: string,
+  sampleAssets: readonly SampleAsset[],
+): string {
+  return (
+    sampleAssets.find((item) => item.id === sampleId)?.name ??
+    sampleAssetFromBuiltIn(sampleId)?.name ??
+    sampleId
+  );
+}
+
+function sampleCreditFor(
+  sampleId: string,
+  sampleAssets: readonly SampleAsset[],
+): string {
+  const asset =
+    sampleAssets.find((item) => item.id === sampleId) ??
+    sampleAssetFromBuiltIn(sampleId);
+  if (!asset) return 'Uploaded sample. Keep its credit with the project.';
+  const attribution = asset.attribution;
+  return `${attribution.creditText ?? attribution.author} (${attribution.license})`;
 }
 
 function useSampleWaveform(sampleId: string | undefined) {
@@ -137,27 +160,61 @@ function useSampleWaveform(sampleId: string | undefined) {
   return waveform;
 }
 
-interface PadView {
-  key: string;
-  note: number;
-  label: string;
-  subtitle: string;
-  voice: DrumVoiceType;
+function useSampleAssets() {
+  const [assets, setAssets] = useState<SampleAsset[]>(() =>
+    BUILT_IN_SAMPLES.map((item) => item.asset),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch('/api/samples', {
+          headers: { ...getAuthHeaders() },
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { samples?: SampleAsset[] };
+        if (cancelled || !Array.isArray(data.samples)) return;
+        setAssets((current) => {
+          const byId = new Map(current.map((item) => [item.id, item]));
+          for (const asset of data.samples!) byId.set(asset.id, asset);
+          return [...byId.values()];
+        });
+      } catch {
+        // Built-in one-shots remain available when the sample list cannot load.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const addAsset = (asset: SampleAsset) => {
+    setAssets((current) =>
+      current.some((item) => item.id === asset.id)
+        ? current
+        : [...current, asset],
+    );
+  };
+
+  return { assets, addAsset };
 }
 
-function padTint(voice: DrumVoiceType): string {
-  return PAD_TINTS[voice] ?? PAD_TINTS.perc;
+interface PadView {
+  pad: DrumPadConfig;
+  middleNote: number;
+  label: string;
+  voice: DrumVoiceType;
+  subtitle: string;
 }
 
 function DrumPadGrid({
   pads,
   selectedIndex,
-  accentVar,
   onSelect,
 }: {
   pads: PadView[];
   selectedIndex: number;
-  accentVar: string;
   onSelect: (index: number) => void;
 }) {
   return (
@@ -166,18 +223,25 @@ function DrumPadGrid({
       role="group"
       aria-label="Drum kit pads"
     >
-      {pads.map((pad, index) => {
+      {pads.map(({ pad, middleNote, label, voice, subtitle }, index) => {
         const selected = index === selectedIndex;
-        const tint = padTint(pad.voice);
+        const tint = padTint(voice);
         return (
           <button
-            key={pad.key}
+            key={pad.id}
             type="button"
             aria-pressed={selected}
-            aria-label={`${pad.label} pad, note ${pad.note}`}
-            title={`${pad.label} · note ${pad.note}`}
+            aria-label={`${label} pad, note ${middleNote}, ${
+              pad.source.kind === 'sample' ? 'sample' : voice
+            }${pad.mute ? ', muted' : ''}${pad.solo ? ', solo' : ''}`}
+            title={`${label} · note ${middleNote} · ${subtitle}${
+              pad.mute ? ' · Muted' : ''
+            }${pad.solo ? ' · Solo' : ''}`}
             onClick={() => onSelect(index)}
-            className="relative flex min-h-[50px] flex-col items-start justify-between overflow-hidden rounded-md border px-2 py-1.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            className={cn(
+              'relative flex min-h-[54px] flex-col items-start justify-between overflow-hidden rounded-md border px-2 py-1.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+              !pad.enabled && 'opacity-40',
+            )}
             style={{
               borderColor: selected
                 ? `color-mix(in oklch, ${tint} 72%, transparent)`
@@ -192,34 +256,44 @@ function DrumPadGrid({
           >
             <span className="flex w-full items-center justify-between gap-1">
               <span className="truncate text-[10px] font-semibold leading-tight text-studio-fg">
-                {pad.label}
+                {label}
               </span>
               <span className="shrink-0 font-mono text-[7px] tabular-nums text-studio-muted">
-                {pad.note}
+                {middleNote}
               </span>
             </span>
             <span className="flex w-full items-center justify-between gap-1">
               <span className="truncate text-[7px] font-semibold uppercase tracking-[0.1em] text-studio-muted">
-                {pad.subtitle}
+                {subtitle}
               </span>
-              <span
-                aria-hidden="true"
-                className="size-1.5 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: tint,
-                  boxShadow: selected
-                    ? `0 0 6px color-mix(in oklch, ${tint} 70%, transparent)`
-                    : undefined,
-                }}
-              />
+              <span className="flex shrink-0 items-center gap-0.5">
+                {pad.mute && (
+                  <span className="rounded-sm bg-studio-bg/80 px-1 font-mono text-[7px] font-bold text-studio-muted">
+                    M
+                  </span>
+                )}
+                {pad.solo && (
+                  <span
+                    className="rounded-sm px-1 font-mono text-[7px] font-bold text-studio-fg"
+                    style={{
+                      backgroundColor: `color-mix(in oklch, ${tint} 32%, var(--studio-bg))`,
+                    }}
+                  >
+                    S
+                  </span>
+                )}
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 rounded-full"
+                  style={{
+                    backgroundColor: tint,
+                    boxShadow: selected
+                      ? `0 0 6px color-mix(in oklch, ${tint} 70%, transparent)`
+                      : undefined,
+                  }}
+                />
+              </span>
             </span>
-            {selected && (
-              <span
-                aria-hidden="true"
-                className="absolute inset-x-0 top-0 h-[2px]"
-                style={{ backgroundColor: `color-mix(in oklch, var(${accentVar}) 78%, transparent)` }}
-              />
-            )}
           </button>
         );
       })}
@@ -229,14 +303,19 @@ function DrumPadGrid({
 
 function DrumPackSelector({
   track,
+  kit,
   accentVar,
 }: {
   track: SandboxTrackPreset;
+  kit: DrumKitPatch;
   accentVar: string;
 }) {
   const applySoundPreset = useStudioStore((state) => state.applySoundPreset);
-  const currentPresetId =
-    track.drumKit?.presetId ?? track.samplerPatch?.presetId ?? null;
+  const activePack = DRUM_PACK_PRESETS.find(
+    (pack) =>
+      pack.id === kit.presetId ||
+      (kit.packId !== 'custom' && pack.drumKit.packId === kit.packId),
+  );
 
   return (
     <FaceplateSection
@@ -245,23 +324,27 @@ function DrumPackSelector({
       accentVar={accentVar}
       meta={
         <span className="font-mono text-[8px] uppercase tracking-[0.1em] text-studio-muted">
-          {DRUM_PACK_PRESETS.length} kits
+          {DRUM_PACK_PRESETS.length} packs
         </span>
       }
       bodyClassName="flex flex-col gap-2"
     >
-      <div className="flex gap-1 overflow-x-auto pb-0.5">
-        {DRUM_PACK_PRESETS.map((preset) => {
-          const active = preset.id === currentPresetId;
+      <div className="grid grid-cols-5 gap-1">
+        {DRUM_PACK_PRESETS.map((pack) => {
+          const active = pack.id === activePack?.id;
           return (
             <button
-              key={preset.id}
+              key={pack.id}
               type="button"
               aria-pressed={active}
-              title={preset.description}
-              onClick={() => applySoundPreset(track.id, preset)}
+              title={pack.description}
+              onClick={() =>
+                applySoundPreset(track.id, {
+                  drumKit: structuredClone(pack.drumKit),
+                })
+              }
               className={cn(
-                'min-h-8 shrink-0 rounded-md border px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.05em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7',
+                'min-h-8 truncate rounded-md border px-1 py-1 text-[8.5px] font-semibold uppercase tracking-[0.04em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7',
                 active
                   ? 'text-studio-fg'
                   : 'border-studio-border bg-studio-bg/50 text-studio-muted hover:text-studio-fg',
@@ -275,27 +358,37 @@ function DrumPackSelector({
                   : undefined
               }
             >
-              {preset.name.replace(/ Kit$/, '')}
+              {pack.drumKit.packName}
             </button>
           );
         })}
       </div>
+      <p className="truncate text-[8px] leading-relaxed text-studio-muted/85">
+        {kit.packName} · {kit.kitName} · {kit.pads.length} pads · hybrid
+        samples/synth
+      </p>
     </FaceplateSection>
   );
 }
 
-function SynthDrumEditor({
+function PadEditor({
   track,
   kit,
-  selectedPad,
+  pad,
+  padIndex,
   accentVar,
   themeKey,
+  sampleAssets,
+  onSampleAdded,
 }: {
   track: SandboxTrackPreset;
   kit: DrumKitPatch;
-  selectedPad: number;
+  pad: DrumPadConfig;
+  padIndex: number;
   accentVar: string;
   themeKey?: string;
+  sampleAssets: readonly SampleAsset[];
+  onSampleAdded: (asset: SampleAsset) => void;
 }) {
   const updateTrackDrumPad = useStudioStore(
     (state) => state.updateTrackDrumPad,
@@ -303,11 +396,82 @@ function SynthDrumEditor({
   const auditionPad = useStudioStore((state) => state.auditionPad);
   const beginEditHistory = useStudioStore((state) => state.beginEditHistory);
   const endEditHistory = useStudioStore((state) => state.endEditHistory);
+  const isPlaying = useStudioStore((state) => state.isPlaying);
+  const [uploadOpen, setUploadOpen] = useState(false);
 
-  const pad = kit.pads[selectedPad] ?? kit.pads[0];
-  if (!pad) return null;
-  const padIndex = Math.max(0, kit.pads.indexOf(pad));
-  const effectiveDecay = pad.decayMs * (0.5 + kit.macros.decay);
+  const sampleSource = pad.source.kind === 'sample' ? pad.source : null;
+  const synthSource = pad.source.kind === 'synth' ? pad.source : null;
+  const waveform = useSampleWaveform(sampleSource?.sampleId);
+  const voice = padVoice(pad);
+  const effectiveDecay = pad.source.decayMs * (0.5 + kit.macros.decay);
+
+  function updatePad(patch: Parameters<typeof updateTrackDrumPad>[2]) {
+    updateTrackDrumPad(track.id, padIndex, patch);
+  }
+
+  function switchSource(kind: 'synth' | 'sample') {
+    if (kind === pad.source.kind) return;
+    if (kind === 'sample') {
+      updatePad({
+        source: {
+          kind: 'sample',
+          sampleId: DEFAULT_SAMPLE_FOR_VOICE[voice],
+          tuneSemitones: 0,
+          decayMs: 500,
+          tone: 0.5,
+        },
+      });
+      return;
+    }
+    const fallbackPitch = defaultPadPitch(voice);
+    updatePad({
+      source: {
+        kind: 'synth',
+        voice,
+        ...(voice === 'kick' ||
+        voice === 'logDrum' ||
+        voice === 'tom' ||
+        voice === 'snare' ||
+        voice === 'rim' ||
+        voice === 'perc'
+          ? { pitchHz: fallbackPitch }
+          : {}),
+        decayMs: 180,
+        tone: 0.5,
+      },
+    });
+  }
+
+  function patchSynth(next: Partial<DrumSynthSource>) {
+    if (!synthSource) return;
+    updatePad({ source: { ...synthSource, ...next } });
+  }
+
+  function patchSample(next: Partial<DrumSampleSource>) {
+    if (!sampleSource) return;
+    updatePad({ source: { ...sampleSource, ...next } });
+  }
+
+  const sampleOptions = useMemo(() => {
+    const options = sampleAssets.map((asset) => ({
+      value: asset.id,
+      label: asset.name,
+    }));
+    if (
+      sampleSource &&
+      !options.some((option) => option.value === sampleSource.sampleId)
+    ) {
+      options.unshift({
+        value: sampleSource.sampleId,
+        label: sampleSource.sampleId,
+      });
+    }
+    return options;
+  }, [sampleAssets, sampleSource]);
+
+  const synthPitch = synthSource
+    ? synthSource.pitchHz ?? defaultPadPitch(synthSource.voice)
+    : defaultPadPitch('perc');
 
   return (
     <FaceplateSection
@@ -317,7 +481,8 @@ function SynthDrumEditor({
       meta={
         <div className="flex items-center gap-1">
           <span className="rounded-sm bg-studio-bg/70 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-[0.08em] text-studio-muted">
-            {pad.voice} · {pad.midiNote}
+            {pad.source.kind === 'sample' ? 'sample' : synthSource?.voice} ·{' '}
+            {pad.midiNote}
           </span>
           <FaceplateButton
             onClick={() => auditionPad(track.id, pad.midiNote, 108)}
@@ -332,271 +497,579 @@ function SynthDrumEditor({
       }
       bodyClassName="flex flex-col gap-2.5"
     >
-      <RackDecayCurve
-        decayMs={effectiveDecay}
-        tone={pad.tone}
-        accentVar={accentVar}
-        themeKey={themeKey}
-        height={64}
-        ariaLabel={`${pad.label} decay shape`}
-      />
-      <div className="flex items-start justify-around gap-2">
-        <FaceplateKnob
-          label="Tune"
-          value={effectivePadPitch(pad)}
-          min={30}
-          max={8000}
-          step={1}
-          defaultValue={defaultPadPitch(pad.voice)}
-          format={formatHz}
-          curve="log"
-          size={50}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <FaceplateSegmented
+          options={SOURCE_OPTIONS}
+          value={pad.source.kind}
+          onChange={switchSource}
           accentVar={accentVar}
-          ariaLabel={`${pad.label} pitch`}
-          onChange={(pitchHz) =>
-            updateTrackDrumPad(track.id, padIndex, { pitchHz })
-          }
-          onEditStart={() => beginEditHistory()}
-          onEditEnd={() => endEditHistory()}
+          ariaLabel="Pad source"
+          className="w-[132px]"
         />
+        <FaceplateToggle
+          label="Enabled"
+          checked={pad.enabled}
+          onChange={(enabled) => updatePad({ enabled })}
+          accentVar={accentVar}
+          title="Enable or disable this pad in playback and audition"
+        />
+      </div>
+
+      {sampleSource ? (
+        <>
+          <div className="flex items-end gap-1.5">
+            <FaceplateSelect
+              label="Sample"
+              options={sampleOptions}
+              value={sampleSource.sampleId}
+              onChange={(sampleId) => patchSample({ sampleId })}
+              accentVar={accentVar}
+              ariaLabel={`${pad.label} sample`}
+              className="min-w-0 flex-1"
+            />
+            <FaceplateButton
+              onClick={() => setUploadOpen(true)}
+              title="Upload a sample for this pad"
+              accentVar={accentVar}
+              className="min-h-8 shrink-0 gap-1 px-2 text-[9px] uppercase tracking-[0.05em] lg:min-h-7"
+            >
+              <IconUpload className="size-3" aria-hidden="true" />
+              Upload
+            </FaceplateButton>
+          </div>
+          <p
+            className="truncate text-[8px] text-studio-muted/80"
+            title={sampleCreditFor(sampleSource.sampleId, sampleAssets)}
+          >
+            {sampleNameFor(sampleSource.sampleId, sampleAssets)} ·{' '}
+            {sampleCreditFor(sampleSource.sampleId, sampleAssets)}
+          </p>
+          <RackSamplerWaveform
+            peaks={waveform?.peaks ?? null}
+            durationSec={waveform?.durationSec ?? Math.max(0.25, effectiveDecay / 1000)}
+            startSec={0}
+            playing={isPlaying}
+            accentVar={accentVar}
+            themeKey={themeKey}
+            height={82}
+            ariaLabel={`${pad.label} one-shot waveform`}
+          />
+        </>
+      ) : (
+        <>
+          <RackDecayCurve
+            decayMs={effectiveDecay}
+            tone={synthSource?.tone ?? 0.5}
+            accentVar={accentVar}
+            themeKey={themeKey}
+            height={82}
+            ariaLabel={`${pad.label} decay shape`}
+          />
+          <p className="text-[8px] leading-relaxed text-studio-muted/85">
+            Synth voice · {synthSource?.voice}. The kit Decay macro scales the
+            final tail and the Tune knob adjusts the voice pitch.
+          </p>
+        </>
+      )}
+
+      <div className="grid grid-cols-4 justify-items-center gap-x-1 gap-y-2">
+        {sampleSource ? (
+          <FaceplateKnob
+            label="Tune"
+            value={sampleSource.tuneSemitones}
+            min={-48}
+            max={48}
+            step={1}
+            defaultValue={0}
+            format={formatSignedSemitones}
+            size={44}
+            accentVar={accentVar}
+            ariaLabel={`${pad.label} tune semitones`}
+            onChange={(tuneSemitones) =>
+              patchSample({ tuneSemitones: Math.round(tuneSemitones) })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
+          />
+        ) : (
+          <FaceplateKnob
+            label="Tune"
+            value={synthPitch}
+            min={30}
+            max={8000}
+            step={1}
+            defaultValue={defaultPadPitch(voice)}
+            format={formatHz}
+            curve="log"
+            size={44}
+            accentVar={accentVar}
+            ariaLabel={`${pad.label} pitch`}
+            onChange={(pitchHz) => patchSynth({ pitchHz })}
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
+          />
+        )}
         <FaceplateKnob
           label="Decay"
-          value={pad.decayMs}
+          value={pad.source.decayMs}
           min={15}
           max={1500}
-          step={1}
-          defaultValue={180}
+          step={5}
+          defaultValue={sampleSource ? 500 : 180}
           format={formatMs}
-          size={50}
+          curve="log"
+          size={44}
           accentVar={accentVar}
           ariaLabel={`${pad.label} decay`}
-          onChange={(decayMs) =>
-            updateTrackDrumPad(track.id, padIndex, {
-              decayMs: Math.round(decayMs),
-            })
-          }
+          onChange={(decayMs) => {
+            const value = Math.round(decayMs);
+            if (pad.source.kind === 'sample') patchSample({ decayMs: value });
+            else patchSynth({ decayMs: value });
+          }}
           onEditStart={() => beginEditHistory()}
           onEditEnd={() => endEditHistory()}
         />
         <FaceplateKnob
           label="Tone"
-          value={pad.tone}
+          value={pad.source.tone}
           min={0}
           max={1}
           step={0.01}
           defaultValue={0.5}
           format={formatPercent}
-          size={50}
+          size={44}
           accentVar={accentVar}
           ariaLabel={`${pad.label} tone`}
-          onChange={(tone) =>
-            updateTrackDrumPad(track.id, padIndex, { tone })
-          }
+          onChange={(tone) => {
+            if (pad.source.kind === 'sample') patchSample({ tone });
+            else patchSynth({ tone });
+          }}
+          onEditStart={() => beginEditHistory()}
+          onEditEnd={() => endEditHistory()}
+        />
+        <FaceplateKnob
+          label="Level"
+          value={pad.level}
+          min={0}
+          max={2}
+          step={0.01}
+          defaultValue={1}
+          format={formatPercent}
+          size={44}
+          accentVar={accentVar}
+          ariaLabel={`${pad.label} level`}
+          onChange={(level) => updatePad({ level })}
+          onEditStart={() => beginEditHistory()}
+          onEditEnd={() => endEditHistory()}
+        />
+        <FaceplateKnob
+          label="Pan"
+          value={pad.pan}
+          min={-1}
+          max={1}
+          step={0.01}
+          defaultValue={0}
+          format={formatPan}
+          bipolar
+          size={44}
+          accentVar={accentVar}
+          ariaLabel={`${pad.label} pan`}
+          onChange={(pan) => updatePad({ pan })}
+          onEditStart={() => beginEditHistory()}
+          onEditEnd={() => endEditHistory()}
+        />
+        <FaceplateKnob
+          label="Send A"
+          value={pad.sendA}
+          min={0}
+          max={1}
+          step={0.01}
+          defaultValue={0}
+          format={formatPercent}
+          size={44}
+          accentVar={accentVar}
+          ariaLabel={`${pad.label} send A`}
+          onChange={(sendA) => updatePad({ sendA })}
+          onEditStart={() => beginEditHistory()}
+          onEditEnd={() => endEditHistory()}
+        />
+        <FaceplateKnob
+          label="Send B"
+          value={pad.sendB}
+          min={0}
+          max={1}
+          step={0.01}
+          defaultValue={0}
+          format={formatPercent}
+          size={44}
+          accentVar={accentVar}
+          ariaLabel={`${pad.label} send B`}
+          onChange={(sendB) => updatePad({ sendB })}
           onEditStart={() => beginEditHistory()}
           onEditEnd={() => endEditHistory()}
         />
       </div>
-      <p className="text-[9px] leading-relaxed text-studio-muted">
-        Synth voice. The kit Decay macro scales the final tail.
-      </p>
+
+      <div className="flex items-center gap-1.5">
+        <FaceplateToggle
+          label="Mute"
+          checked={pad.mute}
+          onChange={(mute) => updatePad({ mute })}
+          accentVar={accentVar}
+          title={`Mute ${pad.label}`}
+        />
+        <FaceplateToggle
+          label="Solo"
+          checked={pad.solo}
+          onChange={(solo) => updatePad({ solo })}
+          accentVar={accentVar}
+          title={`Solo ${pad.label}`}
+        />
+      </div>
+
+      <SampleUploadDialog
+        open={uploadOpen}
+        onOpenChange={setUploadOpen}
+        onUploaded={(_preset, asset) => {
+          onSampleAdded(asset);
+          if (pad.source.kind === 'sample') {
+            patchSample({ sampleId: asset.id });
+          } else {
+            updatePad({
+              source: {
+                kind: 'sample',
+                sampleId: asset.id,
+                tuneSemitones: 0,
+                decayMs: 500,
+                tone: 0.5,
+              },
+            });
+          }
+        }}
+      />
     </FaceplateSection>
   );
 }
 
-function SamplerDrumEditor({
-  track,
-  patch,
-  zone,
+function MiniMixerRange({
+  label,
+  value,
+  min,
+  max,
+  step,
   accentVar,
-  themeKey,
+  ariaLabel,
+  onEditStart,
+  onEditEnd,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  accentVar: string;
+  ariaLabel: string;
+  onEditStart: () => void;
+  onEditEnd: () => void;
+  onChange: (value: number) => void;
+}) {
+  const activeRef = useRef(false);
+  const start = () => {
+    if (activeRef.current) return;
+    activeRef.current = true;
+    onEditStart();
+  };
+  const end = () => {
+    if (!activeRef.current) return;
+    activeRef.current = false;
+    onEditEnd();
+  };
+  return (
+    <input
+      type="range"
+      aria-label={ariaLabel}
+      title={`${label}: ${Number(value.toFixed(2))}`}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      style={{ accentColor: `var(${accentVar})` }}
+      onPointerDown={start}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onKeyDown={start}
+      onKeyUp={end}
+      onBlur={end}
+      onChange={(event) => onChange(Number(event.currentTarget.value))}
+      onDoubleClick={() => {
+        if (min <= 0 && max >= 1) {
+          onEditStart();
+          onChange(min === -1 ? 0 : min === 0 && max === 2 ? 1 : 0);
+          onEditEnd();
+        }
+      }}
+      className="h-4 w-full min-w-0 cursor-ew-resize"
+    />
+  );
+}
+
+function DrumMixerRows({
+  track,
+  kit,
+  selectedPad,
+  accentVar,
+  onSelect,
 }: {
   track: SandboxTrackPreset;
-  patch: SamplerPatch;
-  zone: ResolvedSamplerZone | undefined;
+  kit: DrumKitPatch;
+  selectedPad: number;
   accentVar: string;
-  themeKey?: string;
+  onSelect: (index: number) => void;
 }) {
-  const isPlaying = useStudioStore((state) => state.isPlaying);
-  const updateTrackSamplerZone = useStudioStore(
-    (state) => state.updateTrackSamplerZone,
-  );
-  const updateTrackSamplerPatch = useStudioStore(
-    (state) => state.updateTrackSamplerPatch,
+  const updateTrackDrumPad = useStudioStore(
+    (state) => state.updateTrackDrumPad,
   );
   const beginEditHistory = useStudioStore((state) => state.beginEditHistory);
   const endEditHistory = useStudioStore((state) => state.endEditHistory);
-  const waveform = useSampleWaveform(zone?.sampleId);
 
-  const filterSection = (
-    <FilterSection
-      filter={patch.filter}
-      macros={patch.macros}
+  return (
+    <FaceplateSection
+      kicker="Mixer"
+      title="Pad Channels"
       accentVar={accentVar}
-      themeKey={themeKey}
-      kicker="Kit Tone"
-      title="Kit Filter"
-      ariaLabel="Drum kit filter response curve. Drag to adjust cutoff and resonance."
-      onFilterChange={(next) => updateTrackSamplerPatch(track.id, { filter: next })}
-      onEditStart={() => beginEditHistory()}
-      onEditEnd={() => endEditHistory()}
-    />
+      meta={
+        <span className="font-mono text-[8px] uppercase tracking-[0.1em] text-studio-muted">
+          {kit.pads.length} ch
+        </span>
+      }
+      bodyClassName="flex flex-col gap-1"
+    >
+      <div className="grid grid-cols-[58px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_40px] items-center gap-1 px-1 font-mono text-[7px] uppercase tracking-[0.08em] text-studio-muted">
+        <span>Pad</span>
+        <span className="text-center">Lvl</span>
+        <span className="text-center">Pan</span>
+        <span className="text-center">A</span>
+        <span className="text-center">B</span>
+        <span className="text-center">M/S</span>
+      </div>
+      <div className="flex max-h-[264px] flex-col gap-0.5 overflow-y-auto pr-0.5">
+        {kit.pads.map((pad, index) => {
+          const selected = index === selectedPad;
+          const tint = padTint(padVoice(pad));
+          return (
+            <div
+              key={pad.id}
+              className={cn(
+                'grid grid-cols-[58px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_40px] items-center gap-1 rounded px-1 py-1',
+                selected && 'bg-studio-bg/60',
+              )}
+              style={
+                selected
+                  ? {
+                      boxShadow: `inset 2px 0 0 color-mix(in oklch, ${tint} 70%, transparent)`,
+                    }
+                  : undefined
+              }
+            >
+              <button
+                type="button"
+                onClick={() => onSelect(index)}
+                aria-pressed={selected}
+                title={`${pad.label} · MIDI ${pad.midiNote}`}
+                className={cn(
+                  'flex min-w-0 items-center gap-1 text-left text-[9px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                  selected ? 'text-studio-fg' : 'text-studio-muted hover:text-studio-fg',
+                  !pad.enabled && 'opacity-45',
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: tint }}
+                />
+                <span className="truncate">{pad.label}</span>
+              </button>
+              <MiniMixerRange
+                label={`${pad.label} level`}
+                ariaLabel={`${pad.label} level`}
+                value={pad.level}
+                min={0}
+                max={2}
+                step={0.01}
+                accentVar={accentVar}
+                onEditStart={() => beginEditHistory()}
+                onEditEnd={() => endEditHistory()}
+                onChange={(level) =>
+                  updateTrackDrumPad(track.id, index, { level })
+                }
+              />
+              <MiniMixerRange
+                label={`${pad.label} pan`}
+                ariaLabel={`${pad.label} pan`}
+                value={pad.pan}
+                min={-1}
+                max={1}
+                step={0.01}
+                accentVar={accentVar}
+                onEditStart={() => beginEditHistory()}
+                onEditEnd={() => endEditHistory()}
+                onChange={(pan) =>
+                  updateTrackDrumPad(track.id, index, { pan })
+                }
+              />
+              <MiniMixerRange
+                label={`${pad.label} send A`}
+                ariaLabel={`${pad.label} send A`}
+                value={pad.sendA}
+                min={0}
+                max={1}
+                step={0.01}
+                accentVar={accentVar}
+                onEditStart={() => beginEditHistory()}
+                onEditEnd={() => endEditHistory()}
+                onChange={(sendA) =>
+                  updateTrackDrumPad(track.id, index, { sendA })
+                }
+              />
+              <MiniMixerRange
+                label={`${pad.label} send B`}
+                ariaLabel={`${pad.label} send B`}
+                value={pad.sendB}
+                min={0}
+                max={1}
+                step={0.01}
+                accentVar={accentVar}
+                onEditStart={() => beginEditHistory()}
+                onEditEnd={() => endEditHistory()}
+                onChange={(sendB) =>
+                  updateTrackDrumPad(track.id, index, { sendB })
+                }
+              />
+              <div className="flex items-center justify-center gap-0.5">
+                <button
+                  type="button"
+                  aria-pressed={pad.mute}
+                  aria-label={`${pad.mute ? 'Unmute' : 'Mute'} ${pad.label}`}
+                  title={pad.mute ? 'Unmute pad' : 'Mute pad'}
+                  onClick={() =>
+                    updateTrackDrumPad(track.id, index, { mute: !pad.mute })
+                  }
+                  className={cn(
+                    'grid size-4 place-items-center rounded-sm border font-mono text-[7px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                    pad.mute
+                      ? 'border-studio-border bg-studio-elevated text-studio-fg'
+                      : 'border-studio-border/70 text-studio-muted hover:text-studio-fg',
+                  )}
+                >
+                  M
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={pad.solo}
+                  aria-label={`${pad.solo ? 'Unsolo' : 'Solo'} ${pad.label}`}
+                  title={pad.solo ? 'Unsolo pad' : 'Solo pad'}
+                  onClick={() =>
+                    updateTrackDrumPad(track.id, index, { solo: !pad.solo })
+                  }
+                  className={cn(
+                    'grid size-4 place-items-center rounded-sm border font-mono text-[7px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                    pad.solo
+                      ? 'text-studio-fg'
+                      : 'border-studio-border/70 text-studio-muted hover:text-studio-fg',
+                  )}
+                  style={
+                    pad.solo
+                      ? {
+                          borderColor: `color-mix(in oklch, var(${accentVar}) 55%, transparent)`,
+                          backgroundColor: `color-mix(in oklch, var(${accentVar}) 22%, transparent)`,
+                        }
+                      : undefined
+                  }
+                >
+                  S
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </FaceplateSection>
   );
+}
 
-  const envelopeSection = (
-    <EnvelopeSection
-      envelope={patch.envelope}
-      macros={patch.macros}
+function DrumKitBusPanel({
+  track,
+  kit,
+  accentVar,
+}: {
+  track: SandboxTrackPreset;
+  kit: DrumKitPatch;
+  accentVar: string;
+}) {
+  const updateTrackDrumBus = useStudioStore(
+    (state) => state.updateTrackDrumBus,
+  );
+  const beginEditHistory = useStudioStore((state) => state.beginEditHistory);
+  const endEditHistory = useStudioStore((state) => state.endEditHistory);
+
+  const bus = kit.bus;
+  const knob = (
+    key: keyof typeof bus,
+    label: string,
+    min: number,
+    max: number,
+    step: number,
+    defaultValue: number,
+    format: (value: number) => string,
+  ) => (
+    <FaceplateKnob
+      label={label}
+      value={bus[key]}
+      min={min}
+      max={max}
+      step={step}
+      defaultValue={defaultValue}
+      format={format}
+      size={46}
       accentVar={accentVar}
-      themeKey={themeKey}
-      kicker="Kit Shape"
-      title="Kit Envelope"
-      ariaLabel="Drum kit amplitude envelope curve. Drag the handles to adjust attack, decay, sustain, and release."
-      onEnvelopeChange={(next) =>
-        updateTrackSamplerPatch(track.id, { envelope: next })
+      ariaLabel={`Kit ${label}`}
+      onChange={(value) =>
+        updateTrackDrumBus(track.id, {
+          [key]: value,
+        } as Partial<DrumBusConfig>)
       }
       onEditStart={() => beginEditHistory()}
       onEditEnd={() => endEditHistory()}
     />
   );
 
-  if (!zone) {
-    return (
-      <>
-        <p className="px-3 py-4 text-[10px] text-studio-muted">
-          This drum kit has no pads mapped yet.
-        </p>
-        {filterSection}
-        {envelopeSection}
-      </>
-    );
-  }
-
-  const loop = zone.loop ?? { enabled: false, startSec: 0 };
-  const label = padLabelForSample(zone.sampleId);
-
-  function updateZone(patchNext: Parameters<typeof updateTrackSamplerZone>[2]) {
-    if (!zone) return;
-    updateTrackSamplerZone(track.id, zone.id, patchNext);
-  }
-
-  function toggleLoop() {
-    updateZone({
-      loop: {
-        enabled: !loop.enabled,
-        startSec: loop.startSec ?? 0,
-        ...(loop.endSec !== undefined ? { endSec: loop.endSec } : {}),
-      },
-    });
-  }
-
-  function changeLoop(range: { startSec?: number; endSec?: number }) {
-    updateZone({
-      loop: {
-        enabled: loop.enabled,
-        startSec: range.startSec ?? loop.startSec ?? 0,
-        ...(range.endSec !== undefined
-          ? { endSec: range.endSec }
-          : loop.endSec !== undefined
-            ? { endSec: loop.endSec }
-            : {}),
-      },
-    });
-  }
-
   return (
-    <>
-      <FaceplateSection
-        kicker="Pad"
-        title={label}
-        accentVar={accentVar}
-        meta={
-          <span className="rounded-sm bg-studio-bg/70 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-[0.08em] text-studio-muted">
-            sample · note {zone.keyRange.low}
-          </span>
-        }
-        bodyClassName="flex flex-col gap-2.5"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="truncate text-[10px] text-studio-muted">
-              {sampleName(zone.sampleId)}
-            </p>
-            <p
-              className="truncate text-[8px] text-studio-muted/80"
-              title={sampleCredit(zone.sampleId)}
-            >
-              {sampleCredit(zone.sampleId)}
-            </p>
-          </div>
-          <FaceplateButton
-            onClick={toggleLoop}
-            active={loop.enabled}
-            accentVar={accentVar}
-            title="Loop this pad sample"
-            ariaPressed={loop.enabled}
-            className="min-h-8 shrink-0 px-2 text-[9px] uppercase tracking-[0.06em] lg:min-h-7"
-          >
-            Loop
-          </FaceplateButton>
-        </div>
-        <RackSamplerWaveform
-          peaks={waveform?.peaks ?? null}
-          durationSec={waveform?.durationSec ?? Math.max(1, zone.startSec + 1)}
-          startSec={zone.startSec}
-          endSec={zone.endSec}
-          loop={loop}
-          playing={isPlaying}
-          accentVar={accentVar}
-          themeKey={themeKey}
-          height={88}
-          ariaLabel={`${label} waveform. Drag the markers to adjust start${loop.enabled ? ' and loop points' : ''}.`}
-          onStartSecChange={(startSec) =>
-            updateZone({
-              startSec: Math.max(0, Math.min(120, startSec)),
-            })
-          }
-          onLoopChange={changeLoop}
-          onEditStart={() => beginEditHistory()}
-          onEditEnd={() => endEditHistory()}
-        />
-        <div className="flex items-start justify-around gap-2">
-          <FaceplateKnob
-            label="Tune"
-            value={zone.tuneSemitones}
-            min={-48}
-            max={48}
-            step={1}
-            defaultValue={0}
-            format={formatSignedSemitones}
-            size={46}
-            accentVar={accentVar}
-            ariaLabel={`${label} tune semitones`}
-            onChange={(tuneSemitones) =>
-              updateZone({ tuneSemitones: Math.round(tuneSemitones) })
-            }
-            onEditStart={() => beginEditHistory()}
-            onEditEnd={() => endEditHistory()}
-          />
-          <FaceplateKnob
-            label="Level"
-            value={zone.gain}
-            min={0}
-            max={2}
-            step={0.01}
-            defaultValue={1}
-            format={formatPercent}
-            size={46}
-            accentVar={accentVar}
-            ariaLabel={`${label} level`}
-            onChange={(gain) => updateZone({ gain })}
-            onEditStart={() => beginEditHistory()}
-            onEditEnd={() => endEditHistory()}
-          />
-        </div>
-      </FaceplateSection>
-      {filterSection}
-      {envelopeSection}
-    </>
+    <FaceplateSection
+      kicker="Bus"
+      title="Kit Bus"
+      accentVar={accentVar}
+      meta={
+        <span className="font-mono text-[8px] uppercase tracking-[0.1em] text-studio-muted">
+          drive → tone → glue → room
+        </span>
+      }
+      bodyClassName="flex flex-col gap-2.5"
+    >
+      <div className="grid grid-cols-4 justify-items-center gap-x-1 gap-y-2">
+        {knob('drive', 'Drive', 0, 1, 0.01, DEFAULT_DRUM_BUS.drive, formatPercent)}
+        {knob('tone', 'Tone', 0, 1, 0.01, DEFAULT_DRUM_BUS.tone, formatPercent)}
+        {knob('glue', 'Glue', 0, 1, 0.01, DEFAULT_DRUM_BUS.glue, formatPercent)}
+        {knob('room', 'Room', 0, 1, 0.01, DEFAULT_DRUM_BUS.room, formatPercent)}
+        {knob('level', 'Level', 0, 1.5, 0.01, DEFAULT_DRUM_BUS.level, formatPercent)}
+        {knob('sendA', 'Send A', 0, 1, 0.01, DEFAULT_DRUM_BUS.sendA, formatPercent)}
+        {knob('sendB', 'Send B', 0, 1, 0.01, DEFAULT_DRUM_BUS.sendB, formatPercent)}
+      </div>
+      <p className="text-[8px] leading-relaxed text-studio-muted/85">
+        Bus drive, tone, glue compression and room process every pad. Pad and
+        bus send levels feed the global A/B return buses.
+      </p>
+    </FaceplateSection>
   );
 }
 
@@ -606,53 +1079,82 @@ export function DrumFaceplate({
   themeKey,
 }: DrumFaceplateProps) {
   const auditionPad = useStudioStore((state) => state.auditionPad);
-  const [selectedPad, setSelectedPad] = useState(0);
-
+  const applySoundPreset = useStudioStore((state) => state.applySoundPreset);
+  const [selectedPadIndex, setSelectedPadIndex] = useState(0);
+  const { assets: sampleAssets, addAsset } = useSampleAssets();
   const kit = track.drumKit;
-  const samplerPatch = track.samplerPatch;
-  const zones = useMemo(
-    () => (samplerPatch ? resolveSamplerZones(samplerPatch) : []),
-    [samplerPatch],
-  );
 
-  const pads: PadView[] = useMemo(() => {
-    if (kit) {
-      return kit.pads.map((pad: DrumPadConfig, index) => ({
-        key: `${pad.midiNote}-${index}`,
-        note: pad.midiNote,
-        label: pad.label,
-        subtitle: pad.voice,
-        voice: pad.voice,
-      }));
-    }
-    return zones.map((zone) => {
-      const voice = inferSampleVoice(zone.sampleId);
+  useEffect(() => {
+    setSelectedPadIndex(0);
+  }, [kit?.presetId]);
+
+  const pads = useMemo<PadView[]>(() => {
+    if (!kit) return [];
+    return kit.pads.map((pad) => {
+      const voice = padVoice(pad);
       return {
-        key: zone.id,
-        note: zone.keyRange.low,
-        label: padLabelForSample(zone.sampleId),
-        subtitle: formatNoteName(zone.rootNote),
+        pad,
+        middleNote: pad.midiNote,
+        label: pad.label,
         voice,
+        subtitle:
+          pad.source.kind === 'sample'
+            ? `wav · ${voice}`
+            : `syn · ${pad.source.voice}`,
       };
     });
-  }, [kit, zones]);
+  }, [kit]);
 
   useEffect(() => {
     if (pads.length === 0) {
-      setSelectedPad(0);
+      setSelectedPadIndex(0);
       return;
     }
-    if (selectedPad >= pads.length) setSelectedPad(pads.length - 1);
-  }, [pads.length, selectedPad]);
+    if (selectedPadIndex >= pads.length) setSelectedPadIndex(pads.length - 1);
+  }, [pads.length, selectedPadIndex]);
 
-  const safePadIndex = Math.max(0, Math.min(selectedPad, pads.length - 1));
-  const selectedZone = zones[safePadIndex];
-  const macros = kit?.macros ?? samplerPatch?.macros;
+  if (!kit) {
+    const fallbackPack = DRUM_PACK_PRESETS[0]!;
+    return (
+      <div
+        className="rack-faceplate"
+        style={{ ['--rack-accent' as string]: `var(${accentVar})` }}
+      >
+        <FaceplateHeader
+          label="Drum Machine"
+          title="No drum pack loaded"
+          signal={['PACK', 'PADS', 'BUS']}
+          accentVar={accentVar}
+        />
+        <FaceplateSection
+          kicker="Kit"
+          title="Load a Drum Pack"
+          accentVar={accentVar}
+        >
+          <p className="mb-2 text-[9px] leading-relaxed text-studio-muted">
+            This track has no v3 drum kit yet. Load a complete genre pack to get
+            a hybrid 16-pad kit, mixer and kit bus.
+          </p>
+          <FaceplateButton
+            onClick={() =>
+              applySoundPreset(track.id, {
+                drumKit: structuredClone(fallbackPack.drumKit),
+              })
+            }
+            accentVar={accentVar}
+          >
+            Load {fallbackPack.drumKit.packName} Pack
+          </FaceplateButton>
+        </FaceplateSection>
+      </div>
+    );
+  }
 
-  const isSampleKit = Boolean(samplerPatch && !kit);
-  const headerTitle = isSampleKit
-    ? `${pads.length}-pad sample kit`
-    : `${pads.length}-pad synth drum machine`;
+  const safePadIndex = Math.max(
+    0,
+    Math.min(selectedPadIndex, Math.max(0, kit.pads.length - 1)),
+  );
+  const selectedPad = kit.pads[safePadIndex];
 
   return (
     <div
@@ -661,12 +1163,12 @@ export function DrumFaceplate({
     >
       <FaceplateHeader
         label="Drum Machine"
-        title={headerTitle}
-        signal={['PACK', 'PADS', 'OUTPUT']}
+        title={`${kit.kitName} · ${kit.pads.length} pads · hybrid`}
+        signal={['PACK', 'PADS', 'MIX', 'BUS']}
         accentVar={accentVar}
       />
 
-      <DrumPackSelector track={track} accentVar={accentVar} />
+      <DrumPackSelector track={track} kit={kit} accentVar={accentVar} />
 
       <FaceplateSection
         kicker="Performance"
@@ -674,7 +1176,7 @@ export function DrumFaceplate({
         accentVar={accentVar}
         meta={
           <span className="font-mono text-[8px] uppercase tracking-[0.1em] text-studio-muted">
-            tap to audition
+            tap to play · {formatNoteName(selectedPad?.midiNote ?? 36)}
           </span>
         }
       >
@@ -682,11 +1184,10 @@ export function DrumFaceplate({
           <DrumPadGrid
             pads={pads}
             selectedIndex={safePadIndex}
-            accentVar={accentVar}
             onSelect={(index) => {
-              setSelectedPad(index);
+              setSelectedPadIndex(index);
               const pad = pads[index];
-              if (pad) auditionPad(track.id, pad.note, 108);
+              if (pad) auditionPad(track.id, pad.middleNote, 108);
             }}
           />
         ) : (
@@ -694,34 +1195,37 @@ export function DrumFaceplate({
         )}
       </FaceplateSection>
 
-      {kit ? (
-        <SynthDrumEditor
+      {selectedPad && (
+        <PadEditor
           track={track}
           kit={kit}
-          selectedPad={safePadIndex}
+          pad={selectedPad}
+          padIndex={safePadIndex}
           accentVar={accentVar}
           themeKey={themeKey}
-        />
-      ) : samplerPatch ? (
-        <SamplerDrumEditor
-          track={track}
-          patch={samplerPatch}
-          zone={selectedZone}
-          accentVar={accentVar}
-          themeKey={themeKey}
-        />
-      ) : null}
-
-      {macros && (
-        <MacroPanel
-          trackId={track.id}
-          macros={macros}
-          engineId="drums_percussion"
-          accentVar={accentVar}
-          kicker="Kit"
-          title="Macros"
+          sampleAssets={sampleAssets}
+          onSampleAdded={addAsset}
         />
       )}
+
+      <DrumMixerRows
+        track={track}
+        kit={kit}
+        selectedPad={safePadIndex}
+        accentVar={accentVar}
+        onSelect={setSelectedPadIndex}
+      />
+
+      <DrumKitBusPanel track={track} kit={kit} accentVar={accentVar} />
+
+      <MacroPanel
+        trackId={track.id}
+        macros={kit.macros}
+        engineId="drums_percussion"
+        accentVar={accentVar}
+        kicker="Kit"
+        title="Macros"
+      />
     </div>
   );
 }

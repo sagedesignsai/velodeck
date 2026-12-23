@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DRUM_PACK_PRESETS,
   SOUND_ENGINES,
+  getDrumKitSampleIds,
   getSoundEnginePreset,
   normalizeTrackSound,
   resolveSamplerZones,
@@ -17,7 +19,7 @@ describe('sound engine catalog', () => {
       'synth',
     ]);
     expect(getSoundEnginePreset('keys-concert-grand')?.samplerPatch?.zones).toHaveLength(10);
-    expect(getSoundEnginePreset('drums-amapiano-percussion')?.samplerPatch?.zones).toHaveLength(9);
+    expect(getSoundEnginePreset('drums-amapiano-percussion')?.drumKit?.pads).toHaveLength(16);
     expect(getSoundEnginePreset('plucks-kalimba-drops')?.engineId).toBe('plucks');
   });
 
@@ -82,6 +84,74 @@ describe('sound engine catalog', () => {
       expect(preset.synthPatch.lfos).toHaveLength(2);
       expect(preset.synthPatch.soundVersion).toBe(3);
     }
+  });
+
+
+  it('ships five complete hybrid drum packs and preloads their sample pads', () => {
+    expect(DRUM_PACK_PRESETS).toHaveLength(5);
+    expect(DRUM_PACK_PRESETS.map((pack) => pack.drumKit.packName)).toEqual([
+      'Trap',
+      'Afro',
+      'Amapiano',
+      'House',
+      'Boom Bap',
+    ]);
+    for (const pack of DRUM_PACK_PRESETS) {
+      expect(pack.engineId).toBe('drums_percussion');
+      expect(pack.drumKit.pads).toHaveLength(16);
+      expect(pack.drumKit.packId).toBe(pack.drumKit.packId.trim());
+      expect(pack.drumKit.pads.some((pad) => pad.source.kind === 'sample')).toBe(true);
+      expect(pack.drumKit.pads.some((pad) => pad.source.kind === 'synth')).toBe(true);
+      expect(pack.sampleIds.length).toBeGreaterThan(0);
+      expect(new Set(getDrumKitSampleIds(pack.drumKit))).toEqual(new Set(pack.sampleIds));
+      expect(getSoundEnginePreset(pack.id)?.drumKit?.pads).toHaveLength(16);
+    }
+  });
+
+  it('migrates legacy sample-backed drum tracks into canonical drum kits', () => {
+    const legacyTrack = normalizeTrackSound({
+      id: 'legacy-drums',
+      role: 'drums',
+      samplerPatch: {
+        patchName: 'Legacy Sample Kit',
+        engine: 'sampler',
+        sampleId: 'drum-kick-amapiano',
+        rootNote: 36,
+        keyTrack: false,
+        gain: 1,
+        startSec: 0,
+        zones: [
+          {
+            id: 'kick',
+            sampleId: 'drum-kick-amapiano',
+            rootNote: 36,
+            keyTrack: false,
+            keyRange: { low: 36, high: 36 },
+            gain: 1.1,
+          },
+          {
+            id: 'snare',
+            sampleId: 'drum-snare-tight',
+            rootNote: 38,
+            keyTrack: false,
+            keyRange: { low: 38, high: 38 },
+            gain: 0.9,
+          },
+        ],
+        filter: { type: 'lowpass', cutoffHz: 16000, resonance: 0.4 },
+        envelope: { attackMs: 1, decayMs: 400, sustain: 0.8, releaseMs: 120 },
+        fx: [],
+        macros: { cutoff: 0.8, punch: 0.6, decay: 0.5, drive: 0.1, space: 0.1 },
+      },
+    });
+    expect(legacyTrack.samplerPatch).toBeUndefined();
+    expect(legacyTrack.drumKit?.pads).toHaveLength(2);
+    expect(legacyTrack.drumKit?.pads[0]?.source).toMatchObject({
+      kind: 'sample',
+      sampleId: 'drum-kick-amapiano',
+      tuneSemitones: 0,
+    });
+    expect(legacyTrack.drumKit?.soundEngineId).toBe('drums_percussion');
   });
 
   it('resolves engine and preset identity from a patch', () => {

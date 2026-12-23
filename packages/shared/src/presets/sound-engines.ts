@@ -6,6 +6,7 @@ import {
   type SamplerZone,
 } from '../schemas/sampler';
 import {
+  normalizeDrumKitPatch,
   normalizeSynthPatch,
   type DrumKitPatch,
   type EnvelopeConfig,
@@ -15,6 +16,8 @@ import {
 } from '../schemas/synth';
 import type { SoundEngineId } from '../schemas/sound-engine';
 import { SOUND_SYSTEM_VERSION } from '../schemas/sound-engine';
+import { DRUM_PACK_PRESETS } from './drum-packs';
+import { getBuiltInSample } from './samples';
 import { VIBE_STARTERS } from './vibe-starters';
 
 export interface SoundEngineMacroDefinition {
@@ -102,6 +105,59 @@ export const SOUND_SAMPLE_PACKS: SoundSamplePackDefinition[] = [
       'perc-rim-click',
       'perc-conga-afro',
       'perc-tom-low',
+      'perc-amapiano-log-hi',
+    ],
+  },
+  {
+    id: 'pack-trap-808',
+    name: 'Trap 808',
+    description: '808 kick, trap snare, rimshot and crisp top-end one-shots.',
+    engineId: 'drums_percussion',
+    assetIds: [
+      'drum-kick-trap-808',
+      'drum-snare-trap',
+      'perc-trap-rim',
+      'drum-hat-closed',
+      'drum-hat-open',
+      'drum-clap-club',
+    ],
+  },
+  {
+    id: 'pack-house-club',
+    name: 'House Club',
+    description: 'Four-on-the-floor kick, wide clap, bright hats and shaker.',
+    engineId: 'drums_percussion',
+    assetIds: [
+      'drum-kick-house',
+      'drum-clap-house',
+      'drum-hat-house-open',
+      'perc-house-shaker',
+      'perc-conga-afro',
+    ],
+  },
+  {
+    id: 'pack-boom-bap-dusty',
+    name: 'Boom Bap Dusty',
+    description: 'Dusty kick, snare, hat and low tom one-shots.',
+    engineId: 'drums_percussion',
+    assetIds: [
+      'drum-kick-boom-bap',
+      'drum-snare-boom-bap',
+      'drum-hat-boom-bap',
+      'perc-tom-low',
+    ],
+  },
+  {
+    id: 'pack-afro-percussion',
+    name: 'Afro Percussion',
+    description: 'Talking drum, agogo, conga and shaker one-shots.',
+    engineId: 'drums_percussion',
+    assetIds: [
+      'perc-afro-talking-drum',
+      'perc-afro-shaker',
+      'perc-afro-agogo',
+      'perc-conga-afro',
+      'perc-rim-click',
     ],
   },
   {
@@ -430,177 +486,10 @@ const pianoPresets: SoundEnginePreset[] = [
   })(),
 ];
 
-interface DrumSamplerPad {
-  note: number;
-  sampleId: string;
-  gain?: number;
-}
-
-function drumSamplerPatch(
-  patchName: string,
-  engineId: SoundEngineId,
-  presetId: string,
-  pads: DrumSamplerPad[],
-  options: {
-    description?: string;
-    zones?: SamplerZone[];
-    filter?: Partial<FilterConfig>;
-    envelope?: Partial<EnvelopeConfig>;
-    macros?: Partial<SynthMacros>;
-  } = {},
-): SamplerPatch {
-  const zones: SamplerZone[] =
-    options.zones ??
-    pads.map((pad) => ({
-      id: `pad-${pad.note}-${pad.sampleId}`,
-      sampleId: pad.sampleId,
-      rootNote: pad.note,
-      keyTrack: false,
-      keyRange: { low: pad.note, high: pad.note },
-      velocityRange: { low: 1, high: 127 },
-      gain: pad.gain ?? 1,
-      tuneSemitones: 0,
-      startSec: 0,
-    }));
-  const first = zones[0]!;
-  const patch: SamplerPatch = {
-    patchName,
-    engine: 'sampler',
-    sampleId: first.sampleId,
-    rootNote: first.rootNote ?? first.keyRange?.low ?? 36,
-    keyTrack: false,
-    gain: 1,
-    startSec: 0,
-    zones,
-    filter: {
-      type: 'lowpass',
-      cutoffHz: 16500,
-      resonance: 0.35,
-      ...options.filter,
-    },
-    envelope: {
-      attackMs: 1,
-      decayMs: 420,
-      sustain: 0.86,
-      releaseMs: 110,
-      ...options.envelope,
-    },
-    fx: [],
-    macros: {
-      cutoff: 0.84,
-      punch: 0.68,
-      decay: 0.48,
-      drive: 0.12,
-      space: 0.12,
-      ...options.macros,
-    },
-  };
-  return stampPatch(patch, engineId, presetId);
-}
-
-const drumsPresets: SoundEnginePreset[] = [];
-
-// Curated sample-based percussion kits first, then the existing synthesized
-// drum kits from the Vibe Starters so every old sound keeps a stable preset.
-(() => {
-  const id = 'drums-amapiano-percussion';
-  const patch = drumSamplerPatch(
-    'Amapiano Percussion Kit',
-    'drums_percussion',
-    id,
-    [
-      { note: 36, sampleId: 'drum-kick-amapiano', gain: 1.05 },
-      { note: 38, sampleId: 'drum-snare-tight', gain: 0.82 },
-      { note: 39, sampleId: 'drum-clap-club', gain: 0.9 },
-      { note: 42, sampleId: 'perc-shaker-amapiano', gain: 0.95 },
-      { note: 43, sampleId: 'perc-tom-low', gain: 0.85 },
-      { note: 45, sampleId: 'perc-log-drum', gain: 0.95 },
-      { note: 46, sampleId: 'drum-hat-open', gain: 0.8 },
-      { note: 50, sampleId: 'perc-conga-afro', gain: 0.9 },
-      { note: 54, sampleId: 'perc-rim-click', gain: 0.9 },
-    ],
-    {
-      macros: { cutoff: 0.84, punch: 0.74, decay: 0.46, drive: 0.14, space: 0.15 },
-    },
-  );
-  drumsPresets.push({
-    id,
-    engineId: 'drums_percussion',
-    name: 'Amapiano Percussion',
-    description: 'Punchy kick, log drum, shaker, rim and club clap mapped to GM pads.',
-    tags: ['amapiano', 'afrobeats', 'percussion', 'sample'],
-    role: 'drums',
-    previewNote: 36,
-    source: 'Original VeloDeck sound design',
-    samplerPatch: patch,
-  });
-})();
-
-(() => {
-  const id = 'drums-afro-percussion';
-  const patch = drumSamplerPatch(
-    'Afro Percussion Kit',
-    'drums_percussion',
-    id,
-    [
-      { note: 36, sampleId: 'drum-kick-amapiano' },
-      { note: 38, sampleId: 'perc-conga-afro', gain: 0.95 },
-      { note: 39, sampleId: 'drum-clap-club', gain: 0.86 },
-      { note: 42, sampleId: 'perc-shaker-amapiano' },
-      { note: 43, sampleId: 'perc-tom-low', gain: 0.9 },
-      { note: 45, sampleId: 'perc-log-drum', gain: 0.92 },
-      { note: 46, sampleId: 'drum-hat-open', gain: 0.78 },
-      { note: 54, sampleId: 'perc-rim-click', gain: 0.9 },
-    ],
-    {
-      macros: { cutoff: 0.82, punch: 0.7, decay: 0.5, drive: 0.16, space: 0.16 },
-    },
-  );
-  drumsPresets.push({
-    id,
-    engineId: 'drums_percussion',
-    name: 'Afro Percussion',
-    description: 'Conga, log drum, shaker and rim forward percussion kit.',
-    tags: ['afrobeats', 'afro-house', 'percussion', 'sample'],
-    role: 'drums',
-    previewNote: 38,
-    source: 'Original VeloDeck sound design',
-    samplerPatch: patch,
-  });
-})();
-
-(() => {
-  const id = 'drums-dusty-one-shots';
-  const patch = drumSamplerPatch(
-    'Dusty One-Shot Kit',
-    'drums_percussion',
-    id,
-    [
-      { note: 36, sampleId: 'drum-kick-amapiano', gain: 1.05 },
-      { note: 38, sampleId: 'drum-snare-tight', gain: 0.95 },
-      { note: 42, sampleId: 'drum-hat-closed', gain: 0.85 },
-      { note: 43, sampleId: 'perc-tom-low', gain: 0.9 },
-      { note: 46, sampleId: 'drum-hat-open', gain: 0.8 },
-      { note: 54, sampleId: 'perc-rim-click', gain: 0.92 },
-    ],
-    {
-      filter: { cutoffHz: 10500, resonance: 0.45 },
-      envelope: { attackMs: 1, decayMs: 520, sustain: 0.78, releaseMs: 150 },
-      macros: { cutoff: 0.68, punch: 0.62, decay: 0.55, drive: 0.2, space: 0.18 },
-    },
-  );
-  drumsPresets.push({
-    id,
-    engineId: 'drums_percussion',
-    name: 'Dusty One-Shots',
-    description: 'Lo-fi sample kit with darkened top end and soft rim support.',
-    tags: ['lofi', 'hip-hop', 'sample', 'boom-bap'],
-    role: 'drums',
-    previewNote: 36,
-    source: 'Original VeloDeck sound design',
-    samplerPatch: patch,
-  });
-})();
+const drumsPresets: SoundEnginePreset[] = DRUM_PACK_PRESETS.map((pack) => ({
+  ...pack,
+  drumKit: structuredClone(pack.drumKit),
+}));
 
 const seenDrumKitNames = new Set<string>();
 for (const starter of VIBE_STARTERS) {
@@ -618,7 +507,11 @@ for (const starter of VIBE_STARTERS) {
       role: 'drums',
       previewNote: 36,
       source: starter.title,
-      drumKit: stampPatch(kit, 'drums_percussion', id),
+      drumKit: stampPatch(
+        normalizeDrumKitPatch(kit),
+        'drums_percussion',
+        id,
+      ),
     });
   }
 }
@@ -1118,7 +1011,118 @@ export function resolveTrackSound(track: TrackSoundFields): ResolvedTrackSound {
  * Migrates a track's sound patches to the versioned engine/preset model while
  * keeping its audible settings and notes unchanged.
  */
+function samplePadLabel(sampleId: string, fallback: string): string {
+  const name = getBuiltInSample(sampleId)?.asset.name ?? fallback;
+  const trimmed = name.replace(/ Kit$/, '').trim();
+  return (trimmed.length > 24 ? `${trimmed.slice(0, 23)}…` : trimmed) || 'Pad';
+}
+
+/**
+ * Converts legacy sample-backed percussion sampler patches into canonical v3
+ * sample-pad drum kits. Used when loading older drum tracks and presets.
+ */
+export function drumKitFromSamplerPatch(
+  patch: SamplerPatch,
+  options: { packId?: string; packName?: string; kitName?: string } = {},
+): DrumKitPatch {
+  const zones = resolveSamplerZones(patch).slice(0, 16);
+  const pads = zones.map((zone, index) => {
+    const isFullRange = zone.keyRange.low === 0 && zone.keyRange.high === 127;
+    const midiNote = isFullRange
+      ? Math.min(127, 36 + index)
+      : zone.keyRange.low;
+    return {
+      id: `pad-${index + 1}-${midiNote}`,
+      midiNote,
+      label: samplePadLabel(zone.sampleId, zone.id),
+      enabled: true,
+      source: {
+        kind: 'sample' as const,
+        sampleId: zone.sampleId,
+        tuneSemitones: zone.tuneSemitones,
+        decayMs: 500,
+        tone: 0.5,
+      },
+      level: zone.gain,
+      pan: 0,
+      mute: false,
+      solo: false,
+      sendA: 0,
+      sendB: 0,
+    };
+  });
+  return normalizeDrumKitPatch({
+    kitName: options.kitName ?? patch.patchName,
+    packId: options.packId ?? 'custom',
+    packName: options.packName ?? (options.kitName ?? patch.patchName),
+    pads:
+      pads.length > 0
+        ? pads
+        : [
+            {
+              id: 'pad-1-36',
+              midiNote: 36,
+              label: 'Kick',
+              enabled: true,
+              source: {
+                kind: 'sample',
+                sampleId: patch.sampleId,
+                tuneSemitones: 0,
+                decayMs: 500,
+                tone: 0.5,
+              },
+              level: 1,
+              pan: 0,
+              mute: false,
+              solo: false,
+              sendA: 0,
+              sendB: 0,
+            },
+          ],
+    macros: patch.macros,
+    ...(patch.soundEngineId ? { soundEngineId: patch.soundEngineId } : {}),
+    ...(patch.presetId ? { presetId: patch.presetId } : {}),
+    ...(patch.soundVersion ? { soundVersion: patch.soundVersion } : {}),
+  });
+}
+
 export function normalizeTrackSound<T extends TrackSoundFields>(track: T): T {
+  if (track.role === 'drums' && track.samplerPatch && !track.drumKit) {
+    const converted = drumKitFromSamplerPatch(track.samplerPatch);
+    const identity =
+      converted.soundEngineId && converted.presetId
+        ? undefined
+        : findPresetByPatch({ ...track, samplerPatch: undefined, drumKit: converted });
+    const normalizedKit: DrumKitPatch = {
+      ...converted,
+      soundEngineId:
+        converted.soundEngineId ?? identity?.engineId ?? 'drums_percussion',
+      presetId:
+        converted.presetId ??
+        identity?.id ??
+        `custom-${slugify(converted.kitName)}`,
+      soundVersion: converted.soundVersion ?? SOUND_SYSTEM_VERSION,
+    };
+    return {
+      ...track,
+      drumKit: normalizedKit,
+      samplerPatch: undefined,
+    } as T;
+  }
+  if (track.drumKit) {
+    const kit = normalizeDrumKitPatch(track.drumKit);
+    const identity = findPresetByPatch({ ...track, drumKit: kit });
+    return {
+      ...track,
+      drumKit: {
+        ...kit,
+        soundEngineId:
+          kit.soundEngineId ?? identity?.engineId ?? 'drums_percussion',
+        presetId: kit.presetId ?? identity?.id ?? `custom-${slugify(kit.kitName)}`,
+        soundVersion: kit.soundVersion ?? SOUND_SYSTEM_VERSION,
+      },
+    };
+  }
   if (track.samplerPatch) {
     let normalized = normalizeSamplerPatch(track.samplerPatch);
     const identity =
@@ -1138,20 +1142,6 @@ export function normalizeTrackSound<T extends TrackSoundFields>(track: T): T {
       soundVersion: normalized.soundVersion ?? SOUND_SYSTEM_VERSION,
     };
     return { ...track, samplerPatch: normalized };
-  }
-  if (track.drumKit) {
-    const kit = track.drumKit;
-    const identity = findPresetByPatch(track);
-    return {
-      ...track,
-      drumKit: {
-        ...kit,
-        soundEngineId:
-          kit.soundEngineId ?? identity?.engineId ?? 'drums_percussion',
-        presetId: kit.presetId ?? identity?.id ?? `custom-${slugify(kit.kitName)}`,
-        soundVersion: kit.soundVersion ?? SOUND_SYSTEM_VERSION,
-      },
-    };
   }
   if (track.synthPatch) {
     const patch = normalizeSynthPatch(track.synthPatch);
@@ -1176,6 +1166,29 @@ export function getSamplerPatchSampleIds(patch: SamplerPatch | undefined): strin
   const ids = new Set(resolveSamplerZones(patch).map((zone) => zone.sampleId));
   if (ids.size === 0) ids.add(patch.sampleId);
   return [...ids];
+}
+
+/** Sample ids referenced by sample-backed drum pads. */
+export function getDrumKitSampleIds(kit: DrumKitPatch | undefined): string[] {
+  if (!kit) return [];
+  const ids = new Set<string>();
+  for (const pad of kit.pads) {
+    if (pad.source.kind === 'sample') ids.add(pad.source.sampleId);
+  }
+  return [...ids];
+}
+
+/** All sample assets needed to play a track (sampler zones + drum pads). */
+export function getTrackSampleIds(track: {
+  samplerPatch?: SamplerPatch;
+  drumKit?: DrumKitPatch;
+}): string[] {
+  return [
+    ...new Set([
+      ...getSamplerPatchSampleIds(track.samplerPatch),
+      ...getDrumKitSampleIds(track.drumKit),
+    ]),
+  ];
 }
 
 /** Small preview note helper reused by catalog auditioning. */

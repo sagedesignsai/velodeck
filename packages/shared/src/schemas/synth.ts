@@ -529,26 +529,223 @@ export const DrumVoiceTypeSchema = z.enum([
 ]);
 export type DrumVoiceType = z.infer<typeof DrumVoiceTypeSchema>;
 
-export const DrumPadConfigSchema = z.object({
-  midiNote: z.number().int().min(0).max(127),
-  label: z.string().min(1).max(24),
-  voice: DrumVoiceTypeSchema,
+export const DrumSynthSourceSchema = z.object({
+  kind: z.literal('synth'),
+  voice: DrumVoiceTypeSchema.default('perc'),
   pitchHz: z.number().min(30).max(8000).optional(),
   decayMs: z.number().min(15).max(1500).default(180),
   tone: z.number().min(0).max(1).default(0.5),
 });
+export type DrumSynthSource = z.infer<typeof DrumSynthSourceSchema>;
+
+export const DrumSampleSourceSchema = z.object({
+  kind: z.literal('sample'),
+  sampleId: z.string().min(1).max(128),
+  tuneSemitones: z.number().min(-48).max(48).default(0),
+  decayMs: z.number().min(15).max(1500).default(500),
+  tone: z.number().min(0).max(1).default(0.5),
+});
+export type DrumSampleSource = z.infer<typeof DrumSampleSourceSchema>;
+
+export const DrumPadSourceSchema = z.discriminatedUnion('kind', [
+  DrumSynthSourceSchema,
+  DrumSampleSourceSchema,
+]);
+export type DrumPadSource = z.infer<typeof DrumPadSourceSchema>;
+
+function migrateDrumPadInput(rawPad: unknown, index?: number): unknown {
+  if (!isRecord(rawPad)) return rawPad;
+  const rawSource = recordOrEmpty(rawPad.source);
+  const sampleId =
+    typeof rawSource.sampleId === 'string'
+      ? rawSource.sampleId
+      : typeof rawPad.sampleId === 'string'
+        ? rawPad.sampleId
+        : undefined;
+  const isSample =
+    rawSource.kind === 'sample' ||
+    (rawSource.kind === undefined && sampleId !== undefined);
+
+  const source: UnknownRecord = isSample
+    ? {
+        kind: 'sample',
+        sampleId: sampleId ?? 'drum-kick-amapiano',
+        tuneSemitones:
+          rawSource.tuneSemitones ?? rawPad.tuneSemitones ?? 0,
+        decayMs: rawSource.decayMs ?? rawPad.decayMs ?? 500,
+        tone: rawSource.tone ?? rawPad.tone ?? 0.5,
+      }
+    : {
+        kind: 'synth',
+        voice:
+          rawSource.voice ??
+          rawPad.voice ??
+          rawPad.voiceType ??
+          'perc',
+        ...(rawSource.pitchHz !== undefined || rawPad.pitchHz !== undefined
+          ? { pitchHz: rawSource.pitchHz ?? rawPad.pitchHz }
+          : {}),
+        decayMs: rawSource.decayMs ?? rawPad.decayMs ?? 180,
+        tone: rawSource.tone ?? rawPad.tone ?? 0.5,
+      };
+
+  const midiNote =
+    typeof rawPad.midiNote === 'number' ? rawPad.midiNote : 36;
+  const fallbackId =
+    index !== undefined
+      ? `pad-${index + 1}-${midiNote}`
+      : `pad-${midiNote}`;
+
+  return {
+    id:
+      typeof rawPad.id === 'string' && rawPad.id.length > 0
+        ? rawPad.id
+        : fallbackId,
+    midiNote: rawPad.midiNote,
+    label: rawPad.label ?? 'Pad',
+    enabled: rawPad.enabled ?? true,
+    source,
+    level: rawPad.level ?? 1,
+    pan: rawPad.pan ?? 0,
+    mute: rawPad.mute ?? false,
+    solo: rawPad.solo ?? false,
+    sendA: rawPad.sendA ?? 0,
+    sendB: rawPad.sendB ?? 0,
+  };
+}
+
+export const DrumPadConfigSchema = z.preprocess(
+  (raw) => migrateDrumPadInput(raw),
+  z.object({
+    id: z.string().min(1).max(40),
+    midiNote: z.number().int().min(0).max(127),
+    label: z.string().min(1).max(24),
+    enabled: z.boolean().default(true),
+    source: DrumPadSourceSchema,
+    level: z.number().min(0).max(2).default(1),
+    pan: z.number().min(-1).max(1).default(0),
+    mute: z.boolean().default(false),
+    solo: z.boolean().default(false),
+    sendA: z.number().min(0).max(1).default(0),
+    sendB: z.number().min(0).max(1).default(0),
+  }),
+);
 export type DrumPadConfig = z.infer<typeof DrumPadConfigSchema>;
 
-export const DrumKitPatchSchema = z.object({
-  kitName: z.string().min(1).max(64),
-  pads: z.array(DrumPadConfigSchema).min(1).max(16),
-  macros: SynthMacrosSchema.default({
-    cutoff: 0.75,
-    punch: 0.7,
-    decay: 0.45,
-    drive: 0.25,
-    space: 0.15,
-  }),
-  ...SoundIdentityShape,
+export const DrumBusConfigSchema = z.object({
+  drive: z.number().min(0).max(1).default(0.2),
+  tone: z.number().min(0).max(1).default(0.75),
+  glue: z.number().min(0).max(1).default(0.2),
+  room: z.number().min(0).max(1).default(0.12),
+  level: z.number().min(0).max(1.5).default(0.9),
+  sendA: z.number().min(0).max(1).default(0.1),
+  sendB: z.number().min(0).max(1).default(0.06),
 });
+export type DrumBusConfig = z.infer<typeof DrumBusConfigSchema>;
+
+export const DEFAULT_DRUM_BUS: DrumBusConfig = {
+  drive: 0.2,
+  tone: 0.75,
+  glue: 0.2,
+  room: 0.12,
+  level: 0.9,
+  sendA: 0.1,
+  sendB: 0.06,
+};
+
+/** Neutral bus used when migrating legacy machine kits without a bus. */
+export const LEGACY_DRUM_BUS: DrumBusConfig = {
+  drive: 0,
+  tone: 1,
+  glue: 0,
+  room: 0,
+  level: 1,
+  sendA: 0,
+  sendB: 0,
+};
+
+function migrateDrumKitInput(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const rawPads = Array.isArray(raw.pads) ? raw.pads.slice(0, 16) : [];
+  const pads = rawPads.map((item, index) => {
+    const record = recordOrEmpty(item);
+    const withId =
+      typeof record.id === 'string' && record.id.length > 0
+        ? record
+        : {
+            ...record,
+            id: `pad-${index + 1}-${
+              typeof record.midiNote === 'number' ? record.midiNote : 36
+            }`,
+          };
+    return migrateDrumPadInput(withId, index);
+  });
+
+  const rawBus = recordOrEmpty(raw.bus);
+  const bus = isRecord(raw.bus)
+    ? {
+        drive: rawBus.drive ?? DEFAULT_DRUM_BUS.drive,
+        tone: rawBus.tone ?? DEFAULT_DRUM_BUS.tone,
+        glue: rawBus.glue ?? DEFAULT_DRUM_BUS.glue,
+        room: rawBus.room ?? DEFAULT_DRUM_BUS.room,
+        level: rawBus.level ?? DEFAULT_DRUM_BUS.level,
+        sendA: rawBus.sendA ?? DEFAULT_DRUM_BUS.sendA,
+        sendB: rawBus.sendB ?? DEFAULT_DRUM_BUS.sendB,
+      }
+    : { ...LEGACY_DRUM_BUS };
+
+  const rawMacros = recordOrEmpty(raw.macros);
+  const macros = {
+    cutoff: rawMacros.cutoff ?? 0.75,
+    punch: rawMacros.punch ?? 0.7,
+    decay: rawMacros.decay ?? 0.45,
+    drive: rawMacros.drive ?? 0.25,
+    space: rawMacros.space ?? 0.15,
+  };
+
+  const kitName =
+    typeof raw.kitName === 'string' && raw.kitName.length > 0
+      ? raw.kitName
+      : 'Drum Kit';
+
+  return {
+    ...raw,
+    kitName,
+    packId:
+      typeof raw.packId === 'string' && raw.packId.length > 0
+        ? raw.packId
+        : 'custom',
+    packName:
+      typeof raw.packName === 'string' && raw.packName.length > 0
+        ? raw.packName
+        : kitName,
+    pads,
+    bus,
+    macros,
+  };
+}
+
+export const DrumKitPatchSchema = z.preprocess(
+  migrateDrumKitInput,
+  z.object({
+    kitName: z.string().min(1).max(64),
+    packId: z.string().min(1).max(64).default('custom'),
+    packName: z.string().min(1).max(64).default('Custom Kit'),
+    pads: z.array(DrumPadConfigSchema).min(1).max(16),
+    bus: DrumBusConfigSchema.default(DEFAULT_DRUM_BUS),
+    macros: SynthMacrosSchema.default({
+      cutoff: 0.75,
+      punch: 0.7,
+      decay: 0.45,
+      drive: 0.25,
+      space: 0.15,
+    }),
+    ...SoundIdentityShape,
+  }),
+);
 export type DrumKitPatch = z.infer<typeof DrumKitPatchSchema>;
+
+/** Normalizes legacy and partial drum kits into the canonical v3 shape. */
+export function normalizeDrumKitPatch(input: unknown): DrumKitPatch {
+  return DrumKitPatchSchema.parse(input);
+}
