@@ -15,7 +15,7 @@ interface DrumArrangementStripProps {
   selectedIndex: number | null;
   accentVar: string;
   padLabels: Readonly<Record<number, string>>;
-  padMidis: readonly number[];
+  padMidis?: readonly number[];
   onSelectIndex: (index: number | null) => void;
 }
 
@@ -23,6 +23,7 @@ const PLOT_HEIGHT = 88;
 const RULER_HEIGHT = 16;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
+const EMPTY_PAD_MIDIS: readonly number[] = [];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -39,7 +40,7 @@ export function DrumArrangementStrip({
   selectedIndex,
   accentVar,
   padLabels,
-  padMidis,
+  padMidis = EMPTY_PAD_MIDIS,
   onSelectIndex,
 }: DrumArrangementStripProps) {
   const playheadRef = useRef<HTMLDivElement | null>(null);
