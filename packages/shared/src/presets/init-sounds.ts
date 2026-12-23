@@ -62,7 +62,7 @@ export function createInitSoundForEngine(engineId: SoundEngineId): SoundPatchBun
   switch (engineId) {
     case 'synth':
       return {
-        synthPatch: {
+        synthPatch: normalizeSynthPatch({
           patchName: 'Init Synth',
           engine: 'fm_subtractive',
           oscillators: [
@@ -76,7 +76,7 @@ export function createInitSoundForEngine(engineId: SoundEngineId): SoundPatchBun
           soundEngineId: 'synth',
           presetId,
           soundVersion: SOUND_SYSTEM_VERSION,
-        },
+        }),
       };
     case 'piano_keys':
       return {

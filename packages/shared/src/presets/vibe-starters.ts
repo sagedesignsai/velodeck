@@ -1,5 +1,5 @@
 import type { PreviewNote, SongSection } from '../schemas/midi';
-import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
+import { normalizeSynthPatch, type DrumKitPatch, type SynthPatch } from '../schemas/synth';
 import type { StyleProfileId } from '../schemas/style';
 import {
   DEMO_AMAPIANO_113BPM,
@@ -95,7 +95,7 @@ const houseDrums = Array.from({ length: 4 }, (_, bar) => {
   ];
 }).flat();
 
-const bassPatch = (patchName: string, cutoffHz: number, decayMs: number): SynthPatch => ({
+const bassPatch = (patchName: string, cutoffHz: number, decayMs: number): SynthPatch => normalizeSynthPatch({
   patchName,
   engine: 'fm_subtractive',
   oscillators: [
@@ -108,7 +108,7 @@ const bassPatch = (patchName: string, cutoffHz: number, decayMs: number): SynthP
   macros: { cutoff: 0.45, punch: 0.82, decay: 0.5, drive: 0.2, space: 0.06 },
 });
 
-const chordPatch = (patchName: string, cutoffHz: number, decayMs: number): SynthPatch => ({
+const chordPatch = (patchName: string, cutoffHz: number, decayMs: number): SynthPatch => normalizeSynthPatch({
   patchName,
   engine: 'fm_subtractive',
   oscillators: [
@@ -121,7 +121,7 @@ const chordPatch = (patchName: string, cutoffHz: number, decayMs: number): Synth
   macros: { cutoff: 0.6, punch: 0.36, decay: 0.62, drive: 0.1, space: 0.32 },
 });
 
-const leadPatch = (patchName: string, cutoffHz: number): SynthPatch => ({
+const leadPatch = (patchName: string, cutoffHz: number): SynthPatch => normalizeSynthPatch({
   patchName,
   engine: 'fm_subtractive',
   oscillators: [
@@ -225,7 +225,7 @@ const trapTracks: SandboxTrackPreset[] = [
     volume: 0.86,
     muted: false,
     solo: false,
-    synthPatch: {
+    synthPatch: normalizeSynthPatch({
       patchName: 'D1 808 Glide Starter',
       engine: 'fm_subtractive',
       oscillators: [
@@ -236,7 +236,7 @@ const trapTracks: SandboxTrackPreset[] = [
       envelope: { attackMs: 3, decayMs: 620, sustain: 0.3, releaseMs: 170 },
       fx: [{ type: 'saturation', drive: 0.28 }],
       macros: { cutoff: 0.36, punch: 0.88, decay: 0.68, drive: 0.3, space: 0.04 },
-    },
+    }),
     notes: [
       note(26, 0, 1.4, 114), note(26, 2.75, 0.45, 90), note(38, 3.5, 0.42, 84),
       note(34, 4, 1.35, 110), note(41, 6.5, 0.45, 86), note(34, 7.25, 0.4, 82),

@@ -5,12 +5,13 @@ import {
   type SamplerPatch,
   type SamplerZone,
 } from '../schemas/sampler';
-import type {
-  DrumKitPatch,
-  EnvelopeConfig,
-  FilterConfig,
-  SynthMacros,
-  SynthPatch,
+import {
+  normalizeSynthPatch,
+  type DrumKitPatch,
+  type EnvelopeConfig,
+  type FilterConfig,
+  type SynthMacros,
+  type SynthPatch,
 } from '../schemas/synth';
 import type { SoundEngineId } from '../schemas/sound-engine';
 import { SOUND_SYSTEM_VERSION } from '../schemas/sound-engine';
@@ -691,26 +692,91 @@ const plucksPresets: SoundEnginePreset[] = [
   })(),
   (() => {
     const id = 'plucks-raindrop-synth';
-    const patch: SynthPatch = {
+    const patch: SynthPatch = normalizeSynthPatch({
       patchName: 'Raindrop Synth Pluck',
       engine: 'fm_subtractive',
       oscillators: [
-        { type: 'triangle', detuneCents: -4, octaveOffset: 0, gain: 0.62 },
-        { type: 'sawtooth', detuneCents: 7, octaveOffset: 1, gain: 0.22 },
+        {
+          mode: 'fm',
+          waveform: 'sine',
+          fm: { ratio: 2.01, index: 2.8, feedback: 0.18 },
+          detuneCents: -4,
+          octaveOffset: 0,
+          gain: 0.62,
+          pan: -0.12,
+        },
+        {
+          mode: 'analog',
+          waveform: 'triangle',
+          detuneCents: 7,
+          octaveOffset: 1,
+          gain: 0.22,
+          pan: 0.16,
+        },
       ],
-      filter: { type: 'lowpass', cutoffHz: 3300, resonance: 1.9 },
+      sub: { enabled: true, waveform: 'sine', octave: -1, gain: 0.16 },
+      noise: { enabled: false, gain: 0.05, color: 0.7 },
+      filters: [
+        {
+          enabled: true,
+          type: 'lowpass',
+          cutoffHz: 3300,
+          resonance: 1.9,
+          keyTrack: 0.32,
+          drive: 0.06,
+        },
+        { enabled: false, type: 'lowpass', cutoffHz: 2400, resonance: 1.2 },
+      ],
+      filterRouting: 'serial',
       envelope: { attackMs: 2, decayMs: 260, sustain: 0.08, releaseMs: 240 },
+      modEnvelope: {
+        attackMs: 1,
+        decayMs: 180,
+        sustain: 0.12,
+        releaseMs: 160,
+        amount: 0.55,
+        destination: 'filter1',
+      },
+      lfos: [
+        {
+          waveform: 'sine',
+          rateHz: 4.5,
+          amount: 0.3,
+          retrigger: true,
+          phase: 0.25,
+        },
+        {
+          waveform: 'triangle',
+          rateHz: 0.35,
+          amount: 0.2,
+          retrigger: true,
+          phase: 0,
+        },
+      ],
+      modMatrix: [
+        {
+          source: 'lfo1',
+          destination: 'osc1FmIndex',
+          amount: 0.18,
+        },
+        {
+          source: 'velocity',
+          destination: 'filter1Cutoff',
+          amount: 0.22,
+        },
+      ],
+      voice: { mode: 'poly', maxVoices: 8, glideMs: 0, pitchBendRange: 2 },
       fx: [
         { type: 'delay', timeMs: 260, feedback: 0.26, mix: 0.18 },
         { type: 'reverb', decaySec: 1.2, mix: 0.14 },
       ],
       macros: { cutoff: 0.66, punch: 0.6, decay: 0.36, drive: 0.08, space: 0.24 },
-    };
+    });
     return {
       id,
       engineId: 'plucks',
       name: 'Raindrop Synth',
-      description: 'Short subtractive synth pluck for bright top-line hooks.',
+      description: 'Short FM synth pluck with a sub layer and velocity-opened filter.',
       tags: ['synth', 'pluck', 'lead', 'house'],
       role: 'melody',
       previewNote: 72,
@@ -744,23 +810,114 @@ for (const starter of VIBE_STARTERS) {
 
 (() => {
   const id = 'synth-glass-horizon';
-  const patch: SynthPatch = {
+  const patch: SynthPatch = normalizeSynthPatch({
     patchName: 'Glass Horizon',
     engine: 'fm_subtractive',
     oscillators: [
-      { type: 'triangle', detuneCents: -7, octaveOffset: 0, gain: 0.62 },
-      { type: 'sine', detuneCents: 8, octaveOffset: 1, gain: 0.28 },
+      {
+        mode: 'wavetable',
+        waveform: 'sine',
+        wavetableId: 'glass-bell',
+        wtPosition: 0.62,
+        detuneCents: -7,
+        octaveOffset: 0,
+        gain: 0.62,
+        pan: -0.14,
+        unisonVoices: 3,
+        unisonSpread: 0.42,
+      },
+      {
+        mode: 'analog',
+        waveform: 'triangle',
+        detuneCents: 8,
+        octaveOffset: 1,
+        gain: 0.24,
+        pan: 0.14,
+      },
+      {
+        mode: 'wavetable',
+        waveform: 'sine',
+        wavetableId: 'vox-formant',
+        wtPosition: 0.32,
+        detuneCents: -4,
+        octaveOffset: 0,
+        semitoneOffset: 7,
+        gain: 0.2,
+        pan: 0.05,
+      },
     ],
-    filter: { type: 'lowpass', cutoffHz: 2500, resonance: 0.8 },
+    sub: { enabled: false, waveform: 'sine', octave: -1, gain: 0.24 },
+    noise: { enabled: true, gain: 0.035, color: 0.34 },
+    filters: [
+      {
+        enabled: true,
+        type: 'lowpass',
+        cutoffHz: 2500,
+        resonance: 0.8,
+        keyTrack: 0.18,
+        drive: 0.08,
+      },
+      {
+        enabled: true,
+        type: 'highpass',
+        cutoffHz: 180,
+        resonance: 0.7,
+        keyTrack: 0.1,
+        drive: 0,
+      },
+    ],
+    filterRouting: 'serial',
     envelope: { attackMs: 520, decayMs: 1400, sustain: 0.72, releaseMs: 1100 },
+    modEnvelope: {
+      attackMs: 900,
+      decayMs: 1800,
+      sustain: 0.45,
+      releaseMs: 1400,
+      amount: 0.42,
+      destination: 'filter1',
+    },
+    lfos: [
+      {
+        waveform: 'sine',
+        rateHz: 0.22,
+        amount: 0.45,
+        retrigger: false,
+        phase: 0,
+      },
+      {
+        waveform: 'triangle',
+        rateHz: 0.08,
+        amount: 0.25,
+        retrigger: false,
+        phase: 0.25,
+      },
+    ],
+    modMatrix: [
+      {
+        source: 'lfo1',
+        destination: 'osc1WtPosition',
+        amount: 0.32,
+      },
+      {
+        source: 'lfo2',
+        destination: 'filter1Cutoff',
+        amount: 0.24,
+      },
+      {
+        source: 'velocity',
+        destination: 'filter1Cutoff',
+        amount: 0.18,
+      },
+    ],
+    voice: { mode: 'poly', maxVoices: 12, glideMs: 0, pitchBendRange: 2 },
     fx: [{ type: 'reverb', decaySec: 2.4, mix: 0.32 }],
     macros: { cutoff: 0.62, punch: 0.18, decay: 0.76, drive: 0.04, space: 0.48 },
-  };
+  });
   synthPresets.push({
     id,
     engineId: 'synth',
     name: 'Glass Horizon',
-    description: 'A slow, open pad with a soft upper shimmer.',
+    description: 'A slow wavetable pad with unison shimmer, dual filters and drifting LFOs.',
     tags: ['pad', 'ambient', 'chords', 'synth'],
     role: 'chords',
     previewNote: 60,
@@ -817,7 +974,7 @@ export const SOUND_ENGINES: SoundEngineDefinition[] = [
     shortName: 'Synth',
     tagline: 'Subtractive basses, leads, pads and keys',
     description:
-      'The flexible VeloDeck subtractive synth with oscillator, filter and FX controls.',
+      'Analog, FM and wavetable oscillators with dual filters, LFOs, mod matrix and voice modes.',
     core: 'synth',
     compatibleRoles: ['bass', 'chords', 'melody', 'fx'],
     icon: 'synth',
@@ -997,8 +1154,8 @@ export function normalizeTrackSound<T extends TrackSoundFields>(track: T): T {
     };
   }
   if (track.synthPatch) {
-    const patch = track.synthPatch;
-    const identity = findPresetByPatch(track);
+    const patch = normalizeSynthPatch(track.synthPatch);
+    const identity = findPresetByPatch({ ...track, synthPatch: patch });
     return {
       ...track,
       synthPatch: {

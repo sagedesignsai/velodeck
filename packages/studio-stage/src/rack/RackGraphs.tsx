@@ -2,7 +2,12 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import { Graphics } from 'pixi.js';
-import type { Waveform } from '@velodeck/shared';
+import {
+  sampleWavetable,
+  type SynthOscMode,
+  type SynthWaveform,
+  type Waveform,
+} from '@velodeck/shared';
 import { resolveStagePalette, type StagePalette } from '../colors';
 import { usePixiApp } from '../use-pixi-app';
 import {
@@ -10,6 +15,7 @@ import {
   buildLogFrequencies,
   clamp,
   computeFilterResponse,
+  sampleWaveform,
   sampleWaveformSeries,
   type FilterResponseMode,
 } from './math';
@@ -261,6 +267,137 @@ export function RackWaveform({
     (deltaMS) => {
       if (!playing || prefersReducedMotion()) return false;
       phaseRef.current = (phaseRef.current + deltaMS * 0.00032) % 1;
+      return true;
+    },
+  );
+
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Synth oscillator / FM / wavetable scope
+// ---------------------------------------------------------------------------
+
+export interface RackSynthWaveformProps extends GraphBaseProps {
+  mode: SynthOscMode;
+  waveform: SynthWaveform;
+  gain?: number;
+  fmRatio?: number;
+  fmIndex?: number;
+  wavetableId?: string;
+  wtPosition?: number;
+  playing?: boolean;
+  cycles?: number;
+}
+
+function sampleSynthScope(
+  options: {
+    mode: SynthOscMode;
+    waveform: SynthWaveform;
+    fmRatio: number;
+    fmIndex: number;
+    wavetableId: string;
+    wtPosition: number;
+  },
+  phase: number,
+): number {
+  const t = phase - Math.floor(phase);
+  if (options.mode === 'wavetable') {
+    return sampleWavetable(options.wavetableId, options.wtPosition, phase);
+  }
+  const base =
+    options.waveform === 'pulse'
+      ? t < 0.25
+        ? 1
+        : -1
+      : options.waveform === 'noise'
+        ? Math.sin(2 * Math.PI * t * 7.1) * Math.sin(2 * Math.PI * t * 3.7) +
+          0.35 * Math.sin(2 * Math.PI * t * 13.3)
+        : sampleWaveform(options.waveform, phase);
+  if (options.mode !== 'fm') return base;
+  const modulator = Math.sin(2 * Math.PI * t * options.fmRatio);
+  const index = Math.max(0, Math.min(12, options.fmIndex)) * 0.35;
+  return Math.sin(2 * Math.PI * t + modulator * index);
+}
+
+export function RackSynthWaveform({
+  mode,
+  waveform,
+  gain = 0.8,
+  fmRatio = 2,
+  fmIndex = 2,
+  wavetableId = 'warm-saw',
+  wtPosition = 0.35,
+  playing = false,
+  cycles = 2,
+  accentVar,
+  themeKey,
+  height = 80,
+  className,
+  ariaLabel,
+}: RackSynthWaveformProps) {
+  const phaseRef = useRef(0);
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const pad = 10;
+      const plotW = Math.max(1, width - pad * 2);
+      const plotH = Math.max(1, h - pad * 2);
+      const midY = pad + plotH / 2;
+
+      gfx.moveTo(pad, midY);
+      gfx.lineTo(width - pad, midY);
+      gfx.stroke({ color: palette.border, width: 1, alpha: 0.4 });
+      for (const fraction of [0.25, 0.5, 0.75]) {
+        const x = pad + plotW * fraction;
+        gfx.moveTo(x, pad);
+        gfx.lineTo(x, pad + plotH);
+        gfx.stroke({ color: palette.border, width: 1, alpha: 0.15 });
+      }
+
+      const count = Math.max(48, Math.floor(plotW / 1.8));
+      const amplitude = Math.max(0.12, Math.min(1, gain)) * (plotH / 2) * 0.86;
+      const points = Array.from({ length: count }, (_, index) => {
+        const t = index / (count - 1);
+        const sample = sampleSynthScope(
+          {
+            mode,
+            waveform,
+            fmRatio,
+            fmIndex,
+            wavetableId,
+            wtPosition,
+          },
+          t * cycles + phaseRef.current,
+        );
+        return {
+          x: pad + t * plotW,
+          y: midY - Math.max(-1, Math.min(1, sample)) * amplitude,
+        };
+      });
+
+      drawPolyline(gfx, points, palette.accent, 5, 0.16);
+      drawPolyline(gfx, points, palette.accent, 1.8, 1);
+
+      gfx
+        .circle(width - pad - 2, pad + 2, 2.2)
+        .fill({ color: palette.accent, alpha: 0.8 });
+    },
+    [mode, waveform, gain, fmRatio, fmIndex, wavetableId, wtPosition, cycles],
+    (deltaMS) => {
+      if (!playing || prefersReducedMotion()) return false;
+      phaseRef.current = (phaseRef.current + deltaMS * 0.00028) % 1;
       return true;
     },
   );

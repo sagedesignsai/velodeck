@@ -1,5 +1,6 @@
 import {
   SOUND_ENGINE_PRESETS,
+  SOUND_SYSTEM_VERSION,
   SOUND_ENGINES,
   SOUND_SAMPLE_PACKS,
   getSamplerPatchSampleIds,
@@ -80,7 +81,7 @@ export function createSamplerPatchFromAsset(
     macros: { ...SAMPLER_PATCH_DEFAULTS.macros },
     soundEngineId: engineId,
     presetId,
-    soundVersion: 2,
+    soundVersion: SOUND_SYSTEM_VERSION,
   };
 }
 

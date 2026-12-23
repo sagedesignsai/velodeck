@@ -42,7 +42,7 @@ describe('sound engine catalog', () => {
     });
 
     expect(normalized.samplerPatch?.soundEngineId).toBe('piano_keys');
-    expect(normalized.samplerPatch?.soundVersion).toBe(2);
+    expect(normalized.samplerPatch?.soundVersion).toBe(3);
     expect(resolveSamplerZones(normalized.samplerPatch!)).toEqual([
       {
         id: 'legacy-zone',
@@ -56,6 +56,32 @@ describe('sound engine catalog', () => {
         startSec: 0.1,
       },
     ]);
+  });
+
+  it('ships migrated v3 synth presets with showcase modulation and dual filters', () => {
+    const glass = getSoundEnginePreset('synth-glass-horizon')?.synthPatch;
+    expect(glass).toBeDefined();
+    expect(glass?.oscillators.some((osc) => osc.mode === 'wavetable')).toBe(true);
+    expect(glass?.oscillators.some((osc) => osc.unisonVoices > 1)).toBe(true);
+    expect(glass?.filters).toHaveLength(2);
+    expect(glass?.filters.every((filter) => filter.enabled)).toBe(true);
+    expect(glass?.lfos).toHaveLength(2);
+    expect(glass?.modMatrix.length).toBeGreaterThan(0);
+    expect(glass?.modEnvelope.amount).toBeGreaterThan(0);
+
+    const raindrop = getSoundEnginePreset('plucks-raindrop-synth')?.synthPatch;
+    expect(raindrop?.oscillators[0]?.mode).toBe('fm');
+    expect(raindrop?.sub.enabled).toBe(true);
+    expect(raindrop?.modMatrix.length).toBeGreaterThan(0);
+
+    for (const preset of SOUND_ENGINES.flatMap((engine) => engine.presets)) {
+      if (!preset.synthPatch) continue;
+      expect(preset.synthPatch.oscillators.length).toBeGreaterThanOrEqual(1);
+      expect(preset.synthPatch.oscillators.length).toBeLessThanOrEqual(3);
+      expect(preset.synthPatch.filters).toHaveLength(2);
+      expect(preset.synthPatch.lfos).toHaveLength(2);
+      expect(preset.synthPatch.soundVersion).toBe(3);
+    }
   });
 
   it('resolves engine and preset identity from a patch', () => {

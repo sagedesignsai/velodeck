@@ -27,6 +27,7 @@ import {
   type TrackEffect,
   type StudioPatch,
   normalizeTrackSound,
+  normalizeSynthPatch,
   getSamplerPatchSampleIds,
   resolveTrackSound,
   resolveSamplerZones,
@@ -308,8 +309,16 @@ export interface StudioState {
     trackId: string,
     patch: {
       oscillators?: SynthPatch['oscillators'];
-      filter?: Partial<FilterConfig>;
+      sub?: Partial<SynthPatch['sub']>;
+      noise?: Partial<SynthPatch['noise']>;
+      filters?: SynthPatch['filters'];
+      filterRouting?: SynthPatch['filterRouting'];
       envelope?: Partial<EnvelopeConfig>;
+      modEnvelope?: Partial<SynthPatch['modEnvelope']>;
+      lfos?: SynthPatch['lfos'];
+      modMatrix?: SynthPatch['modMatrix'];
+      voice?: Partial<SynthPatch['voice']>;
+      fx?: SynthPatch['fx'];
     },
   ) => void;
   updateTrackSamplerPatch: (
@@ -1426,17 +1435,25 @@ export const useStudioStore = create<StudioState>((set, get) => {
     updateTrackSynthPatch: (trackId, patch) => {
       const activeTrack = get().tracks.find((track) => track.id === trackId);
       if (!activeTrack?.synthPatch) return;
-      const current = activeTrack.synthPatch;
-      const next: SynthPatch = {
+      const current = normalizeSynthPatch(activeTrack.synthPatch);
+      const next: SynthPatch = normalizeSynthPatch({
         ...current,
         ...(patch.oscillators ? { oscillators: patch.oscillators } : {}),
-        ...(patch.filter
-          ? { filter: { ...current.filter, ...patch.filter } }
-          : {}),
+        ...(patch.sub ? { sub: { ...current.sub, ...patch.sub } } : {}),
+        ...(patch.noise ? { noise: { ...current.noise, ...patch.noise } } : {}),
+        ...(patch.filters ? { filters: patch.filters } : {}),
+        ...(patch.filterRouting ? { filterRouting: patch.filterRouting } : {}),
         ...(patch.envelope
           ? { envelope: { ...current.envelope, ...patch.envelope } }
           : {}),
-      };
+        ...(patch.modEnvelope
+          ? { modEnvelope: { ...current.modEnvelope, ...patch.modEnvelope } }
+          : {}),
+        ...(patch.lfos ? { lfos: patch.lfos } : {}),
+        ...(patch.modMatrix ? { modMatrix: patch.modMatrix } : {}),
+        ...(patch.voice ? { voice: { ...current.voice, ...patch.voice } } : {}),
+        ...(patch.fx ? { fx: patch.fx } : {}),
+      });
       if (JSON.stringify(next) === JSON.stringify(current)) return;
 
       recordEdit();
@@ -1567,9 +1584,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     patchSynthPreset: (trackId, synthPatch) => {
+      const normalized = normalizeSynthPatch(synthPatch);
       recordEdit();
       const tracks = get().tracks.map((t) =>
-        t.id === trackId ? { ...t, synthPatch } : t,
+        t.id === trackId ? { ...t, synthPatch: normalized } : t,
       );
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });
@@ -1690,6 +1708,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
         });
       }
 
+      const nextSynthPatch = sound.synthPatch
+        ? normalizeSynthPatch(sound.synthPatch)
+        : undefined;
       recordEdit();
       const tracks = get().tracks.map((track) => {
         if (track.id !== trackId) return track;
@@ -1697,7 +1718,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           ? { ...track, drumKit: sound.drumKit, samplerPatch: sound.samplerPatch, synthPatch: undefined }
           : {
               ...track,
-              synthPatch: sound.synthPatch,
+              synthPatch: nextSynthPatch,
               samplerPatch: sound.samplerPatch,
               drumKit: undefined,
             };

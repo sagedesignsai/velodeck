@@ -19,6 +19,13 @@ export interface NotePlaybackTrack {
   drumKit?: DrumKitPatch;
 }
 
+export interface PlayableNoteOptions {
+  synth?: {
+    glideFromPitch?: number;
+    legato?: boolean;
+  };
+}
+
 export function createPannedDestination(
   ctx: BaseAudioContext,
   destination: AudioNode,
@@ -49,6 +56,7 @@ export function triggerPlayableNote(
   startTime: number,
   durationSec: number,
   secondsPerBeat = 1,
+  options: PlayableNoteOptions = {},
 ): void {
   const offsetsBeats = getNoteHitOffsets(note);
   const spanBeats = Math.max(note.durationBeats, 1e-4);
@@ -103,6 +111,11 @@ export function triggerPlayableNote(
         hitTime,
         hitDurationSec,
         note.tune ?? 0,
+        {
+          secondsPerBeat,
+          timelineTime: (note.startBeat + offsetBeat) * secondsPerBeat,
+          ...(options.synth ?? {}),
+        },
       );
     }
   }

@@ -1,9 +1,10 @@
-import type {
-  DrumKitPatch,
-  DrumPadConfig,
-  SynthPatch,
-  TrackEffect,
-  Waveform,
+import {
+  normalizeSynthPatch,
+  type DrumKitPatch,
+  type DrumPadConfig,
+  type SynthPatch,
+  type TrackEffect,
+  type Waveform,
 } from '../schemas/synth';
 
 export function createBassPatch(options: {
@@ -16,7 +17,7 @@ export function createBassPatch(options: {
   pitchEnvDecayMs?: number;
   subGain?: number;
 }): SynthPatch {
-  return {
+  return normalizeSynthPatch({
     patchName: options.patchName,
     engine: 'fm_subtractive',
     oscillators: [
@@ -54,7 +55,7 @@ export function createBassPatch(options: {
     },
     fx: [{ type: 'saturation', drive: options.drive ?? 0.22 }],
     macros: { cutoff: 0.42, punch: 0.84, decay: 0.56, drive: 0.28, space: 0.05 },
-  };
+  });
 }
 
 export function createKeysPatch(options: {
@@ -68,7 +69,7 @@ export function createKeysPatch(options: {
   detuneCents?: number;
   upperGain?: number;
 }): SynthPatch {
-  return {
+  return normalizeSynthPatch({
     patchName: options.patchName,
     engine: 'fm_subtractive',
     oscillators: [
@@ -104,7 +105,7 @@ export function createKeysPatch(options: {
       },
     ],
     macros: { cutoff: 0.62, punch: 0.36, decay: 0.62, drive: 0.12, space: 0.34 },
-  };
+  });
 }
 
 export function createPluckPatch(options: {
@@ -116,7 +117,7 @@ export function createPluckPatch(options: {
   delayMix?: number;
   reverbMix?: number;
 }): SynthPatch {
-  return {
+  return normalizeSynthPatch({
     patchName: options.patchName,
     engine: 'fm_subtractive',
     oscillators: [
@@ -158,7 +159,7 @@ export function createPluckPatch(options: {
       },
     ],
     macros: { cutoff: 0.72, punch: 0.56, decay: 0.4, drive: 0.08, space: 0.28 },
-  };
+  });
 }
 
 export function createPadPatch(options: {
@@ -170,7 +171,7 @@ export function createPadPatch(options: {
   reverbMix?: number;
   waveform?: Waveform;
 }): SynthPatch {
-  return {
+  return normalizeSynthPatch({
     patchName: options.patchName,
     engine: 'fm_subtractive',
     oscillators: [
@@ -206,7 +207,7 @@ export function createPadPatch(options: {
       },
     ],
     macros: { cutoff: 0.6, punch: 0.2, decay: 0.74, drive: 0.05, space: 0.46 },
-  };
+  });
 }
 
 export function createDrumKit(options: {

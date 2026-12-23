@@ -9,6 +9,7 @@ import type {
 } from '@velodeck/shared';
 import {
   SOUND_ENGINE_PRESETS,
+  normalizeSynthPatch,
   resolveTrackSound,
   StudioCommandResultSchema,
   StudioNotesInspectionResultSchema,
@@ -25,7 +26,7 @@ import {
   type StudioCommandReceipt,
 } from './studio-commands';
 
-const synthPatch: SynthPatch = {
+const synthPatch: SynthPatch = normalizeSynthPatch({
   patchName: 'Warm Bass',
   engine: 'fm_subtractive',
   oscillators: [{ type: 'sawtooth', detuneCents: 0, octaveOffset: 0, gain: 0.8 }],
@@ -33,7 +34,7 @@ const synthPatch: SynthPatch = {
   envelope: { attackMs: 10, decayMs: 250, sustain: 0.6, releaseMs: 220 },
   fx: [],
   macros: { cutoff: 0.65, punch: 0.5, decay: 0.5, drive: 0.2, space: 0.25 },
-};
+});
 
 const drumKit: DrumKitPatch = {
   kitName: 'Amapiano Kit',

@@ -21,17 +21,24 @@ export { RackKnobBank } from './rack/RackKnobBank';
 export type { RackKnobBankProps, RackKnobSpec } from './rack/RackKnobBank';
 export {
   FaceplateButton,
+  FaceplateFader,
   FaceplateKnob,
   FaceplateSection,
   FaceplateSegmented,
+  FaceplateSelect,
+  FaceplateSlider,
   FaceplateToggle,
 } from './rack/FaceplateControls';
 export type {
   FaceplateButtonProps,
+  FaceplateFaderProps,
   FaceplateKnobProps,
   FaceplateSectionProps,
   FaceplateSegmentedOption,
   FaceplateSegmentedProps,
+  FaceplateSelectOption,
+  FaceplateSelectProps,
+  FaceplateSliderProps,
   FaceplateToggleProps,
 } from './rack/FaceplateControls';
 export { RackOutputScope } from './rack/RackOutputScope';
@@ -41,6 +48,7 @@ export {
   RackEffectScope,
   RackEnvelopeCurve,
   RackFilterCurve,
+  RackSynthWaveform,
   RackWaveform,
 } from './rack/RackGraphs';
 export type {
@@ -49,6 +57,7 @@ export type {
   RackEffectScopeProps,
   RackEnvelopeCurveProps,
   RackFilterCurveProps,
+  RackSynthWaveformProps,
   RackWaveformProps,
 } from './rack/RackGraphs';
 export { RackSamplerWaveform } from './rack/RackSamplerWaveform';

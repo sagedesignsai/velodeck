@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SoundIdentityShape } from './sound-engine';
+import { SOUND_SYSTEM_VERSION, SoundIdentityShape } from './sound-engine';
 import {
   EnvelopeConfigSchema,
   FilterConfigSchema,
@@ -239,6 +239,6 @@ export function normalizeSamplerPatch(patch: SamplerPatch): SamplerPatch {
     ...(first.endSec !== undefined ? { endSec: first.endSec } : {}),
     ...(first.loop ? { loop: first.loop } : {}),
     zones,
-    soundVersion: patch.soundVersion ?? 2,
+    soundVersion: patch.soundVersion ?? SOUND_SYSTEM_VERSION,
   };
 }

@@ -5,7 +5,7 @@ import type {
   TrackRole,
   TrackScaleOverride,
 } from '../schemas/midi';
-import type { DrumKitPatch, SynthPatch, TrackEffect } from '../schemas/synth';
+import { normalizeSynthPatch, type DrumKitPatch, type SynthPatch, type TrackEffect } from '../schemas/synth';
 import type { SamplerPatch } from '../schemas/sampler';
 
 export interface SandboxTrackPreset {
@@ -107,7 +107,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
       volume: 0.85,
       muted: false,
       solo: false,
-      synthPatch: {
+      synthPatch: normalizeSynthPatch({
         patchName: 'Sub_Log_Drum_v1',
         engine: 'fm_subtractive',
         oscillators: [
@@ -124,7 +124,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
         envelope: { attackMs: 4, decayMs: 320, sustain: 0.15, releaseMs: 160 },
         fx: [{ type: 'saturation', drive: 0.35 }],
         macros: { cutoff: 0.4, punch: 0.85, decay: 0.55, drive: 0.35, space: 0.08 },
-      },
+      }),
       notes: [
         // F1 (29), Db1 (25), Eb1 (27), C1 (24) syncopated log drum bounce
         { pitch: 29, startBeat: 0, durationBeats: 0.75, velocity: 115 },
@@ -150,7 +150,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
       volume: 0.65,
       muted: false,
       solo: false,
-      synthPatch: {
+      synthPatch: normalizeSynthPatch({
         patchName: 'Dusty_Rhodes_v2',
         engine: 'fm_subtractive',
         oscillators: [
@@ -161,7 +161,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
         envelope: { attackMs: 12, decayMs: 650, sustain: 0.45, releaseMs: 420 },
         fx: [{ type: 'reverb', decaySec: 1.8, mix: 0.28 }],
         macros: { cutoff: 0.62, punch: 0.35, decay: 0.65, drive: 0.15, space: 0.35 },
-      },
+      }),
       notes: [
         // Fm7 (F3=53, Ab3=56, C4=60, Eb4=63)
         ...[53, 56, 60, 63].map((p) => ({ pitch: p, startBeat: 0, durationBeats: 3.5, velocity: 84 })),
@@ -182,7 +182,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
       volume: 0.58,
       muted: false,
       solo: false,
-      synthPatch: {
+      synthPatch: normalizeSynthPatch({
         patchName: 'Glass_Pluck_v1',
         engine: 'fm_subtractive',
         oscillators: [
@@ -196,7 +196,7 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
           { type: 'reverb', decaySec: 1.5, mix: 0.22 },
         ],
         macros: { cutoff: 0.74, punch: 0.6, decay: 0.4, drive: 0.1, space: 0.32 },
-      },
+      }),
       notes: [
         { pitch: 65, startBeat: 0.5, durationBeats: 0.5, velocity: 86 },
         { pitch: 68, startBeat: 1.5, durationBeats: 0.5, velocity: 90 },

@@ -13,7 +13,7 @@ export const SoundEngineIdSchema = z.enum([
 ]);
 export type SoundEngineId = z.infer<typeof SoundEngineIdSchema>;
 
-export const SOUND_SYSTEM_VERSION = 2;
+export const SOUND_SYSTEM_VERSION = 3;
 
 /**
  * Optional identity metadata persisted inside synth/drum/sampler patches.

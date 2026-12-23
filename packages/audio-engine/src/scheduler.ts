@@ -12,7 +12,15 @@ import { triggerDrumHit } from './drums';
 import { connectTrackEffects, getSpaceTailSec } from './effects';
 import { triggerSamplerNote } from './sampler';
 import { expandArrangementNotes } from './midi-export';
-import { triggerPlayableNote } from './note-playback';
+import {
+  triggerPlayableNote,
+  type PlayableNoteOptions,
+} from './note-playback';
+import {
+  prepareSynthNotes,
+  resolveSynthNoteExpression,
+  type SynthNoteGlideState,
+} from './synth-notes';
 
 export interface PlayableTrack {
   id: string;
@@ -66,6 +74,7 @@ export class TransportScheduler {
   private tracks: PlayableTrack[] = [];
   private trackOutputs = new Map<string, GainNode>();
   private trackEffectCleanups: Array<() => void> = [];
+  private synthNoteState = new Map<string, SynthNoteGlideState>();
 
   private ensureContext(): AudioContext {
     if (!this.ctx || this.ctx.state === 'closed') {
@@ -148,11 +157,16 @@ export class TransportScheduler {
     );
     this.arrangementBars = Math.ceil(arrangementEndBeat / 4);
     this.refreshPlaybackBars();
-    this.tracks = tracks.map((track) => ({
-      ...track,
-      notes: expandArrangementNotes(track.notes, track.arrangementClips),
-      arrangementClips: undefined,
-    }));
+    this.tracks = tracks.map((track) => {
+      const expanded = expandArrangementNotes(track.notes, track.arrangementClips);
+      return {
+        ...track,
+        notes: track.synthPatch
+          ? prepareSynthNotes(expanded, track.synthPatch.voice)
+          : expanded,
+        arrangementClips: undefined,
+      };
+    });
     if (this.isPlaying && this.ctx && this.masterGain) {
       this.rebuildTrackOutputs();
     }
@@ -241,6 +255,8 @@ export class TransportScheduler {
         velocity,
         ctx.currentTime,
         noteDurationSec,
+        0,
+        { secondsPerBeat: 60 / Math.max(40, this.config.bpm) },
       );
     }
 
@@ -325,6 +341,7 @@ export class TransportScheduler {
     }
     this.currentStep = 0;
     this.releaseTrackOutputs();
+    this.synthNoteState.clear();
     this.config.onBeat?.(0);
   }
 
@@ -371,9 +388,33 @@ export class TransportScheduler {
       const trackGain =
         this.trackOutputs.get(track.id) ?? this.createTrackOutput(track);
 
-      for (const note of matching) {
+      const orderedNotes = track.synthPatch
+        ? [...matching].sort(
+            (left, right) =>
+              left.startBeat - right.startBeat || left.pitch - right.pitch,
+          )
+        : matching;
+      for (const note of orderedNotes) {
         const offsetSec = (note.startBeat - stepBeat) * secondsPerBeat;
         const noteTime = time + offsetSec;
+        const noteEndTime = noteTime + note.durationBeats * secondsPerBeat;
+        let options: PlayableNoteOptions | undefined;
+        if (track.synthPatch) {
+          const voice = track.synthPatch.voice;
+          const state = this.synthNoteState.get(track.id);
+          const expression = resolveSynthNoteExpression(
+            voice,
+            noteTime,
+            state,
+          );
+          if (voice.mode !== 'poly') {
+            options = { synth: expression };
+            this.synthNoteState.set(track.id, {
+              lastPitch: note.pitch,
+              lastEndTime: noteEndTime,
+            });
+          }
+        }
         triggerPlayableNote(
           this.ctx,
           trackGain,
@@ -382,6 +423,7 @@ export class TransportScheduler {
           noteTime,
           note.durationBeats * secondsPerBeat,
           secondsPerBeat,
+          options,
         );
       }
     }

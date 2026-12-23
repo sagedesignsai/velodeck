@@ -1,6 +1,6 @@
 import type { Waveform } from '@velodeck/shared';
 
-export type FilterResponseMode = 'lowpass' | 'highpass' | 'bandpass';
+export type FilterResponseMode = 'lowpass' | 'highpass' | 'bandpass' | 'notch';
 
 export type KnobCurve = 'linear' | 'log';
 
@@ -98,6 +98,10 @@ export function computeFilterResponse(
     b0 = (1 + cosW0) / 2;
     b1 = -(1 + cosW0);
     b2 = (1 + cosW0) / 2;
+  } else if (mode === 'notch') {
+    b0 = 1;
+    b1 = -2 * cosW0;
+    b2 = 1;
   } else if (mode === 'bandpass') {
     b0 = alpha;
     b1 = 0;

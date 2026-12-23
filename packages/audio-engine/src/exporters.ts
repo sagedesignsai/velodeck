@@ -1,7 +1,15 @@
 import { resolveEffectivePatch } from './compiler';
 import { connectTrackEffects, getSpaceTailSec } from './effects';
 import { expandArrangementNotes } from './midi-export';
-import { triggerPlayableNote } from './note-playback';
+import {
+  triggerPlayableNote,
+  type PlayableNoteOptions,
+} from './note-playback';
+import {
+  prepareSynthNotes,
+  resolveSynthNoteExpression,
+  type SynthNoteGlideState,
+} from './synth-notes';
 import type { PlayableTrack } from './scheduler';
 
 /**
@@ -126,7 +134,10 @@ export async function renderTrackOffline(
     ? resolveEffectivePatch(tonePatch).releaseSec
     : 0;
   const tailSec = Math.max(1.0, effectTailSec + synthReleaseSec + 0.25);
-  const notes = expandArrangementNotes(track.notes, track.arrangementClips);
+  const expandedNotes = expandArrangementNotes(track.notes, track.arrangementClips);
+  const notes = track.synthPatch
+    ? prepareSynthNotes(expandedNotes, track.synthPatch.voice)
+    : expandedNotes;
   const arrangementEndBeat = (track.arrangementClips ?? []).reduce(
     (end, clip) => Math.max(end, clip.startBeat + clip.lengthBeats),
     0,
@@ -145,8 +156,29 @@ export async function renderTrackOffline(
     space,
   });
 
-  for (const note of notes) {
+  const orderedNotes = track.synthPatch
+    ? [...notes].sort(
+        (left, right) =>
+          left.startBeat - right.startBeat || left.pitch - right.pitch,
+      )
+    : notes;
+  let glideState: SynthNoteGlideState | undefined;
+  for (const note of orderedNotes) {
     const startTime = note.startBeat * secondsPerBeat;
+    const endTime = startTime + note.durationBeats * secondsPerBeat;
+    let options: PlayableNoteOptions | undefined;
+    if (track.synthPatch) {
+      const voice = track.synthPatch.voice;
+      const expression = resolveSynthNoteExpression(
+        voice,
+        startTime,
+        glideState,
+      );
+      if (voice.mode !== 'poly') {
+        options = { synth: expression };
+        glideState = { lastPitch: note.pitch, lastEndTime: endTime };
+      }
+    }
     triggerPlayableNote(
       ctx,
       trackGain,
@@ -155,6 +187,7 @@ export async function renderTrackOffline(
       startTime,
       note.durationBeats * secondsPerBeat,
       secondsPerBeat,
+      options,
     );
   }
 

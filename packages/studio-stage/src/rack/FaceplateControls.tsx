@@ -313,6 +313,358 @@ export function FaceplateKnob({
   );
 }
 
+export interface FaceplateSliderProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  defaultValue?: number;
+  format?: (value: number) => string;
+  bipolar?: boolean;
+  disabled?: boolean;
+  accentVar?: string;
+  ariaLabel?: string;
+  onChange: (value: number) => void;
+  onEditStart?: () => void;
+  onEditEnd?: () => void;
+  className?: string;
+}
+
+/** Compact horizontal mod/amount slider with grouped edit history. */
+export function FaceplateSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  defaultValue,
+  format,
+  bipolar = false,
+  disabled = false,
+  accentVar,
+  ariaLabel,
+  onChange,
+  onEditStart,
+  onEditEnd,
+  className,
+}: FaceplateSliderProps) {
+  const activeRef = useRef(false);
+  const accent = accentColor(accentVar);
+  const display = format ? format(value) : formatFallback(value);
+  const startEdit = () => {
+    if (activeRef.current) return;
+    activeRef.current = true;
+    onEditStart?.();
+  };
+  const endEdit = () => {
+    if (!activeRef.current) return;
+    activeRef.current = false;
+    onEditEnd?.();
+  };
+  const clampedValue = clamp(value, min, max);
+  const range = Math.max(0.0001, max - min);
+  const percent = ((clampedValue - min) / range) * 100;
+  const rangeStyle = bipolar
+    ? {
+        background: `linear-gradient(to right, var(--studio-border) 0%, var(--studio-border) 50%, ${accent} 50%, ${accent} ${Math.max(50, percent)}%, var(--studio-bg) ${Math.max(50, percent)}%)`,
+      }
+    : undefined;
+
+  return (
+    <label
+      className={[
+        'flex min-w-0 flex-col gap-1',
+        disabled ? 'opacity-45' : '',
+        className ?? '',
+      ].join(' ')}
+      title={`${label}: ${display}`}
+    >
+      <span className="flex items-center justify-between gap-2 text-[8px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+        <span className="truncate">{label}</span>
+        <span className="shrink-0 font-mono text-[9px] normal-case tracking-normal tabular-nums text-studio-fg/90">
+          {display}
+        </span>
+      </span>
+      <input
+        type="range"
+        aria-label={ariaLabel ?? label}
+        min={min}
+        max={max}
+        step={step ?? (max - min) / 100}
+        value={clampedValue}
+        disabled={disabled}
+        style={{ accentColor: accent, ...rangeStyle }}
+        onPointerDown={startEdit}
+        onPointerUp={endEdit}
+        onPointerCancel={endEdit}
+        onKeyDown={startEdit}
+        onKeyUp={endEdit}
+        onBlur={endEdit}
+        onChange={(event) => {
+          const next = quantizeToStep(
+            Number(event.currentTarget.value),
+            min,
+            max,
+            step,
+          );
+          if (next !== value) onChange(next);
+        }}
+        onDoubleClick={() => {
+          if (disabled || defaultValue === undefined) return;
+          if (defaultValue !== value) {
+            onEditStart?.();
+            onChange(defaultValue);
+            onEditEnd?.();
+          }
+        }}
+        className="h-5 w-full cursor-ew-resize rounded-full"
+      />
+    </label>
+  );
+}
+
+export interface FaceplateFaderProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  defaultValue?: number;
+  format?: (value: number) => string;
+  curve?: KnobCurve;
+  disabled?: boolean;
+  accentVar?: string;
+  ariaLabel?: string;
+  height?: number;
+  onChange: (value: number) => void;
+  onEditStart?: () => void;
+  onEditEnd?: () => void;
+  className?: string;
+}
+
+/** Vertical hardware-style fader used for envelope and performance controls. */
+export function FaceplateFader({
+  label,
+  value,
+  min,
+  max,
+  step,
+  defaultValue,
+  format,
+  curve = 'linear',
+  disabled = false,
+  accentVar,
+  ariaLabel,
+  height = 74,
+  onChange,
+  onEditStart,
+  onEditEnd,
+  className,
+}: FaceplateFaderProps) {
+  const dragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startNorm: number;
+  } | null>(null);
+  const accent = accentColor(accentVar);
+  const display = format ? format(value) : formatFallback(value);
+  const norm = valueToNorm(value, min, max, curve);
+  const thumbBottom = Math.max(0, Math.min(height - 8, norm * (height - 8)));
+
+  function commitNorm(nextNorm: number) {
+    const nextValue = quantizeToStep(
+      normToValue(clamp(nextNorm, 0, 1), min, max, curve),
+      min,
+      max,
+      step,
+    );
+    if (nextValue !== value) onChange(nextValue);
+  }
+
+  function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (disabled) return;
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    event.preventDefault();
+    event.currentTarget.focus();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is optional for synthetic events.
+    }
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startNorm: norm,
+    };
+    onEditStart?.();
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const delta = (drag.startY - event.clientY) / Math.max(1, height);
+    commitNorm(drag.startNorm + delta);
+  }
+
+  function finishDrag(event: PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Ignore if capture was not set.
+    }
+    onEditEnd?.();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (disabled) return;
+    const baseStep = step && step > 0 ? step : (max - min) / 100;
+    const fine = event.shiftKey ? 0.1 : 1;
+    let next: number | null = null;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
+      next = value + baseStep * fine;
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') {
+      next = value - baseStep * fine;
+    } else if (event.key === 'PageUp') {
+      next = value + (max - min) * 0.1;
+    } else if (event.key === 'PageDown') {
+      next = value - (max - min) * 0.1;
+    } else if (event.key === 'Home') {
+      next = min;
+    } else if (event.key === 'End') {
+      next = max;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    const snapped = quantizeToStep(next, min, max, step);
+    if (snapped !== value) {
+      onEditStart?.();
+      onChange(snapped);
+      onEditEnd?.();
+    }
+  }
+
+  return (
+    <div
+      className={[
+        'flex select-none flex-col items-center gap-1',
+        disabled ? 'opacity-45' : '',
+        className ?? '',
+      ].join(' ')}
+      title={`${label}: ${display}`}
+    >
+      <div
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel ?? label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        aria-valuetext={display}
+        aria-disabled={disabled}
+        className="relative w-7 cursor-ns-resize rounded-md border border-studio-border bg-studio-bg/70 outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+        style={{ height, touchAction: 'none' }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onLostPointerCapture={finishDrag}
+        onKeyDown={handleKeyDown}
+        onDoubleClick={() => {
+          if (disabled || defaultValue === undefined) return;
+          if (defaultValue !== value) {
+            onEditStart?.();
+            onChange(defaultValue);
+            onEditEnd?.();
+          }
+        }}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-[11px] top-1 bottom-1 rounded-full bg-studio-border/70"
+        />
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-[11px] bottom-1 rounded-full"
+          style={{
+            height: Math.max(0, thumbBottom),
+            backgroundColor: `color-mix(in oklch, ${accent} 62%, transparent)`,
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute left-1 right-1 h-2 rounded-sm border border-studio-border bg-studio-card shadow-sm"
+          style={{
+            bottom: thumbBottom,
+            boxShadow: `inset 0 0 0 1px color-mix(in oklch, ${accent} 28%, transparent)`,
+          }}
+        />
+      </div>
+      <span className="font-mono text-[8px] leading-none tabular-nums text-studio-fg/90">
+        {display}
+      </span>
+      <span className="max-w-[48px] truncate text-center text-[7px] font-semibold uppercase leading-none tracking-[0.08em] text-studio-muted">
+        {label}
+      </span>
+    </div>
+  );
+}
+
+export interface FaceplateSelectOption<T extends string> {
+  value: T;
+  label: string;
+}
+
+export interface FaceplateSelectProps<T extends string> {
+  label?: string;
+  options: readonly FaceplateSelectOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  accentVar?: string;
+  ariaLabel?: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+export function FaceplateSelect<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  accentVar,
+  ariaLabel,
+  disabled = false,
+  className,
+}: FaceplateSelectProps<T>) {
+  const accent = accentColor(accentVar);
+  return (
+    <label className={['flex min-w-0 flex-col gap-1', className ?? ''].join(' ')}>
+      {label && (
+        <span className="text-[8px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+          {label}
+        </span>
+      )}
+      <select
+        aria-label={ariaLabel ?? label}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.currentTarget.value as T)}
+        className="min-h-8 w-full min-w-0 rounded-md border border-studio-border bg-studio-bg/70 px-1.5 text-[10px] font-medium text-studio-fg outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-45 lg:min-h-7"
+        style={{ borderColor: `color-mix(in oklch, ${accent} 22%, var(--studio-border))` }}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export interface FaceplateSegmentedOption<T extends string> {
   value: T;
   label: string;
