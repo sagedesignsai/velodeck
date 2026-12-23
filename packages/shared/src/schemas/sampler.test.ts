@@ -87,4 +87,27 @@ describe('SamplerPatch v3 extensions', () => {
     expect(normalized.pan).toBe(-0.3);
     expect(normalized.zones?.[0]?.pan).toBe(0.2);
   });
+
+  it('keeps normalization idempotent without leaking first-zone loop to other zones', () => {
+    const parsed = SamplerPatchSchema.parse(
+      basePatch({
+        zones: [
+          {
+            id: 'loop-zone',
+            sampleId: 'sample-a',
+            loop: { enabled: true, startSec: 0.1, endSec: 0.5, crossfadeMs: 20 },
+          },
+          {
+            id: 'one-shot-zone',
+            sampleId: 'sample-b',
+          },
+        ],
+      }),
+    );
+    const once = normalizeSamplerPatch(parsed);
+    const twice = normalizeSamplerPatch(once);
+    expect(once.zones?.[1]?.loop).toBeUndefined();
+    expect(twice).toEqual(once);
+    expect(twice.zones?.[1]?.loop).toBeUndefined();
+  });
 });

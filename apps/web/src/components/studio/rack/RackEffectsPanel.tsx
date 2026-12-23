@@ -28,7 +28,10 @@ import {
   DropdownMenuTrigger,
 } from '@velodeck/ui/components/dropdown-menu';
 import { cn } from '@velodeck/ui/lib/utils';
-import { useStudioStore } from '@/stores/use-studio-store';
+import {
+  getTrackEffectReduction,
+  useStudioStore,
+} from '@/stores/use-studio-store';
 import {
   EFFECT_CATEGORIES,
   EFFECT_DEFINITIONS,
@@ -196,6 +199,70 @@ function effectSummary(effect: TrackEffect): string {
   }
 }
 
+function CompressorReductionMeter({
+  trackId,
+  effectIndex,
+  accentVar,
+}: {
+  trackId: string;
+  effectIndex: number;
+  accentVar: string;
+}) {
+  const isPlaying = useStudioStore((state) => state.isPlaying);
+  const [reductionDb, setReductionDb] = useState(0);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      setReductionDb(0);
+      return;
+    }
+    let raf = 0;
+    let lastSample = 0;
+    const tick = (time: number) => {
+      if (time - lastSample >= 50) {
+        lastSample = time;
+        const next = getTrackEffectReduction(trackId, effectIndex);
+        setReductionDb((current) =>
+          Math.abs(current - next) < 0.05 ? current : next,
+        );
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [effectIndex, isPlaying, trackId]);
+
+  const clamped = Math.max(-24, Math.min(0, reductionDb));
+  const width = `${Math.min(100, Math.abs(clamped) * (100 / 24))}%`;
+  return (
+    <div className="flex items-center gap-2 rounded-md border border-studio-border/60 bg-studio-bg/45 px-2 py-1.5">
+      <span className="shrink-0 font-mono text-[8px] font-semibold uppercase tracking-[0.1em] text-studio-muted">
+        GR
+      </span>
+      <div
+        role="meter"
+        aria-label="Compressor gain reduction"
+        aria-valuemin={-24}
+        aria-valuemax={0}
+        aria-valuenow={Number(clamped.toFixed(1))}
+        aria-valuetext={`${Math.abs(reductionDb).toFixed(1)} dB gain reduction`}
+        className="relative h-2 min-w-0 flex-1 overflow-hidden rounded-sm bg-studio-bg"
+      >
+        <div
+          className="absolute inset-y-0 right-0 rounded-sm transition-[width] duration-75 motion-reduce:transition-none"
+          style={{
+            width,
+            backgroundColor: `var(${accentVar})`,
+          }}
+        />
+      </div>
+      <span className="w-12 shrink-0 text-right font-mono text-[8px] tabular-nums text-studio-fg/85">
+        {reductionDb <= -0.05 ? `${reductionDb.toFixed(1)} dB` : '0.0 dB'}
+      </span>
+    </div>
+  );
+}
+
 export function RackEffectsPanel({
   trackId,
   effects,
@@ -279,7 +346,7 @@ export function RackEffectsPanel({
                     type="button"
                     aria-label={`Drag ${definition.name} to reorder`}
                     title="Drag to reorder"
-                    className="grid size-8 shrink-0 cursor-grab place-items-center rounded text-studio-muted hover:text-studio-fg active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6"
+                    className="grid size-11 shrink-0 cursor-grab place-items-center rounded text-studio-muted hover:text-studio-fg active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6"
                     style={{ touchAction: 'none' }}
                     onPointerDown={(event) => {
                       if (event.button !== 0 && event.pointerType === 'mouse') return;
@@ -348,7 +415,7 @@ export function RackEffectsPanel({
                     aria-pressed={effect.enabled}
                     title={`${effect.enabled ? 'Bypass' : 'Enable'} ${definition.name}`}
                     className={cn(
-                      'grid size-8 shrink-0 place-items-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6',
+                      'grid size-11 shrink-0 place-items-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6',
                       effect.enabled
                         ? 'text-primary'
                         : 'text-studio-muted hover:text-studio-fg',
@@ -372,7 +439,7 @@ export function RackEffectsPanel({
                     onClick={() => moveEffect(index, -1)}
                     aria-label={`Move ${definition.name} earlier`}
                     title="Move earlier"
-                    className="grid size-8 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-25 lg:size-6"
+                    className="grid size-11 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-25 lg:size-6"
                   >
                     <IconArrowUp className="size-3.5" aria-hidden="true" />
                   </button>
@@ -382,7 +449,7 @@ export function RackEffectsPanel({
                     onClick={() => moveEffect(index, 1)}
                     aria-label={`Move ${definition.name} later`}
                     title="Move later"
-                    className="grid size-8 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-25 lg:size-6"
+                    className="grid size-11 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-25 lg:size-6"
                   >
                     <IconArrowDown className="size-3.5" aria-hidden="true" />
                   </button>
@@ -391,7 +458,7 @@ export function RackEffectsPanel({
                     onClick={() => removeTrackEffect(trackId, index)}
                     aria-label={`Remove ${definition.name}`}
                     title="Remove effect"
-                    className="grid size-8 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6"
+                    className="grid size-11 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6"
                   >
                     <IconTrash className="size-3.5" aria-hidden="true" />
                   </button>
@@ -472,6 +539,13 @@ export function RackEffectsPanel({
                       accentVar={accentVar}
                       themeKey={themeKey}
                     />
+                    {effect.type === 'compressor' && (
+                      <CompressorReductionMeter
+                        trackId={trackId}
+                        effectIndex={index}
+                        accentVar={accentVar}
+                      />
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-start gap-x-0.5 gap-y-1.5">
@@ -530,8 +604,8 @@ export function RackEffectsPanel({
       <DropdownMenu>
         <DropdownMenuTrigger
           className={cn(
-            'flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-studio-border bg-transparent px-2 text-[11px] font-medium text-studio-muted transition-colors hover:border-primary/50 hover:bg-studio-elevated hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
-            effects.length === 0 && 'h-12',
+            'flex h-11 w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-studio-border bg-transparent px-2 text-[11px] font-medium text-studio-muted transition-colors hover:border-primary/50 hover:bg-studio-elevated hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:h-9',
+            effects.length === 0 && 'h-14 lg:h-12',
           )}
           aria-label="Add a track effect"
         >
@@ -554,7 +628,7 @@ export function RackEffectsPanel({
                 <DropdownMenuItem
                   key={definition.type}
                   onClick={() => addEffect(definition.type)}
-                  className="flex-col items-start gap-0.5 px-2 py-1.5 text-xs"
+                  className="min-h-11 flex-col items-start gap-0.5 px-2 py-1.5 text-xs lg:min-h-0"
                 >
                   <span className="font-medium">{definition.name}</span>
                   <span className="text-[10px] text-studio-muted">

@@ -1,7 +1,12 @@
 import type { SamplerPatch } from '../schemas/sampler';
 import { SOUND_SYSTEM_VERSION, type SoundEngineId } from '../schemas/sound-engine';
 import type { StudioPatch } from '../schemas/studio-session';
-import { normalizeDrumKitPatch, type DrumKitPatch, type SynthPatch } from '../schemas/synth';
+import {
+  normalizeDrumKitPatch,
+  normalizeSynthPatch,
+  type DrumKitPatch,
+  type SynthPatch,
+} from '../schemas/synth';
 
 export interface SoundPatchBundle {
   synthPatch?: SynthPatch;

@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   IconCheck,
   IconDeviceSpeaker,
+  IconGripVertical,
   IconGuitarPick,
   IconPiano,
   IconPlayerPlay,
   IconSearch,
+  IconTrash,
   IconUpload,
   IconWaveSine,
 } from '@tabler/icons-react';
@@ -44,6 +46,7 @@ import {
   beginSoundDrag,
   endSoundDrag,
 } from './sound-drag';
+import { TRACK_COLOR_MAP } from './track-colors';
 
 interface SoundCatalogDialogProps {
   open: boolean;
@@ -104,6 +107,9 @@ export function SoundCatalogDialog({
   const previewSoundPreset = useStudioStore((state) => state.previewSoundPreset);
   const applySoundPreset = useStudioStore((state) => state.applySoundPreset);
   const customPatches = useStudioStore((state) => state.customPatches);
+  const deleteCustomPatch = useStudioStore((state) => state.deleteCustomPatch);
+  const trackColor = TRACK_COLOR_MAP[track.role];
+  const accentVar = trackColor.cssVar;
   const engine = SOUND_ENGINES.find((item) => item.id === engineId) ?? SOUND_ENGINES[0]!;
 
   useEffect(() => {
@@ -186,15 +192,25 @@ export function SoundCatalogDialog({
     <Dialog open={open} onOpenChange={handleOpenChange} modal={false}>
       <DialogContent
         showOverlay={false}
+        style={{ ['--catalog-accent' as string]: `var(${accentVar})` }}
         className="border-0 border-studio-border bg-studio-card text-studio-fg shadow-2xl sm:top-4 sm:bottom-4 sm:left-[calc(210px+1rem)] sm:right-4 sm:h-auto sm:max-h-none sm:w-auto sm:max-w-none sm:translate-x-0 sm:translate-y-0 sm:border sm:rounded-lg"
       >
-        <DialogHeader className="border-studio-border">
-          <DialogTitle className="text-base font-semibold tracking-tight">
-            Choose an instrument
-          </DialogTitle>
+        <DialogHeader className="gap-1 border-studio-border">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full"
+              style={{ backgroundColor: `var(${accentVar})` }}
+            />
+            <DialogTitle className="text-base font-semibold tracking-tight">
+              Choose an instrument
+            </DialogTitle>
+          </div>
           <DialogDescription className="text-xs text-studio-muted">
-            Pick an engine, then choose a preset. Notes and arrangement clips on{' '}
+            Pick an engine, then choose a preset or project patch. Notes and
+            arrangement clips on{' '}
             <span className="font-medium text-studio-fg">{track.name}</span> stay intact.
+            Drag a row onto a track or preview before applying.
           </DialogDescription>
         </DialogHeader>
 
@@ -223,14 +239,25 @@ export function SoundCatalogDialog({
                     setSelectedId(null);
                   }}
                   aria-pressed={active}
-                  className={cn(
-                    'flex min-w-[150px] shrink-0 items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors md:w-full',
+                  style={
                     active
-                      ? 'border-primary/40 bg-studio-elevated text-studio-fg'
+                      ? {
+                          borderColor: `color-mix(in oklch, var(${accentVar}) 42%, transparent)`,
+                        }
+                      : undefined
+                  }
+                  className={cn(
+                    'flex min-h-11 min-w-[150px] shrink-0 items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors md:w-full',
+                    active
+                      ? 'bg-studio-elevated text-studio-fg'
                       : 'border-transparent text-studio-muted hover:border-studio-border hover:bg-studio-elevated/60 hover:text-studio-fg',
                   )}
                 >
-                  <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <Icon
+                    className="size-4 shrink-0"
+                    style={{ color: `var(${accentVar})` }}
+                    aria-hidden="true"
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-semibold">{item.name}</span>
                     <span className="mt-0.5 block truncate text-[9px]">{item.tagline}</span>
@@ -242,7 +269,7 @@ export function SoundCatalogDialog({
             <button
               type="button"
               onClick={() => setUploadOpen(true)}
-              className="mt-1 flex shrink-0 items-center gap-1.5 border border-dashed border-studio-border px-3 py-2 text-left text-xs text-studio-muted transition-colors hover:border-primary/60 hover:text-studio-fg md:mt-2 md:w-full"
+              className="mt-1 flex min-h-11 shrink-0 items-center gap-1.5 border border-dashed border-studio-border px-3 py-2 text-left text-xs text-studio-muted transition-colors hover:border-primary/60 hover:text-studio-fg md:mt-2 md:w-full"
             >
               <IconUpload className="size-3.5" aria-hidden="true" />
               Upload sample
@@ -256,6 +283,20 @@ export function SoundCatalogDialog({
                   {engine.core} engine
                 </p>
                 <h2 className="truncate text-sm font-semibold text-studio-fg">{engine.name}</h2>
+                <p className="mt-0.5 truncate text-[9px] text-studio-muted">
+                  {presets.length} compatible {presets.length === 1 ? 'sound' : 'sounds'}
+                  {customPresets.filter(
+                    (preset) =>
+                      preset.engineId === engineId &&
+                      isEnginePresetCompatible(track.role, preset),
+                  ).length > 0
+                    ? ` · ${customPresets.filter(
+                        (preset) =>
+                          preset.engineId === engineId &&
+                          isEnginePresetCompatible(track.role, preset),
+                      ).length} project`
+                    : ''}
+                </p>
               </div>
               <IconSearch className="size-4 shrink-0 text-studio-muted" aria-hidden="true" />
               <Input
@@ -263,7 +304,7 @@ export function SoundCatalogDialog({
                 onChange={(event) => setQuery(event.currentTarget.value)}
                 placeholder="Find a preset..."
                 aria-label="Find a preset"
-                className="h-8 max-w-[230px] border-studio-border bg-studio-bg text-studio-fg placeholder:text-studio-muted"
+                className="h-11 max-w-[230px] border-studio-border bg-studio-bg text-studio-fg placeholder:text-studio-muted lg:h-8"
               />
             </div>
 
@@ -286,13 +327,23 @@ export function SoundCatalogDialog({
                         draggable
                         onDragStart={(event) => beginSoundDrag(event, sound)}
                         onDragEnd={endSoundDrag}
-                        className={cn(
-                          'group flex min-h-[70px] cursor-grab items-center gap-3 border-l-2 px-2 py-2.5 transition-colors active:cursor-grabbing sm:gap-4 sm:px-3',
+                        title="Drag onto a track to apply, or preview/apply from here"
+                        style={
                           isSelected
-                            ? 'border-l-primary bg-studio-elevated/75'
+                            ? { borderLeftColor: `var(${accentVar})` }
+                            : undefined
+                        }
+                        className={cn(
+                          'group flex min-h-[76px] cursor-grab items-center gap-2 border-l-2 px-2 py-2.5 transition-colors active:cursor-grabbing sm:gap-3 sm:px-3',
+                          isSelected
+                            ? 'bg-studio-elevated/75'
                             : 'border-l-transparent hover:bg-studio-elevated/35',
                         )}
                       >
+                        <IconGripVertical
+                          className="hidden size-4 shrink-0 text-studio-muted/60 sm:block"
+                          aria-hidden="true"
+                        />
                         <button
                           type="button"
                           onClick={() => {
@@ -300,7 +351,7 @@ export function SoundCatalogDialog({
                             previewSoundPreset(track.id, sound, getPreviewNote(sound));
                           }}
                           aria-label={`Preview ${sound.name}`}
-                          className="grid size-9 shrink-0 place-items-center border border-studio-border bg-studio-bg text-primary transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                          className="grid size-11 shrink-0 place-items-center border border-studio-border bg-studio-bg text-primary transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-9"
                         >
                           {sound.drumKit || sound.engineId === 'drums_percussion' ? (
                             <IconDeviceSpeaker className="size-4" aria-hidden="true" />
@@ -323,7 +374,13 @@ export function SoundCatalogDialog({
                               {sound.name}
                             </span>
                             {sound.source === 'Project patch' && (
-                              <span className="shrink-0 rounded-sm border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.08em] text-primary">
+                              <span
+                                className="shrink-0 rounded-sm border px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.08em] text-studio-fg"
+                                style={{
+                                  borderColor: `color-mix(in oklch, var(${accentVar}) 42%, transparent)`,
+                                  backgroundColor: `color-mix(in oklch, var(${accentVar}) 14%, transparent)`,
+                                }}
+                              >
                                 Custom
                               </span>
                             )}
@@ -352,9 +409,33 @@ export function SoundCatalogDialog({
                           }
                           aria-label={`Play ${sound.name}`}
                           title={`Play ${sound.name}`}
+                          className="size-11 shrink-0 lg:size-9"
                         >
                           <IconPlayerPlay className="size-4" aria-hidden="true" />
                         </Button>
+                        {sound.source === 'Project patch' && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => {
+                              if (
+                                typeof window !== 'undefined' &&
+                                !window.confirm(
+                                  `Delete project patch "${sound.name}"? Tracks keep their current sound.`,
+                                )
+                              ) {
+                                return;
+                              }
+                              deleteCustomPatch(sound.id);
+                            }}
+                            aria-label={`Delete project patch ${sound.name}`}
+                            title="Delete project patch"
+                            className="size-11 shrink-0 text-studio-muted hover:text-destructive lg:size-9"
+                          >
+                            <IconTrash className="size-4" aria-hidden="true" />
+                          </Button>
+                        )}
                       </div>
                     );
                   })}
@@ -385,7 +466,7 @@ export function SoundCatalogDialog({
                 type="button"
                 onClick={handleApply}
                 disabled={!selectedSound}
-                className="h-9 shrink-0 gap-2 bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                className="h-11 shrink-0 gap-2 bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 lg:h-9"
               >
                 <IconCheck className="size-4" aria-hidden="true" />
                 Apply preset

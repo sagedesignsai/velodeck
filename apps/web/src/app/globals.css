@@ -354,3 +354,16 @@
     transparent 4px
   );
 }
+
+/* Expand compact slider hit areas inside touch-first mobile sheets. */
+@media (pointer: coarse) {
+  [data-touch-sheet="true"] [data-slot="slider-thumb"]::after,
+  [data-rack-sheet="true"] [data-slot="slider-thumb"]::after {
+    inset: -12px -8px;
+  }
+
+  [data-rack-sheet="true"] [data-slot="slider-thumb"] {
+    scale: 1;
+    opacity: 1;
+  }
+}

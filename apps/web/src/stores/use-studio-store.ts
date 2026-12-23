@@ -32,6 +32,7 @@ import {
   type SendBusId,
   normalizeTrackSound,
   normalizeSynthPatch,
+  normalizeSamplerPatch,
   normalizeDrumKitPatch,
   normalizeSendBuses,
   normalizeTrackSends,
@@ -379,6 +380,7 @@ export interface StudioState {
     busId: SendBusId,
     patch: Partial<Omit<TrackEffect, 'type'>>,
   ) => void;
+  replaceSendBus: (busId: SendBusId, config: SendBusConfig) => void;
   updateTrackMacros: (trackId: string, macros: Partial<SynthMacros>) => void;
   updateTrackSynthPatch: (
     trackId: string,
@@ -409,6 +411,10 @@ export interface StudioState {
       envelope?: Partial<EnvelopeConfig>;
     },
   ) => void;
+  replaceTrackSamplerPatch: (
+    trackId: string,
+    samplerPatch: SamplerPatch,
+  ) => void;
   updateTrackSamplerZone: (
     trackId: string,
     zoneId: string,
@@ -435,6 +441,7 @@ export interface StudioState {
   ) => void;
   patchSynthPreset: (trackId: string, synthPatch: SynthPatch) => void;
   saveTrackPatch: (trackId: string) => string | null;
+  deleteCustomPatch: (patchId: string) => void;
   initTrackSound: (trackId: string) => void;
   applySoundPreset: (
     trackId: string,
@@ -493,6 +500,13 @@ export function getMasterLevels(): { left: number; right: number } {
 
 export function getTrackOutputLevel(trackId: string): number {
   return scheduler.getTrackLevel(trackId);
+}
+
+export function getTrackEffectReduction(
+  trackId: string,
+  effectIndex: number,
+): number {
+  return scheduler.getTrackEffectReduction(trackId, effectIndex);
 }
 
 export function getPlaybackLengthBeats(): number {
@@ -1547,6 +1561,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ sendBuses, isDirty: true });
     },
 
+    replaceSendBus: (busId, config) => {
+      const current = get().sendBuses[busId];
+      if (JSON.stringify(config) === JSON.stringify(current)) return;
+      recordEdit();
+      const sendBuses = normalizeSendBuses({
+        ...get().sendBuses,
+        [busId]: config,
+      });
+      scheduler.setSendBuses(sendBuses);
+      set({ sendBuses, isDirty: true });
+    },
+
     updateTrackMacros: (trackId, macros) => {
       const activeTrack = get().tracks.find((track) => track.id === trackId);
       if (
@@ -1693,6 +1719,30 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ tracks, isDirty: true });
     },
 
+    replaceTrackSamplerPatch: (trackId, samplerPatch) => {
+      const activeTrack = get().tracks.find((track) => track.id === trackId);
+      if (!activeTrack) return;
+      const normalized = normalizeSamplerPatch(samplerPatch);
+      if (JSON.stringify(normalized) === JSON.stringify(activeTrack.samplerPatch)) {
+        return;
+      }
+      recordEdit();
+      const tracks = get().tracks.map((track) =>
+        track.id === trackId ? { ...track, samplerPatch: normalized } : track,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+      void ensureSoundPatchLoaded({ samplerPatch: normalized }).then((result) => {
+        if (!result.ok) {
+          set({
+            sampleLoadWarning: `Could not load samples: ${result.missing
+              .map((item) => item.sampleId)
+              .join(', ')}. Some zones may be silent.`,
+          });
+        }
+      });
+    },
+
     updateTrackSamplerZone: (trackId, zoneId, patch) => {
       const activeTrack = get().tracks.find((track) => track.id === trackId);
       const current = activeTrack?.samplerPatch;
@@ -1753,7 +1803,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...(seed.endSec !== undefined ? { endSec: seed.endSec } : {}),
         ...(seed.loop ? { loop: { ...seed.loop } } : {}),
       };
-      const nextZones = [...zones];
+      const nextZones: SamplerZone[] = [...zones];
       const index =
         insertAt === undefined
           ? nextZones.length
@@ -1794,7 +1844,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...structuredClone(source),
         id,
       };
-      const nextZones = [...zones];
+      const nextZones: SamplerZone[] = [...zones];
       // Insert before the source so the fresh copy takes priority while editing.
       nextZones.splice(zoneIndex, 0, duplicate);
       recordEdit();
@@ -1992,6 +2042,16 @@ export const useStudioStore = create<StudioState>((set, get) => {
       scheduler.setTracks(tracks);
       set({ tracks, customPatches: nextCustomPatches, isDirty: true });
       return id;
+    },
+
+    deleteCustomPatch: (patchId) => {
+      const customPatches = get().customPatches;
+      if (!customPatches.some((patch) => patch.id === patchId)) return;
+      recordEdit();
+      set({
+        customPatches: customPatches.filter((patch) => patch.id !== patchId),
+        isDirty: true,
+      });
     },
 
     initTrackSound: (trackId) => {

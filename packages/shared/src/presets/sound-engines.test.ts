@@ -7,6 +7,7 @@ import {
   normalizeTrackSound,
   resolveSamplerZones,
   resolveTrackSound,
+  type DrumKitPatch,
   type SamplerPatch,
 } from '../index';
 
@@ -146,13 +147,14 @@ describe('sound engine catalog', () => {
       },
     });
     expect(legacyTrack.samplerPatch).toBeUndefined();
-    expect(legacyTrack.drumKit?.pads).toHaveLength(2);
-    expect(legacyTrack.drumKit?.pads[0]?.source).toMatchObject({
+    const migratedKit = (legacyTrack as { drumKit?: DrumKitPatch }).drumKit;
+    expect(migratedKit?.pads).toHaveLength(2);
+    expect(migratedKit?.pads[0]?.source).toMatchObject({
       kind: 'sample',
       sampleId: 'drum-kick-amapiano',
       tuneSemitones: 0,
     });
-    expect(legacyTrack.drumKit?.soundEngineId).toBe('drums_percussion');
+    expect(migratedKit?.soundEngineId).toBe('drums_percussion');
   });
 
   it('ships sampler presets with zone pan and crossfaded loop showcase settings', () => {

@@ -242,10 +242,7 @@ export function normalizeSamplerPatch(patch: SamplerPatch): SamplerPatch {
     sampleId: first.sampleId,
     rootNote: first.rootNote,
     keyTrack: first.keyTrack,
-    pan: patch.pan ?? first.pan,
     startSec: first.startSec,
-    ...(first.endSec !== undefined ? { endSec: first.endSec } : {}),
-    ...(first.loop ? { loop: first.loop } : {}),
     zones,
     soundVersion: patch.soundVersion ?? SOUND_SYSTEM_VERSION,
   };

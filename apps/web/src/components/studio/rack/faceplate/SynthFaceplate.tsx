@@ -399,35 +399,35 @@ export function SynthFaceplate({
   }
 
   function updateFilter(index: number, next: Partial<SynthFilterConfig>) {
-    const nextFilters = patch.filters.map((item, itemIndex) =>
+    const nextFilters = patch!.filters.map((item, itemIndex) =>
       itemIndex === index ? { ...item, ...next } : item,
     );
     updateTrackSynthPatch(track.id, { filters: nextFilters });
   }
 
   function updateLfo(index: number, next: Partial<SynthLfoConfig>) {
-    const nextLfos = patch.lfos.map((item, itemIndex) =>
+    const nextLfos = patch!.lfos.map((item, itemIndex) =>
       itemIndex === index ? { ...item, ...next } : item,
     );
     updateTrackSynthPatch(track.id, { lfos: nextLfos });
   }
 
   function addModRoute() {
-    if (patch.modMatrix.length >= 16) return;
+    if (patch!.modMatrix.length >= 16) return;
     const route: SynthModRoute = {
-      id: nextRouteId(patch.modMatrix),
+      id: nextRouteId(patch!.modMatrix),
       source: 'lfo1',
       destination: 'filter1Cutoff',
       amount: 0.5,
     };
     updateTrackSynthPatch(track.id, {
-      modMatrix: [...patch.modMatrix, route],
+      modMatrix: [...patch!.modMatrix, route],
     });
   }
 
   function updateModRoute(id: string, next: Partial<SynthModRoute>) {
     updateTrackSynthPatch(track.id, {
-      modMatrix: patch.modMatrix.map((route) =>
+      modMatrix: patch!.modMatrix.map((route) =>
         route.id === id ? { ...route, ...next } : route,
       ),
     });
@@ -435,7 +435,7 @@ export function SynthFaceplate({
 
   function removeModRoute(id: string) {
     updateTrackSynthPatch(track.id, {
-      modMatrix: patch.modMatrix.filter((route) => route.id !== id),
+      modMatrix: patch!.modMatrix.filter((route) => route.id !== id),
     });
   }
 
@@ -479,7 +479,7 @@ export function SynthFaceplate({
                   title={`${item.id}${item.enabled ? '' : ' (disabled)'}`}
                   onClick={() => setSelectedOsc(index)}
                   className={[
-                    'relative min-h-7 rounded border px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                    'relative min-h-11 rounded border px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7',
                     active
                       ? 'border-primary/60 bg-studio-bg text-studio-fg'
                       : 'border-studio-border bg-studio-bg/60 text-studio-muted hover:text-studio-fg',
@@ -506,7 +506,7 @@ export function SynthFaceplate({
               title="Add oscillator (max 3 + sub/noise)"
               ariaLabel="Add oscillator"
               accentVar={accentVar}
-              className="min-h-7 px-1.5"
+              className="min-h-11 px-1.5 lg:min-h-7"
             >
               <IconPlus className="size-3" aria-hidden="true" />
             </FaceplateButton>
@@ -516,7 +516,7 @@ export function SynthFaceplate({
               title="Remove selected oscillator"
               ariaLabel="Remove selected oscillator"
               accentVar={accentVar}
-              className="min-h-7 px-1.5 hover:text-destructive"
+              className="min-h-11 px-1.5 hover:text-destructive lg:min-h-7"
             >
               <IconTrash className="size-3" aria-hidden="true" />
             </FaceplateButton>
@@ -996,7 +996,7 @@ export function SynthFaceplate({
                   aria-pressed={active}
                   onClick={() => setSelectedFilter(index)}
                   className={[
-                    'relative min-h-7 rounded border px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                    'relative min-h-11 rounded border px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7',
                     active
                       ? 'border-primary/60 bg-studio-bg text-studio-fg'
                       : 'border-studio-border bg-studio-bg/60 text-studio-muted hover:text-studio-fg',
@@ -1237,7 +1237,7 @@ export function SynthFaceplate({
                   aria-pressed={active}
                   onClick={() => setSelectedLfo(index)}
                   className={[
-                    'min-h-7 rounded border px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                    'min-h-11 rounded border px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7',
                     active
                       ? 'border-primary/60 bg-studio-bg text-studio-fg'
                       : 'border-studio-border bg-studio-bg/60 text-studio-muted hover:text-studio-fg',
@@ -1363,7 +1363,7 @@ export function SynthFaceplate({
             accentVar={accentVar}
             title="Add modulation route"
             ariaLabel="Add modulation route"
-            className="min-h-7 gap-1 px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em]"
+            className="min-h-11 gap-1 px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] lg:min-h-7"
           >
             <IconPlus className="size-3" aria-hidden="true" />
             Add
@@ -1424,7 +1424,7 @@ export function SynthFaceplate({
                   accentVar={accentVar}
                   title="Remove modulation route"
                   ariaLabel="Remove modulation route"
-                  className="min-h-8 w-8 shrink-0 px-0 hover:text-destructive"
+                  className="min-h-11 w-11 shrink-0 px-0 hover:text-destructive lg:min-h-8 lg:w-8"
                 >
                   <IconTrash className="size-3.5" aria-hidden="true" />
                 </FaceplateButton>

@@ -7,13 +7,35 @@ import {
   type TrackRole,
 } from './midi';
 import {
+  DrumBusConfigSchema,
   DrumKitPatchSchema,
   DrumPadConfigSchema,
+  DrumPadSourceSchema,
   SynthPatchSchema,
   TrackEffectSchema,
 } from './synth';
-import { SamplerPatchSchema } from './sampler';
+import { SamplerPatchSchema, SamplerZoneSchema } from './sampler';
+import { SoundEngineIdSchema } from './sound-engine';
+import {
+  SendBusConfigSchema,
+  SendBusIdSchema,
+  SendBusesSchema,
+  TrackSendsSchema,
+} from './studio-session';
 import { StyleEvidenceSchema } from './style';
+
+/** Every track insert effect type supported by Studio commands. */
+export const StudioTrackEffectTypeSchema = z.enum([
+  'filter',
+  'delay',
+  'reverb',
+  'chorus',
+  'tapeEcho',
+  'saturation',
+  'eq',
+  'compressor',
+  'phaser',
+]);
 
 /**
  * Canonical musical keys accepted by Studio project settings commands.
@@ -93,6 +115,7 @@ export const StudioSnapshotSchema = z.object({
       noteStats: StudioNoteStatsSchema.optional(),
       bars: z.number().int().min(1).max(64),
       effects: z.array(TrackEffectSchema).max(16),
+      sends: TrackSendsSchema.optional(),
       synthPatch: SynthPatchSchema.optional(),
       samplerPatch: SamplerPatchSchema.optional(),
       drumKit: DrumKitPatchSchema.optional(),
@@ -137,6 +160,24 @@ export const StudioSnapshotSchema = z.object({
       ).max(64),
     }),
   ).max(4).optional(),
+  drumPacks: z.array(
+    z.object({
+      id: z.string().min(1).max(128),
+      packId: z.string().min(1).max(64),
+      packName: z.string().max(64),
+      name: z.string().max(120),
+      description: z.string().max(400),
+    }),
+  ).max(16).optional(),
+  customPatches: z.array(
+    z.object({
+      id: z.string().min(1).max(128),
+      name: z.string().min(1).max(64),
+      engineId: SoundEngineIdSchema,
+      role: TrackRoleSchema.optional(),
+    }),
+  ).max(128).optional(),
+  sendBuses: SendBusesSchema.optional(),
   selectionDetail: StudioSnapshotSelectionDetailSchema.optional(),
 });
 
@@ -220,9 +261,34 @@ export const StudioCommandSchema = z.union([
     synthPatch: SynthPatchSchema,
   }),
   z.object({
+    action: z.literal('set_sampler_patch'),
+    trackId: z.string().min(1),
+    expectedPatch: SamplerPatchSchema,
+    samplerPatch: SamplerPatchSchema,
+  }),
+  z.object({
+    action: z.literal('update_sampler_zone'),
+    trackId: z.string().min(1),
+    zoneIndex: z.number().int().min(0).max(127),
+    expectedZoneId: z.string().min(1).max(80),
+    zone: SamplerZoneSchema,
+  }),
+  z.object({
+    action: z.literal('set_drum_pack'),
+    trackId: z.string().min(1),
+    packId: z.string().min(1).max(64),
+    expectedPresetId: z.string().min(1).max(128),
+  }),
+  z.object({
+    action: z.literal('update_drum_bus'),
+    trackId: z.string().min(1),
+    expectedBus: DrumBusConfigSchema,
+    bus: DrumBusConfigSchema,
+  }),
+  z.object({
     action: z.literal('add_track_effect'),
     trackId: z.string().min(1),
-    effectType: z.enum(['filter', 'delay', 'reverb', 'chorus', 'tapeEcho']),
+    effectType: StudioTrackEffectTypeSchema,
   }),
   z.object({
     action: z.literal('update_track_effect'),
@@ -250,9 +316,41 @@ export const StudioCommandSchema = z.union([
     padIndex: z.number().int().min(0).max(15),
     /** Pad MIDI note observed at inspection time; a mismatch blocks the edit. */
     expectedMidiNote: z.number().int().min(0).max(127),
+    label: z.string().min(1).max(24).optional(),
+    enabled: z.boolean().optional(),
+    /** Full DrumKit v3 source: synth voice or sample one-shot. */
+    source: DrumPadSourceSchema.optional(),
+    level: z.number().min(0).max(2).optional(),
+    pan: z.number().min(-1).max(1).optional(),
+    mute: z.boolean().optional(),
+    solo: z.boolean().optional(),
+    sendA: z.number().min(0).max(1).optional(),
+    sendB: z.number().min(0).max(1).optional(),
+    /** Legacy synth-pad shortcuts merged into the pad source. */
     pitchHz: z.number().min(30).max(8000).optional(),
     decayMs: z.number().min(15).max(1500).optional(),
     tone: z.number().min(0).max(1).optional(),
+  }),
+  z.object({
+    action: z.literal('set_track_send'),
+    trackId: z.string().min(1),
+    bus: SendBusIdSchema,
+    level: z.number().min(0).max(1),
+  }),
+  z.object({
+    action: z.literal('update_send_bus'),
+    busId: SendBusIdSchema,
+    expectedBus: SendBusConfigSchema,
+    sendBus: SendBusConfigSchema,
+  }),
+  z.object({
+    action: z.literal('save_custom_patch'),
+    trackId: z.string().min(1),
+  }),
+  z.object({
+    action: z.literal('delete_custom_patch'),
+    patchId: z.string().min(1).max(128),
+    expectedName: z.string().min(1).max(64),
   }),
   z.object({
     action: z.literal('select_target'),
@@ -371,17 +469,28 @@ export const StudioCommandSchema = z.union([
       });
     }
   }
-  if (
-    command.action === 'set_drum_pad' &&
-    command.pitchHz === undefined &&
-    command.decayMs === undefined &&
-    command.tone === undefined
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: [],
-      message: 'At least one drum pad value is required.',
-    });
+  if (command.action === 'set_drum_pad') {
+    const hasPadValue = [
+      command.pitchHz,
+      command.decayMs,
+      command.tone,
+      command.label,
+      command.enabled,
+      command.source,
+      command.level,
+      command.pan,
+      command.mute,
+      command.solo,
+      command.sendA,
+      command.sendB,
+    ].some((value) => value !== undefined);
+    if (!hasPadValue) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [],
+        message: 'At least one drum pad value is required.',
+      });
+    }
   }
 });
 
@@ -474,6 +583,14 @@ export const STUDIO_COMMAND_ACTIONS = [
   'set_track_macro',
   'set_sound_preset',
   'set_synth_patch',
+  'set_sampler_patch',
+  'update_sampler_zone',
+  'set_drum_pack',
+  'update_drum_bus',
+  'set_track_send',
+  'update_send_bus',
+  'save_custom_patch',
+  'delete_custom_patch',
   'add_track_effect',
   'update_track_effect',
   'remove_track_effect',
@@ -501,6 +618,7 @@ export const STUDIO_APPROVAL_REQUIRED_ACTIONS: readonly StudioCommandAction[] = 
   'delete_track',
   'delete_clip',
   'restore_checkpoint',
+  'delete_custom_patch',
 ];
 
 export function studioCommandRequiresApproval(command: {
@@ -566,6 +684,7 @@ export const StudioCommandResultSchema = z.discriminatedUnion('success', [
     createdTrackId: z.string().optional(),
     createdClipId: z.string().optional(),
     createdEffectIndex: z.number().int().min(0).max(15).optional(),
+    createdPatchId: z.string().optional(),
     startBeat: z.number().min(0).optional(),
     noteCount: z.number().int().min(0).optional(),
     savedProjectId: z.string().optional(),
@@ -681,6 +800,22 @@ export function describeStudioCommand(command: StudioCommand): string {
       return `Apply the ${command.presetId} preset from the ${command.engineId} engine`;
     case 'set_synth_patch':
       return 'Replace a synth patch';
+    case 'set_sampler_patch':
+      return 'Replace a sampler patch';
+    case 'update_sampler_zone':
+      return `Update sampler zone "${command.expectedZoneId}"`;
+    case 'set_drum_pack':
+      return `Load the ${command.packId} drum pack`;
+    case 'update_drum_bus':
+      return 'Update the drum kit bus';
+    case 'set_track_send':
+      return `Set send ${command.bus.toUpperCase()} to ${Math.round(command.level * 100)}%`;
+    case 'update_send_bus':
+      return `Update return bus ${command.busId.toUpperCase()}`;
+    case 'save_custom_patch':
+      return 'Save the track sound as a project patch';
+    case 'delete_custom_patch':
+      return `Delete custom patch "${command.expectedName}"`;
     case 'add_track_effect':
       return `Add a ${command.effectType} effect`;
     case 'update_track_effect':

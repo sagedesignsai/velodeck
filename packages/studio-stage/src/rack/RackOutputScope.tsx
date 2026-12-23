@@ -16,6 +16,13 @@ export interface RackOutputScopeProps {
 
 const HISTORY_SIZE = 40;
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 interface ScopeScene {
   gfx: Graphics;
   palette: StagePalette;
@@ -39,6 +46,7 @@ export function RackOutputScope({
   const paletteRef = useRef<StagePalette | null>(null);
   const historyRef = useRef<number[]>(new Array(HISTORY_SIZE).fill(0));
   const smoothRef = useRef(0);
+  const accumulatorRef = useRef(0);
 
   function drawScope(scene: ScopeScene): void {
     const { gfx, palette, width, height: h } = scene;
@@ -125,8 +133,19 @@ export function RackOutputScope({
       onTick(_app, deltaMS) {
         const scene = sceneRef.current;
         if (!scene) return;
+        // Cap scope redraws near 30 fps so graph tickers stay cheap while dragging.
+        accumulatorRef.current += deltaMS;
+        if (accumulatorRef.current < 33) return;
+        const stepMs = accumulatorRef.current;
+        accumulatorRef.current = 0;
         const target = Math.max(0, Math.min(1, propsRef.current.getLevel()));
-        const smooth = Math.min(1, Math.max(0.05, deltaMS / 70));
+        if (prefersReducedMotion()) {
+          if (Math.abs(target - smoothRef.current) < 0.015) return;
+          smoothRef.current = target;
+          drawScope(scene);
+          return;
+        }
+        const smooth = Math.min(1, Math.max(0.05, stepMs / 70));
         const next = smoothRef.current + (target - smoothRef.current) * smooth;
         const history = historyRef.current;
         const last = history[history.length - 1] ?? 0;

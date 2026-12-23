@@ -1,13 +1,22 @@
 import {
+  DRUM_PACK_PRESETS,
   StudioCommandSchema,
   StudioNotesInspectionSchema,
   describeStudioCommand,
+  getCustomPatchSound,
+  getDrumPackPreset,
   getSoundEnginePreset,
   isStudioDeliveryAction,
+  isStudioPatchCompatible,
+  normalizeSamplerPatch,
+  normalizeTrackSends,
+  resolveSamplerZones,
   resolveTrackSound,
   SOUND_ENGINES,
   studioCommandRequiresApproval,
+  type DrumPadSource,
   type PreviewNote,
+  type SamplerZone,
   type StudioCommand,
   type StudioCommandResult,
   type StudioNotesInspectionResult,
@@ -116,6 +125,35 @@ function notesSignature(notes: readonly PreviewNote[]): string {
   return JSON.stringify([...notes].map(noteSignature));
 }
 
+/** Structural equality that ignores object key order and undefined fields. */
+function sameStructuredValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (typeof left !== typeof right || left === null || right === null) return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    return left.every((item, index) => sameStructuredValue(item, right[index]));
+  }
+  if (typeof left === 'object') {
+    const leftRecord = left as Record<string, unknown>;
+    const rightRecord = right as Record<string, unknown>;
+    const leftKeys = Object.keys(leftRecord)
+      .filter((key) => leftRecord[key] !== undefined)
+      .sort();
+    const rightKeys = Object.keys(rightRecord)
+      .filter((key) => rightRecord[key] !== undefined)
+      .sort();
+    if (leftKeys.length !== rightKeys.length) return false;
+    return leftKeys.every(
+      (key, index) =>
+        key === rightKeys[index] &&
+        sameStructuredValue(leftRecord[key], rightRecord[key]),
+    );
+  }
+  return false;
+}
+
 export interface StudioNoteStats {
   noteCount: number;
   pitchMin: number;
@@ -152,6 +190,8 @@ function studioHistorySignature(state: StudioStoreState): string {
     state.scale,
     state.loopBars,
     state.tracks,
+    state.customPatches,
+    state.sendBuses,
   ]);
 }
 
@@ -273,8 +313,16 @@ export function createStudioSnapshot(state: StudioState): StudioSnapshot {
         : {}),
       bars: Math.min(64, Math.max(1, track.bars)),
       effects: (track.effects ?? []).slice(0, 16),
+      sends: normalizeTrackSends(track.sends),
       ...(track.synthPatch ? { synthPatch: track.synthPatch } : {}),
-      ...(track.samplerPatch ? { samplerPatch: track.samplerPatch } : {}),
+      ...(track.samplerPatch
+        ? {
+            samplerPatch: {
+              ...track.samplerPatch,
+              zones: resolveSamplerZones(track.samplerPatch),
+            },
+          }
+        : {}),
       ...(track.drumKit ? { drumKit: track.drumKit } : {}),
       ...(track.synthPatch || track.samplerPatch || track.drumKit
         ? { sound: resolveTrackSound(track) }
@@ -305,6 +353,20 @@ export function createStudioSnapshot(state: StudioState): StudioSnapshot {
         tags: preset.tags.slice(0, 12),
       })),
     })),
+    drumPacks: DRUM_PACK_PRESETS.slice(0, 16).map((pack) => ({
+      id: pack.id,
+      packId: pack.drumKit.packId,
+      packName: pack.drumKit.packName,
+      name: pack.name,
+      description: pack.description,
+    })),
+    customPatches: state.customPatches.slice(0, 128).map((patch) => ({
+      id: patch.id,
+      name: patch.name,
+      engineId: patch.engineId,
+      ...(patch.role ? { role: patch.role } : {}),
+    })),
+    sendBuses: state.sendBuses,
     ...(selectedTrack
       ? {
           selectionDetail: {
@@ -540,6 +602,67 @@ export function executeStudioCommand(
       action: command.action,
       summary: `Restored the "${checkpoint.label}" checkpoint. Use Studio undo to step back.`,
       projectDirty: after.isDirty,
+    };
+  }
+
+  if (command.action === 'update_send_bus') {
+    const busStore = getState();
+    const currentBus = busStore.sendBuses[command.busId];
+    if (!sameStructuredValue(currentBus, command.expectedBus)) {
+      return fail(
+        command.action,
+        'invalid_state',
+        'The return bus changed; inspect the Studio again before updating it.',
+      );
+    }
+    if (!sameStructuredValue(currentBus, command.sendBus)) {
+      busStore.replaceSendBus(command.busId, command.sendBus);
+    }
+    const updated = getState();
+    if (!sameStructuredValue(updated.sendBuses[command.busId], command.sendBus)) {
+      return fail(command.action, 'execution_failed', 'The return bus was not updated.');
+    }
+    return {
+      success: true,
+      action: command.action,
+      summary: `Updated return bus ${command.busId.toUpperCase()} (${command.sendBus.effect.type}).`,
+      projectDirty: updated.isDirty,
+    };
+  }
+
+  if (command.action === 'delete_custom_patch') {
+    const patchStore = getState();
+    const patch = patchStore.customPatches.find(
+      (item) => item.id === command.patchId,
+    );
+    if (!patch) {
+      return fail(
+        command.action,
+        'target_not_found',
+        'That project patch no longer exists.',
+      );
+    }
+    if (patch.name !== command.expectedName) {
+      return fail(
+        command.action,
+        'invalid_state',
+        'The patch list changed; inspect the Studio again before deleting it.',
+      );
+    }
+    patchStore.deleteCustomPatch(command.patchId);
+    const updated = getState();
+    if (updated.customPatches.some((item) => item.id === command.patchId)) {
+      return fail(
+        command.action,
+        'execution_failed',
+        'The project patch could not be deleted.',
+      );
+    }
+    return {
+      success: true,
+      action: command.action,
+      summary: `Deleted custom patch "${patch.name}". Use Studio undo to restore it.`,
+      projectDirty: updated.isDirty,
     };
   }
 
@@ -779,31 +902,123 @@ export function executeStudioCommand(
         );
       }
       const preset = getSoundEnginePreset(command.presetId);
-      if (!preset || preset.engineId !== command.engineId) {
+      const customPatch = preset
+        ? undefined
+        : store.customPatches.find(
+            (patch) =>
+              patch.id === command.presetId &&
+              patch.engineId === command.engineId,
+          );
+      if (!preset && !customPatch) {
+        return fail(command.action, 'target_not_found', 'That sound preset is not available.');
+      }
+      if (preset && preset.engineId !== command.engineId) {
         return fail(command.action, 'target_not_found', 'That engine preset is not available.');
+      }
+      if (customPatch) {
+        if (!isStudioPatchCompatible(track.role, customPatch)) {
+          return fail(
+            command.action,
+            'invalid_state',
+            `The ${customPatch.name} project patch is not compatible with the ${track.role} track.`,
+          );
+        }
+        const bundle = getCustomPatchSound(customPatch);
+        const stamped = {
+          ...(bundle.synthPatch
+            ? {
+                synthPatch: {
+                  ...bundle.synthPatch,
+                  soundEngineId: customPatch.engineId,
+                  presetId: customPatch.id,
+                },
+              }
+            : {}),
+          ...(bundle.samplerPatch
+            ? {
+                samplerPatch: {
+                  ...bundle.samplerPatch,
+                  soundEngineId: customPatch.engineId,
+                  presetId: customPatch.id,
+                },
+              }
+            : {}),
+          ...(bundle.drumKit
+            ? {
+                drumKit: {
+                  ...bundle.drumKit,
+                  soundEngineId: customPatch.engineId,
+                  presetId: customPatch.id,
+                },
+              }
+            : {}),
+        };
+        store.applySoundPreset(command.trackId, stamped);
+        const updated = getState().tracks.find((item) => item.id === command.trackId);
+        const updatedSound = updated ? resolveTrackSound(updated) : null;
+        if (
+          updatedSound?.presetId !== customPatch.id ||
+          updatedSound.engineId !== customPatch.engineId
+        ) {
+          return fail(command.action, 'execution_failed', 'The project patch was not applied.');
+        }
+        return {
+          success: true,
+          action: command.action,
+          summary: `Applied project patch ${customPatch.name} to ${track.name}.`,
+          projectDirty: getState().isDirty,
+        };
       }
       const compatible =
         track.role === 'drums'
-          ? Boolean(preset.drumKit ?? preset.samplerPatch)
-          : Boolean(preset.synthPatch ?? preset.samplerPatch);
+          ? Boolean(preset!.drumKit ?? preset!.samplerPatch)
+          : Boolean(preset!.synthPatch ?? preset!.samplerPatch);
       if (!compatible) {
         return fail(
           command.action,
           'invalid_state',
-          `The ${preset.name} preset is not compatible with the ${track.role} track.`,
+          `The ${preset!.name} preset is not compatible with the ${track.role} track.`,
         );
       }
-      store.applySoundPreset(command.trackId, preset);
+      store.applySoundPreset(command.trackId, preset!);
       const updated = getState().tracks.find((item) => item.id === command.trackId);
       const updatedSound = updated ? resolveTrackSound(updated) : null;
-      if (updatedSound?.presetId !== preset.id || updatedSound.engineId !== preset.engineId) {
+      if (updatedSound?.presetId !== preset!.id || updatedSound.engineId !== preset!.engineId) {
         return fail(command.action, 'execution_failed', 'The engine preset was not applied.');
       }
       return {
         success: true,
         action: command.action,
-        summary: `Applied ${preset.name} from ${command.engineId} to ${track.name}.`,
+        summary: `Applied ${preset!.name} from ${command.engineId} to ${track.name}.`,
         projectDirty: getState().isDirty,
+      };
+    }
+    case 'save_custom_patch': {
+      if (!track.synthPatch && !track.samplerPatch && !track.drumKit) {
+        return fail(
+          command.action,
+          'invalid_state',
+          'This track has no sound patch to save as a project patch.',
+        );
+      }
+      const patchId = store.saveTrackPatch(command.trackId);
+      if (!patchId) {
+        return fail(
+          command.action,
+          'invalid_state',
+          'The project patch could not be saved (limit reached or no sound patch).',
+        );
+      }
+      const saved = getState().customPatches.find((patch) => patch.id === patchId);
+      if (!saved) {
+        return fail(command.action, 'execution_failed', 'The project patch was not saved.');
+      }
+      return {
+        success: true,
+        action: command.action,
+        summary: `Saved ${saved.name} as a project patch on ${track.name}.`,
+        projectDirty: getState().isDirty,
+        createdPatchId: patchId,
       };
     }
     case 'set_synth_patch': {
@@ -832,6 +1047,181 @@ export function executeStudioCommand(
         success: true,
         action: command.action,
         summary: `Updated the synth patch on ${track.name}.`,
+        projectDirty: getState().isDirty,
+      };
+    }
+    case 'set_sampler_patch': {
+      if (!track.samplerPatch || track.role === 'drums') {
+        return fail(
+          command.action,
+          'invalid_state',
+          'A sampler patch can only be applied to a non-drum sampler track.',
+        );
+      }
+      const current = normalizeSamplerPatch(track.samplerPatch);
+      const expected = normalizeSamplerPatch(command.expectedPatch);
+      if (!sameStructuredValue(current, expected)) {
+        return fail(
+          command.action,
+          'invalid_state',
+          'The sampler patch changed; inspect the track again before replacing it.',
+        );
+      }
+      const desired = normalizeSamplerPatch(command.samplerPatch);
+      if (!sameStructuredValue(current, desired)) {
+        store.replaceTrackSamplerPatch(command.trackId, desired);
+      }
+      const updated = getState().tracks.find((item) => item.id === command.trackId);
+      if (
+        !updated?.samplerPatch ||
+        !sameStructuredValue(updated.samplerPatch, desired)
+      ) {
+        return fail(command.action, 'execution_failed', 'The sampler patch was not applied.');
+      }
+      return {
+        success: true,
+        action: command.action,
+        summary: `Updated the sampler patch on ${track.name}.`,
+        projectDirty: getState().isDirty,
+      };
+    }
+    case 'update_sampler_zone': {
+      if (!track.samplerPatch || track.role === 'drums') {
+        return fail(
+          command.action,
+          'invalid_state',
+          'Sampler zones can only be edited on a non-drum sampler track.',
+        );
+      }
+      const zones = resolveSamplerZones(track.samplerPatch);
+      const currentZone = zones[command.zoneIndex];
+      if (!currentZone) {
+        return fail(command.action, 'target_not_found', 'That sampler zone no longer exists.');
+      }
+      if (
+        currentZone.id !== command.expectedZoneId ||
+        command.zone.id !== command.expectedZoneId
+      ) {
+        return fail(
+          command.action,
+          'invalid_state',
+          'The sampler zone changed; inspect the track again before updating it.',
+        );
+      }
+      store.updateTrackSamplerZone(
+        command.trackId,
+        command.expectedZoneId,
+        command.zone,
+      );
+      const updatedZones = resolveSamplerZones(
+        getState().tracks.find((item) => item.id === command.trackId)?.samplerPatch ??
+          track.samplerPatch,
+      );
+      const appliedZone = updatedZones[command.zoneIndex];
+      const matches = (() => {
+        if (!appliedZone || appliedZone.id !== command.zone.id) return false;
+        if (appliedZone.sampleId !== command.zone.sampleId) return false;
+        const checks: Array<[unknown, unknown]> = [
+          [appliedZone.rootNote, command.zone.rootNote],
+          [appliedZone.keyTrack, command.zone.keyTrack],
+          [appliedZone.keyRange, command.zone.keyRange],
+          [appliedZone.velocityRange, command.zone.velocityRange],
+          [appliedZone.gain, command.zone.gain],
+          [appliedZone.pan, command.zone.pan],
+          [appliedZone.tuneSemitones, command.zone.tuneSemitones],
+          [appliedZone.startSec, command.zone.startSec],
+          [appliedZone.endSec, command.zone.endSec],
+          [appliedZone.loop, command.zone.loop],
+        ];
+        return checks.every(([actual, expectedValue]) => {
+          if (expectedValue === undefined) return true;
+          return sameStructuredValue(actual, expectedValue);
+        });
+      })();
+      if (!matches) {
+        return fail(command.action, 'execution_failed', 'The sampler zone was not updated.');
+      }
+      return {
+        success: true,
+        action: command.action,
+        summary: `Updated sampler zone ${command.zoneIndex + 1} (${command.zone.id}) on ${track.name}.`,
+        projectDirty: getState().isDirty,
+      };
+    }
+    case 'set_drum_pack': {
+      if (track.role !== 'drums') {
+        return fail(
+          command.action,
+          'invalid_state',
+          'Drum packs can only be loaded onto a drums track.',
+        );
+      }
+      if (resolveTrackSound(track).presetId !== command.expectedPresetId) {
+        return fail(
+          command.action,
+          'invalid_state',
+          'The drum kit changed; inspect the track again before loading a pack.',
+        );
+      }
+      const pack = getDrumPackPreset(command.packId);
+      if (!pack) {
+        return fail(command.action, 'target_not_found', 'That drum pack is not available.');
+      }
+      if (track.drumKit?.presetId !== pack.id) {
+        store.applySoundPreset(command.trackId, {
+          drumKit: structuredClone(pack.drumKit),
+        });
+      }
+      const updated = getState().tracks.find((item) => item.id === command.trackId);
+      if (!updated?.drumKit || updated.drumKit.presetId !== pack.id) {
+        return fail(command.action, 'execution_failed', 'The drum pack was not applied.');
+      }
+      return {
+        success: true,
+        action: command.action,
+        summary: `Loaded ${pack.name} (${pack.drumKit.packName}) onto ${track.name}.`,
+        projectDirty: getState().isDirty,
+      };
+    }
+    case 'update_drum_bus': {
+      if (!track.drumKit) {
+        return fail(
+          command.action,
+          'invalid_state',
+          'This track has no drum kit bus to update.',
+        );
+      }
+      if (!sameStructuredValue(track.drumKit.bus, command.expectedBus)) {
+        return fail(
+          command.action,
+          'invalid_state',
+          'The drum kit bus changed; inspect the track again before updating it.',
+        );
+      }
+      if (!sameStructuredValue(track.drumKit.bus, command.bus)) {
+        store.updateTrackDrumBus(command.trackId, command.bus);
+      }
+      const updated = getState().tracks.find((item) => item.id === command.trackId);
+      if (!sameStructuredValue(updated?.drumKit?.bus, command.bus)) {
+        return fail(command.action, 'execution_failed', 'The drum kit bus was not updated.');
+      }
+      return {
+        success: true,
+        action: command.action,
+        summary: `Updated the drum kit bus on ${track.name}.`,
+        projectDirty: getState().isDirty,
+      };
+    }
+    case 'set_track_send': {
+      store.setTrackSend(command.trackId, command.bus, command.level);
+      const updated = getState().tracks.find((item) => item.id === command.trackId);
+      if (!updated || updated.sends?.[command.bus] !== command.level) {
+        return fail(command.action, 'execution_failed', 'The track send was not applied.');
+      }
+      return {
+        success: true,
+        action: command.action,
+        summary: `Set ${updated.name} send ${command.bus.toUpperCase()} to ${Math.round(command.level * 100)}%.`,
         projectDirty: getState().isDirty,
       };
     }
@@ -961,41 +1351,71 @@ export function executeStudioCommand(
           'The drum kit changed; inspect the Studio again before editing this pad.',
         );
       }
-      const nextSource =
-        pad.source.kind === 'synth'
-          ? {
-              ...pad.source,
-              ...(command.pitchHz !== undefined ? { pitchHz: command.pitchHz } : {}),
-              ...(command.decayMs !== undefined ? { decayMs: command.decayMs } : {}),
-              ...(command.tone !== undefined ? { tone: command.tone } : {}),
-            }
-          : {
-              ...pad.source,
-              ...(command.decayMs !== undefined ? { decayMs: command.decayMs } : {}),
-              ...(command.tone !== undefined ? { tone: command.tone } : {}),
-            };
+      let nextSource: DrumPadSource = command.source
+        ? command.source
+        : { ...pad.source };
+      if (command.pitchHz !== undefined) {
+        if (nextSource.kind !== 'synth') {
+          return fail(
+            command.action,
+            'invalid_state',
+            'pitchHz applies only to synth drum pads; use the full source object for sample pads.',
+          );
+        }
+        nextSource = { ...nextSource, pitchHz: command.pitchHz };
+      }
+      if (command.decayMs !== undefined) {
+        nextSource = { ...nextSource, decayMs: command.decayMs };
+      }
+      if (command.tone !== undefined) {
+        nextSource = { ...nextSource, tone: command.tone };
+      }
+      const hasSourceChange =
+        command.source !== undefined ||
+        command.pitchHz !== undefined ||
+        command.decayMs !== undefined ||
+        command.tone !== undefined;
       store.updateTrackDrumPad(command.trackId, command.padIndex, {
-        source: nextSource,
+        ...(hasSourceChange ? { source: nextSource } : {}),
+        ...(command.label !== undefined ? { label: command.label } : {}),
+        ...(command.enabled !== undefined ? { enabled: command.enabled } : {}),
+        ...(command.level !== undefined ? { level: command.level } : {}),
+        ...(command.pan !== undefined ? { pan: command.pan } : {}),
+        ...(command.mute !== undefined ? { mute: command.mute } : {}),
+        ...(command.solo !== undefined ? { solo: command.solo } : {}),
+        ...(command.sendA !== undefined ? { sendA: command.sendA } : {}),
+        ...(command.sendB !== undefined ? { sendB: command.sendB } : {}),
       });
       const updatedPad = getState().tracks.find((item) => item.id === command.trackId)
         ?.drumKit?.pads[command.padIndex];
       const currentSource = updatedPad?.source;
-      if (
-        !updatedPad ||
-        (command.pitchHz !== undefined &&
-          (currentSource?.kind !== 'synth' ||
-            currentSource.pitchHz !== command.pitchHz)) ||
-        (command.decayMs !== undefined &&
-          currentSource?.decayMs !== command.decayMs) ||
-        (command.tone !== undefined &&
-          currentSource?.tone !== command.tone)
-      ) {
+      const matches = (() => {
+        if (!updatedPad || !currentSource) return false;
+        if (hasSourceChange && !sameStructuredValue(currentSource, nextSource)) {
+          return false;
+        }
+        const checks: Array<[unknown, unknown]> = [
+          [updatedPad.label, command.label],
+          [updatedPad.enabled, command.enabled],
+          [updatedPad.level, command.level],
+          [updatedPad.pan, command.pan],
+          [updatedPad.mute, command.mute],
+          [updatedPad.solo, command.solo],
+          [updatedPad.sendA, command.sendA],
+          [updatedPad.sendB, command.sendB],
+        ];
+        return checks.every(([actual, expectedValue]) => {
+          if (expectedValue === undefined) return true;
+          return actual === expectedValue;
+        });
+      })();
+      if (!matches) {
         return fail(command.action, 'execution_failed', 'The drum pad change was not applied.');
       }
       return {
         success: true,
         action: command.action,
-        summary: `Adjusted ${updatedPad.label} (pad ${command.padIndex + 1}) on ${track.name}.`,
+        summary: `Adjusted ${updatedPad!.label} (pad ${command.padIndex + 1}) on ${track.name}.`,
         projectDirty: getState().isDirty,
       };
     }

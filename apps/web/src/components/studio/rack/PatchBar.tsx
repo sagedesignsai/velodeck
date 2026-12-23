@@ -111,7 +111,9 @@ export function PatchBar({ track, accentVar, onBrowse }: PatchBarProps) {
   return (
     <div
       aria-label="Patch bar"
-      className="sticky top-0 z-20 flex flex-col gap-1.5 border-b border-studio-border bg-studio-card/95 px-2.5 py-2 backdrop-blur supports-[backdrop-filter]:bg-studio-card/85"
+      data-rack-section="patch"
+      tabIndex={-1}
+      className="sticky top-0 z-20 flex flex-col gap-1.5 border-b border-studio-border bg-studio-card/95 px-2.5 py-2 backdrop-blur outline-none supports-[backdrop-filter]:bg-studio-card/85"
     >
       <div className="flex items-center gap-1">
         <FaceplateButton
@@ -120,7 +122,7 @@ export function PatchBar({ track, accentVar, onBrowse }: PatchBarProps) {
           title="Previous preset"
           ariaLabel="Previous preset"
           accentVar={accentVar}
-          className="min-h-8 w-8 shrink-0 px-0 lg:min-h-7"
+          className="min-h-11 w-11 shrink-0 px-0 lg:min-h-7 lg:w-8"
         >
           <IconChevronLeft className="size-3.5" aria-hidden="true" />
         </FaceplateButton>
@@ -129,7 +131,7 @@ export function PatchBar({ track, accentVar, onBrowse }: PatchBarProps) {
           type="button"
           onClick={onBrowse}
           title="Open sound catalog"
-          className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-studio-border/80 bg-studio-bg/50 px-2 text-left transition-colors hover:border-studio-border hover:bg-studio-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7"
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-studio-border/80 bg-studio-bg/50 px-2 text-left transition-colors hover:border-studio-border hover:bg-studio-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7"
         >
           <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-studio-fg">
             {identity.presetName}
@@ -164,7 +166,7 @@ export function PatchBar({ track, accentVar, onBrowse }: PatchBarProps) {
           title="Next preset"
           ariaLabel="Next preset"
           accentVar={accentVar}
-          className="min-h-8 w-8 shrink-0 px-0 lg:min-h-7"
+          className="min-h-11 w-11 shrink-0 px-0 lg:min-h-7 lg:w-8"
         >
           <IconChevronRight className="size-3.5" aria-hidden="true" />
         </FaceplateButton>
@@ -175,7 +177,7 @@ export function PatchBar({ track, accentVar, onBrowse }: PatchBarProps) {
           onClick={onBrowse}
           title="Browse all sounds"
           accentVar={accentVar}
-          className="min-h-8 gap-1.5 px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] lg:min-h-7"
+          className="min-h-11 gap-1.5 px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] lg:min-h-7"
         >
           <IconFolderOpen className="size-3.5" aria-hidden="true" />
           Browse
@@ -185,7 +187,7 @@ export function PatchBar({ track, accentVar, onBrowse }: PatchBarProps) {
           active={Boolean(savedAt)}
           title="Save this sound as a project patch"
           accentVar={accentVar}
-          className="min-h-8 gap-1.5 px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] lg:min-h-7"
+          className="min-h-11 gap-1.5 px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] lg:min-h-7"
         >
           <IconDeviceFloppy className="size-3.5" aria-hidden="true" />
           {savedAt ? 'Saved' : 'Save'}
@@ -194,7 +196,7 @@ export function PatchBar({ track, accentVar, onBrowse }: PatchBarProps) {
           onClick={() => initTrackSound(track.id)}
           title="Reset to the engine init patch"
           accentVar={accentVar}
-          className="min-h-8 gap-1.5 px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] lg:min-h-7"
+          className="min-h-11 gap-1.5 px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] lg:min-h-7"
         >
           <IconRefresh className="size-3.5" aria-hidden="true" />
           Init

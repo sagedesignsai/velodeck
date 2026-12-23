@@ -29,6 +29,11 @@ import { TrackMixerRail } from './TrackMixerRail';
 import { MobileTrackStrip } from './MobileTrackStrip';
 import { PlaylistCanvas } from './PlaylistCanvas';
 import { RightStudioRack } from './RightStudioRack';
+import {
+  OPEN_RACK_SECTION_EVENT,
+  type RackSectionId,
+  type RackSectionRequest,
+} from './rack/rack-events';
 import { VibeLens } from './VibeLens';
 import { ShapeLens } from './ShapeLens';
 import { DeliverLens } from './DeliverLens';
@@ -86,6 +91,8 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   const [aiOpen, setAiOpen] = useState(false);
   const [mobileRackOpen, setMobileRackOpen] = useState(false);
   const [mobileTracksOpen, setMobileTracksOpen] = useState(false);
+  const [rackFocusRequest, setRackFocusRequest] =
+    useState<RackSectionRequest | null>(null);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [contextChip, setContextChip] = useState<string | null>(null);
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
@@ -104,6 +111,30 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   const isSaving = useStudioStore((s) => s.isSaving);
   const setSaving = useStudioStore((s) => s.setSaving);
   const markSaved = useStudioStore((s) => s.markSaved);
+
+  useEffect(() => {
+    function handleRackSectionRequest(event: Event) {
+      const detail = (event as CustomEvent<{ section?: RackSectionId }>).detail;
+      const section = detail?.section;
+      if (!section) return;
+      setRackFocusRequest({ section, nonce: Date.now() + Math.random() });
+      const narrow =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(max-width: 1023px)').matches;
+      if (narrow) {
+        setMobileTracksOpen(false);
+        setMobileRackOpen(true);
+      } else {
+        setAiOpen(false);
+      }
+    }
+    window.addEventListener(OPEN_RACK_SECTION_EVENT, handleRackSectionRequest);
+    return () =>
+      window.removeEventListener(
+        OPEN_RACK_SECTION_EVENT,
+        handleRackSectionRequest,
+      );
+  }, []);
 
   // Load DB-backed project when initialProjectId is provided
   useEffect(() => {
@@ -535,6 +566,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           <div className="hidden lg:flex">
             <RightStudioRack
               isGuest={isGuest}
+              focusRequest={rackFocusRequest}
               onAskAiAboutSound={(trackName) => {
                 setContextChip(`Sound: ${trackName}`);
                 setAiOpen(true);
@@ -571,12 +603,17 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
         <Sheet open={mobileTracksOpen} onOpenChange={setMobileTracksOpen}>
           <SheetContent
             side="left"
-            className="w-[260px] max-w-[85vw] border-studio-border bg-studio-card p-0"
+            showCloseButton={false}
+            className="w-[280px] max-w-[90vw] border-studio-border bg-studio-card p-0"
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Tracks</SheetTitle>
             </SheetHeader>
-            <TrackMixerRail className="h-full w-full border-r-0 sm:w-full" />
+            <TrackMixerRail
+              touch
+              onClose={() => setMobileTracksOpen(false)}
+              className="h-full w-full border-r-0 sm:w-full"
+            />
           </SheetContent>
         </Sheet>
       </div>
@@ -585,7 +622,8 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
         <Sheet open={mobileRackOpen} onOpenChange={setMobileRackOpen}>
           <SheetContent
             side="bottom"
-            className="h-[92dvh] max-h-[92dvh] w-full max-w-none rounded-t-xl border-t border-studio-border bg-studio-card p-0"
+            showCloseButton={false}
+            className="h-[100dvh] max-h-[100dvh] w-full max-w-none rounded-none border-0 bg-studio-card p-0"
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Studio Rack</SheetTitle>
@@ -593,6 +631,8 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             <RightStudioRack
               isSheet
               isGuest={isGuest}
+              focusRequest={rackFocusRequest}
+              onClose={() => setMobileRackOpen(false)}
               onAskAiAboutSound={(trackName) => {
                 setMobileRackOpen(false);
                 setContextChip(`Sound: ${trackName}`);

@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useTheme } from 'next-themes';
-import { ChevronRight, Download, Play, Sparkles, FileMusic } from 'lucide-react';
+import { ChevronRight, Download, Play, Sparkles, FileMusic, X } from 'lucide-react';
 import {
   expandArrangementNotes,
   encodeMidiFromNotes,
@@ -37,6 +37,7 @@ import { SoundCatalogDialog } from './SoundCatalogDialog';
 import { PatchBar } from './rack/PatchBar';
 import { RackEffectsPanel } from './rack/RackEffectsPanel';
 import { SendsStrip } from './rack/SendsStrip';
+import type { RackSectionRequest } from './rack/rack-events';
 import { DrumFaceplate } from './rack/faceplate/DrumFaceplate';
 import { KeysFaceplate } from './rack/faceplate/KeysFaceplate';
 import { PlucksFaceplate } from './rack/faceplate/PlucksFaceplate';
@@ -48,6 +49,8 @@ interface RightStudioRackProps {
   onRequestExportUpgrade: () => void;
   isGuest?: boolean;
   isSheet?: boolean;
+  focusRequest?: RackSectionRequest | null;
+  onClose?: () => void;
 }
 
 const DEFAULT_RACK_WIDTH = 460;
@@ -148,7 +151,10 @@ export function RightStudioRack({
   onRequestExportUpgrade,
   isGuest = true,
   isSheet = false,
+  focusRequest = null,
+  onClose,
 }: RightStudioRackProps) {
+  const asideRef = useRef<HTMLElement | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [rackWidth, setRackWidth] = useState(DEFAULT_RACK_WIDTH);
   const [resizing, setResizing] = useState(false);
@@ -222,6 +228,25 @@ export function RightStudioRack({
       // Ignore storage write failures.
     }
   }, [collapsed, prefsLoaded]);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const timeout = window.setTimeout(() => {
+      const section = asideRef.current?.querySelector<HTMLElement>(
+        `[data-rack-section="${focusRequest.section}"]`,
+      );
+      if (!section) return;
+      const reduceMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      section.scrollIntoView({
+        behavior: reduceMotion ? 'auto' : 'smooth',
+        block: 'start',
+      });
+      section.focus({ preventScroll: true });
+    }, 80);
+    return () => window.clearTimeout(timeout);
+  }, [focusRequest]);
 
   function handleResizePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
@@ -367,10 +392,12 @@ export function RightStudioRack({
 
   return (
     <aside
+      ref={asideRef}
       aria-label="Studio rack"
+      data-rack-sheet={isSheet ? 'true' : undefined}
       className={cn(
         'relative flex flex-col border-l border-studio-border bg-studio-card',
-        isSheet ? 'h-full w-full' : 'shrink-0',
+        isSheet ? 'h-full w-full border-l-0' : 'shrink-0',
       )}
       style={!isSheet ? { width: rackWidth } : undefined}
     >
@@ -400,12 +427,7 @@ export function RightStudioRack({
         />
       )}
 
-      <div
-        className={cn(
-          'flex shrink-0 flex-col border-b border-studio-border',
-          isSheet && 'pr-9',
-        )}
-      >
+      <div className="flex shrink-0 flex-col border-b border-studio-border">
         <div className="flex items-center gap-2 px-3 py-2.5">
           <span
             aria-hidden="true"
@@ -479,13 +501,24 @@ export function RightStudioRack({
             <Button
               variant="ghost"
               size="icon"
-              className="size-7 shrink-0"
+              className="size-11 shrink-0 lg:size-7"
               onClick={() => setCollapsed(true)}
               aria-label="Collapse rack"
               title="Collapse rack"
             >
               <ChevronRight className="size-4" />
             </Button>
+          )}
+          {isSheet && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close rack"
+              title="Close rack"
+              className="grid size-11 shrink-0 place-items-center rounded-md border border-studio-border bg-studio-bg text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
           )}
         </div>
       </div>
@@ -511,7 +544,9 @@ export function RightStudioRack({
 
             <section
               aria-label="Track effects"
-              className="border-t border-studio-border px-2.5 py-3"
+              data-rack-section="effects"
+              tabIndex={-1}
+              className="scroll-mt-2 border-t border-studio-border px-2.5 py-3 outline-none"
             >
               <div className="mb-2 flex items-center gap-2 px-1">
                 <h2 className="text-[9px] font-semibold uppercase tracking-[0.16em] text-studio-muted">
@@ -534,7 +569,9 @@ export function RightStudioRack({
 
             <section
               aria-label="Sends and returns"
-              className="border-t border-studio-border px-2.5 py-3"
+              data-rack-section="sends"
+              tabIndex={-1}
+              className="scroll-mt-2 border-t border-studio-border px-2.5 py-3 outline-none"
             >
               <div className="mb-2 flex items-center gap-2 px-1">
                 <h2 className="text-[9px] font-semibold uppercase tracking-[0.16em] text-studio-muted">
@@ -640,7 +677,7 @@ export function RightStudioRack({
               {sampleLoadWarning && (
                 <p
                   role="status"
-                  className="text-[10px] leading-relaxed text-amber-400"
+                  className="text-[10px] leading-relaxed text-amber-600 dark:text-amber-400"
                 >
                   {sampleLoadWarning}
                 </p>

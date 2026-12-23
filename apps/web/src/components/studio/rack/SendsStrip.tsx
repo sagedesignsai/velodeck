@@ -140,7 +140,7 @@ export function SendsStrip({ track, sendBuses, accentVar }: SendsStripProps) {
                 aria-pressed={bus.enabled}
                 title={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
                 className={cn(
-                  'grid size-7 shrink-0 place-items-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                  'grid size-11 shrink-0 place-items-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-7',
                   bus.enabled
                     ? 'text-primary hover:text-studio-fg'
                     : 'text-studio-muted hover:text-studio-fg',

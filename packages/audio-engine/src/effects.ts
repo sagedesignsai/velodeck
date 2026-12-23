@@ -5,6 +5,7 @@ interface EffectStage {
   input: GainNode;
   output: GainNode;
   cleanup: () => void;
+  getReductionDb?: () => number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -14,7 +15,11 @@ function clamp(value: number, min: number, max: number): number {
 function createParallelStage(
   ctx: BaseAudioContext,
   mix: number,
-  buildWetPath: (input: AudioNode, output: AudioNode) => (() => void) | void,
+  buildWetPath: (
+    input: AudioNode,
+    output: AudioNode,
+    setReductionReader: (reader: () => number) => void,
+  ) => (() => void) | void,
 ): EffectStage {
   const input = ctx.createGain();
   const output = ctx.createGain();
@@ -22,19 +27,30 @@ function createParallelStage(
   const wet = ctx.createGain();
   const wetInput = ctx.createGain();
   const wetOutput = ctx.createGain();
+  let reductionReader: (() => number) | undefined;
 
   dry.gain.value = 1 - mix;
   wet.gain.value = mix;
   input.connect(dry);
   dry.connect(output);
   input.connect(wetInput);
-  const cleanupWet = buildWetPath(wetInput, wetOutput);
+  const cleanupWet = buildWetPath(wetInput, wetOutput, (reader) => {
+    reductionReader = reader;
+  });
   wetOutput.connect(wet);
   wet.connect(output);
 
   return {
     input,
     output,
+    ...(reductionReader
+      ? {
+          getReductionDb: () => {
+            const value = reductionReader?.() ?? 0;
+            return Number.isFinite(value) ? value : 0;
+          },
+        }
+      : {}),
     cleanup() {
       cleanupWet?.();
       input.disconnect();
@@ -229,7 +245,7 @@ export function createEffectStage(
   }
 
   if (effect.type === 'compressor') {
-    return createParallelStage(ctx, effect.mix, (input, output) => {
+    return createParallelStage(ctx, effect.mix, (input, output, setReductionReader) => {
       if (typeof ctx.createDynamicsCompressor !== 'function') {
         input.connect(output);
         return undefined;
@@ -245,6 +261,12 @@ export function createEffectStage(
       input.connect(compressor);
       compressor.connect(makeup);
       makeup.connect(output);
+      setReductionReader(() => {
+        const reduction = (compressor as DynamicsCompressorNode).reduction;
+        return typeof reduction === 'number' && Number.isFinite(reduction)
+          ? reduction
+          : 0;
+      });
       return () => {
         compressor.disconnect();
         makeup.disconnect();
@@ -363,6 +385,12 @@ export interface TrackEffectOptions {
   patchFx?: readonly FxNode[];
   /** Normalized 0..1 macro that adds a soft room reverb when above zero. */
   space?: number;
+  /** Reports each connected insert stage, including compressor meter readers. */
+  onEffectStage?: (
+    effect: TrackEffect,
+    effectIndex: number,
+    stage: { getReductionDb?: () => number },
+  ) => void;
 }
 
 const SPACE_REVERB_DECAY_SEC = 1.8;
@@ -430,10 +458,12 @@ export function connectTrackEffects(
     );
   }
 
-  for (const effect of effects) {
-    if (!effect.enabled) continue;
-    attach(createEffectStage(ctx, effect));
-  }
+  effects.forEach((effect, effectIndex) => {
+    if (!effect.enabled) return;
+    const stage = createEffectStage(ctx, effect);
+    attach(stage);
+    options.onEffectStage?.(effect, effectIndex, stage);
+  });
 
   current.connect(destination);
   return () => {

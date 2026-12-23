@@ -12,6 +12,46 @@ import {
   isStudioDeliveryAction,
   studioCommandRequiresApproval,
 } from './studio-agent';
+import { createDefaultSendBuses } from './studio-session';
+
+const samplerPatch = {
+  patchName: 'Layered Keys',
+  engine: 'sampler' as const,
+  sampleId: 'salamander-c4',
+  filter: { type: 'lowpass' as const, cutoffHz: 12000, resonance: 0.5 },
+  envelope: { attackMs: 5, decayMs: 500, sustain: 0.7, releaseMs: 200 },
+  zones: [
+    {
+      id: 'zone-1',
+      sampleId: 'salamander-c4',
+      rootNote: 60,
+      keyTrack: true,
+      keyRange: { low: 36, high: 84 },
+      velocityRange: { low: 1, high: 127 },
+      gain: 0.9,
+      pan: 0.15,
+      tuneSemitones: 0,
+      startSec: 0.05,
+      loop: { enabled: true, startSec: 0.2, endSec: 0.8, crossfadeMs: 40 },
+    },
+  ],
+};
+
+const sendBus = {
+  enabled: true,
+  level: 0.9,
+  pan: 0.1,
+  effect: {
+    type: 'compressor' as const,
+    enabled: true,
+    thresholdDb: -20,
+    ratio: 4,
+    attackMs: 10,
+    releaseMs: 180,
+    makeupDb: 2,
+    mix: 1,
+  },
+};
 
 const synthPatch = {
   patchName: 'Warm Bass',
@@ -98,6 +138,45 @@ describe('StudioSnapshotSchema', () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  it('accepts v3 routing, drum packs, custom patches and sends in snapshots', () => {
+    const parsed = StudioSnapshotSchema.safeParse({
+      ...snapshot,
+      tracks: [
+        {
+          ...snapshot.tracks[0],
+          sends: { a: 0.25, b: 0.1 },
+          effects: [
+            ...snapshot.tracks[0]!.effects,
+            {
+              type: 'compressor',
+              enabled: true,
+              thresholdDb: -18,
+              ratio: 4,
+              attackMs: 10,
+              releaseMs: 180,
+              makeupDb: 0,
+              mix: 1,
+            },
+          ],
+        },
+      ],
+      sendBuses: { ...createDefaultSendBuses(), a: sendBus },
+      customPatches: [
+        { id: 'custom-1', name: 'My Kit', engineId: 'drums_percussion', role: 'drums' },
+      ],
+      drumPacks: [
+        {
+          id: 'drums-trap-kit',
+          packId: 'trap',
+          packName: 'Trap',
+          name: 'Trap 808 Kit',
+          description: '808 kit',
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+  });
 });
 
 describe('StudioCommandSchema', () => {
@@ -128,6 +207,105 @@ describe('StudioCommandSchema', () => {
         padIndex: 0,
         expectedMidiNote: 36,
         decayMs: 220,
+      },
+      {
+        action: 'set_drum_pad',
+        trackId: 'trk-1',
+        padIndex: 0,
+        expectedMidiNote: 36,
+        label: '808 Kick',
+        source: {
+          kind: 'sample',
+          sampleId: 'drum-kick-amapiano',
+          tuneSemitones: -2,
+          decayMs: 320,
+          tone: 0.5,
+        },
+        level: 1.1,
+        pan: 0.1,
+        mute: false,
+        solo: false,
+        sendA: 0.2,
+        sendB: 0.1,
+      },
+      {
+        action: 'set_sampler_patch',
+        trackId: 'trk-2',
+        expectedPatch: samplerPatch,
+        samplerPatch,
+      },
+      {
+        action: 'update_sampler_zone',
+        trackId: 'trk-2',
+        zoneIndex: 0,
+        expectedZoneId: 'zone-1',
+        zone: samplerPatch.zones[0],
+      },
+      {
+        action: 'set_drum_pack',
+        trackId: 'trk-1',
+        packId: 'drums-trap-kit',
+        expectedPresetId: 'drums-trap-kit',
+      },
+      {
+        action: 'update_drum_bus',
+        trackId: 'trk-1',
+        expectedBus: {
+          drive: 0.2,
+          tone: 0.75,
+          glue: 0.2,
+          room: 0.12,
+          level: 0.9,
+          sendA: 0.1,
+          sendB: 0.06,
+        },
+        bus: {
+          drive: 0.4,
+          tone: 0.65,
+          glue: 0.35,
+          room: 0.18,
+          level: 0.95,
+          sendA: 0.2,
+          sendB: 0.15,
+        },
+      },
+      {
+        action: 'set_track_send',
+        trackId: 'trk-1',
+        bus: 'a',
+        level: 0.3,
+      },
+      {
+        action: 'update_send_bus',
+        busId: 'a',
+        expectedBus: createDefaultSendBuses().a,
+        sendBus,
+      },
+      { action: 'save_custom_patch', trackId: 'trk-1' },
+      {
+        action: 'delete_custom_patch',
+        patchId: 'custom-1',
+        expectedName: 'My Kit',
+      },
+      {
+        action: 'add_track_effect',
+        trackId: 'trk-1',
+        effectType: 'compressor',
+      },
+      {
+        action: 'add_track_effect',
+        trackId: 'trk-1',
+        effectType: 'saturation',
+      },
+      {
+        action: 'add_track_effect',
+        trackId: 'trk-1',
+        effectType: 'eq',
+      },
+      {
+        action: 'add_track_effect',
+        trackId: 'trk-1',
+        effectType: 'phaser',
       },
       { action: 'select_target', trackId: 'trk-1', clipId: 'clip-1' },
       {
@@ -185,6 +363,20 @@ describe('StudioCommandSchema', () => {
     expect(
       StudioCommandSchema.safeParse({ action: 'set_drum_pad', trackId: 'trk-1', padIndex: 0 })
         .success,
+    ).toBe(false);
+    expect(
+      StudioCommandSchema.safeParse({
+        action: 'add_track_effect',
+        trackId: 'trk-1',
+        effectType: 'bitcrusher',
+      }).success,
+    ).toBe(false);
+    expect(
+      StudioCommandSchema.safeParse({
+        action: 'set_sampler_patch',
+        trackId: 'trk-2',
+        expectedPatch: samplerPatch,
+      }).success,
     ).toBe(false);
   });
 
@@ -305,7 +497,10 @@ describe('StudioCommandResultSchema', () => {
     expect(studioCommandRequiresApproval({ action: 'delete_track' })).toBe(true);
     expect(studioCommandRequiresApproval({ action: 'delete_clip' })).toBe(true);
     expect(studioCommandRequiresApproval({ action: 'restore_checkpoint' })).toBe(true);
+    expect(studioCommandRequiresApproval({ action: 'delete_custom_patch' })).toBe(true);
     expect(studioCommandRequiresApproval({ action: 'set_track_volume' })).toBe(false);
+    expect(studioCommandRequiresApproval({ action: 'set_track_send' })).toBe(false);
+    expect(studioCommandRequiresApproval({ action: 'save_custom_patch' })).toBe(false);
     expect(
       studioCommandRequiresApproval({
         action: 'set_project_settings',
@@ -352,6 +547,36 @@ describe('StudioCommandResultSchema', () => {
     expect(describeStudioCommand({ action: 'undo_last_edit' })).toBe(
       'Undo the last Studio edit',
     );
+    expect(
+      describeStudioCommand({
+        action: 'set_track_send',
+        trackId: 't',
+        bus: 'b',
+        level: 0.4,
+      }),
+    ).toBe('Set send B to 40%');
+    expect(
+      describeStudioCommand({
+        action: 'update_send_bus',
+        busId: 'a',
+        expectedBus: sendBus,
+        sendBus,
+      }),
+    ).toBe('Update return bus A');
+    expect(
+      describeStudioCommand({
+        action: 'delete_custom_patch',
+        patchId: 'custom-1',
+        expectedName: 'My Kit',
+      }),
+    ).toBe('Delete custom patch "My Kit"');
+    expect(
+      describeStudioCommand({
+        action: 'add_track_effect',
+        trackId: 't',
+        effectType: 'compressor',
+      }),
+    ).toBe('Add a compressor effect');
   });
 });
 

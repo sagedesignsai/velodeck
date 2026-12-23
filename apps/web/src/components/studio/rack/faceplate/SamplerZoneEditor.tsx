@@ -230,7 +230,7 @@ function NumInput({
           event.currentTarget.blur();
         }
       }}
-      className="h-6 w-full min-w-0 rounded border border-studio-border/70 bg-studio-bg/70 px-0.5 text-center font-mono text-[9px] tabular-nums text-studio-fg outline-none focus:border-primary/70 disabled:opacity-40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      className="h-11 w-full min-w-0 rounded border border-studio-border/70 bg-studio-bg/70 px-0.5 text-center font-mono text-[9px] tabular-nums text-studio-fg outline-none focus:border-primary/70 disabled:opacity-40 lg:h-6 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
     />
   );
 }
@@ -508,7 +508,7 @@ function KeyboardRangeMap({
                   nudgeRange(zone, edge, event.key === 'ArrowLeft' ? -1 : 1);
                 }}
                 className={cn(
-                  'absolute inset-y-0 z-10 w-[7px] cursor-ew-resize touch-none rounded-[2px] border-0 bg-transparent p-0 focus-visible:bg-primary/50 focus-visible:outline-none',
+                  'absolute inset-y-0 z-10 w-[7px] cursor-ew-resize touch-none rounded-[2px] border-0 bg-transparent p-0 before:absolute before:-inset-x-2 before:inset-y-0 before:content-[\'\'] focus-visible:bg-primary/50 focus-visible:outline-none',
                   edge === 'low' ? 'left-0' : 'right-0',
                 )}
               >
@@ -706,7 +706,7 @@ function ZoneWaveform({
         </label>
       </div>
       {showTailWarning && (
-        <p role="status" className="text-[8px] leading-relaxed text-amber-500/90">
+        <p role="status" className="text-[8px] leading-relaxed text-amber-600 dark:text-amber-400">
           Loop out is at the sample end — leave tail room after the loop for
           crossfade playback.
         </p>
@@ -991,7 +991,7 @@ export function SamplerZoneEditor({
           disabled={zones.length >= 128}
           title="Add a sampler zone"
           accentVar={accentVar}
-          className="min-h-7 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em]"
+          className="min-h-11 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em] lg:min-h-7"
         >
           <IconPlus className="size-3" aria-hidden="true" />
           Add
@@ -1001,7 +1001,7 @@ export function SamplerZoneEditor({
           disabled={!selectedZone || zones.length >= 128}
           title="Duplicate the selected zone"
           accentVar={accentVar}
-          className="min-h-7 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em]"
+          className="min-h-11 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em] lg:min-h-7"
         >
           <IconCopy className="size-3" aria-hidden="true" />
           Dup
@@ -1015,7 +1015,7 @@ export function SamplerZoneEditor({
               : 'Delete the selected zone'
           }
           accentVar={accentVar}
-          className="min-h-7 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em]"
+          className="min-h-11 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em] lg:min-h-7"
         >
           <IconTrash className="size-3" aria-hidden="true" />
           Del
@@ -1066,7 +1066,7 @@ export function SamplerZoneEditor({
                       event.stopPropagation();
                       setSelectedZoneId(zone.id);
                     }}
-                    className="grid size-5 place-items-center rounded font-mono text-[9px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                    className="relative grid size-5 place-items-center rounded font-mono text-[9px] tabular-nums transition-colors before:absolute before:-inset-3 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:before:hidden"
                     style={{
                       color: selected ? accent : 'var(--studio-muted)',
                       backgroundColor: selected
@@ -1216,7 +1216,7 @@ export function SamplerZoneEditor({
                       event.stopPropagation();
                       toggleLoop(zone);
                     }}
-                    className="inline-grid size-5 place-items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                    className="relative inline-grid size-5 place-items-center rounded-full border transition-colors before:absolute before:-inset-3 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:before:hidden"
                     style={{
                       borderColor: loop.enabled
                         ? `color-mix(in oklch, ${accent} 55%, transparent)`
@@ -1257,7 +1257,7 @@ export function SamplerZoneEditor({
             type="button"
             aria-pressed={selected}
             onClick={() => setSelectedZoneId(zone.id)}
-            className="flex min-w-0 shrink-0 flex-col items-start rounded-md border px-2 py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            className="flex min-h-11 min-w-0 shrink-0 flex-col items-start rounded-md border px-2 py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-0"
             style={{
               borderColor: selected
                 ? `color-mix(in oklch, ${accent} 50%, transparent)`
@@ -1322,7 +1322,7 @@ export function SamplerZoneEditor({
           onClick={() => setUploadOpen(true)}
           title="Upload a sample for this zone"
           accentVar={accentVar}
-          className="min-h-8 shrink-0 gap-1 px-2 text-[9px] uppercase tracking-[0.05em] lg:min-h-7"
+          className="min-h-11 shrink-0 gap-1 px-2 text-[9px] uppercase tracking-[0.05em] lg:min-h-7"
         >
           <IconUpload className="size-3" aria-hidden="true" />
           Upload

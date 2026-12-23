@@ -346,7 +346,7 @@ function DrumPackSelector({
                 })
               }
               className={cn(
-                'min-h-8 truncate rounded-md border px-1 py-1 text-[8.5px] font-semibold uppercase tracking-[0.04em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7',
+                'min-h-11 truncate rounded-md border px-1 py-1 text-[8.5px] font-semibold uppercase tracking-[0.04em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-7',
                 active
                   ? 'text-studio-fg'
                   : 'border-studio-border bg-studio-bg/50 text-studio-muted hover:text-studio-fg',
@@ -491,7 +491,7 @@ function PadEditor({
             title={`Audition ${pad.label}`}
             ariaLabel={`Audition ${pad.label}`}
             accentVar={accentVar}
-            className="min-h-7 w-7 px-0"
+            className="min-h-11 w-11 px-0 lg:min-h-7 lg:w-7"
           >
             <IconPlayerPlay className="size-3" aria-hidden="true" />
           </FaceplateButton>
@@ -533,7 +533,7 @@ function PadEditor({
               onClick={() => setUploadOpen(true)}
               title="Upload a sample for this pad"
               accentVar={accentVar}
-              className="min-h-8 shrink-0 gap-1 px-2 text-[9px] uppercase tracking-[0.05em] lg:min-h-7"
+              className="min-h-11 shrink-0 gap-1 px-2 text-[9px] uppercase tracking-[0.05em] lg:min-h-7"
             >
               <IconUpload className="size-3" aria-hidden="true" />
               Upload
@@ -811,7 +811,7 @@ function MiniMixerRange({
           onEditEnd();
         }
       }}
-      className="h-4 w-full min-w-0 cursor-ew-resize"
+      className="h-11 w-full min-w-0 cursor-ew-resize lg:h-4"
     />
   );
 }

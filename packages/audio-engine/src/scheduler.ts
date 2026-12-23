@@ -91,6 +91,7 @@ export class TransportScheduler {
   private playbackBars = 4;
   private tracks: PlayableTrack[] = [];
   private trackOutputs = new Map<string, AudioNode>();
+  private trackEffectMeters = new Map<string, Map<number, () => number>>();
   private trackEffectCleanups: Array<() => void> = [];
   private synthNoteState = new Map<string, SynthNoteGlideState>();
   private sendBuses: SendBuses = createDefaultSendBuses();
@@ -142,6 +143,15 @@ export class TransportScheduler {
     if (!analyser) return 0;
     analyser.getFloatTimeDomainData(this.trackLevelBuffer);
     return this.computeMeterLevel(this.trackLevelBuffer);
+  }
+
+  /** Real-time gain reduction in dB for an active compressor insert (0 idle). */
+  public getTrackEffectReduction(trackId: string, effectIndex: number): number {
+    const reader = this.trackEffectMeters.get(trackId)?.get(effectIndex);
+    if (!reader) return 0;
+    const reduction = reader();
+    if (!Number.isFinite(reduction)) return 0;
+    return Math.max(-60, Math.min(0, reduction));
   }
 
   private computeMeterLevel(samples: Float32Array): number {
@@ -543,13 +553,27 @@ export class TransportScheduler {
         ? undefined
         : track.synthPatch?.macros.space ??
           track.samplerPatch?.macros.space;
+    const effectMeters = new Map<number, () => number>();
     const cleanup = connectTrackEffects(
       this.ctx,
       analyser,
       postFx,
       track.effects,
-      { patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx, space },
+      {
+        patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx,
+        space,
+        onEffectStage: (_effect, effectIndex, stage) => {
+          if (stage.getReductionDb) {
+            effectMeters.set(effectIndex, stage.getReductionDb);
+          }
+        },
+      },
     );
+    if (effectMeters.size > 0) {
+      this.trackEffectMeters.set(track.id, effectMeters);
+    } else {
+      this.trackEffectMeters.delete(track.id);
+    }
     postFx.connect(this.masterGain);
     const sendNodes: AudioNode[] = [];
     for (const busId of ['a', 'b'] as const) {
@@ -594,6 +618,7 @@ export class TransportScheduler {
     if (sendGraph) cleanups.unshift(sendGraph.cleanup);
     this.trackOutputs.clear();
     this.trackAnalysers.clear();
+    this.trackEffectMeters.clear();
     const run = () => {
       for (const cleanup of cleanups) cleanup();
     };

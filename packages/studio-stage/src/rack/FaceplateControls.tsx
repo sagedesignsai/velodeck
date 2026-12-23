@@ -280,12 +280,13 @@ export function FaceplateKnob({
           role="slider"
           tabIndex={disabled ? -1 : 0}
           aria-label={ariaLabel ?? label}
+          aria-orientation="vertical"
           aria-valuemin={min}
           aria-valuemax={max}
           aria-valuenow={value}
           aria-valuetext={display}
           aria-disabled={disabled}
-          className="absolute inset-0 cursor-ns-resize rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+          className="absolute inset-0 cursor-ns-resize rounded-full outline-none before:absolute before:-inset-1.5 before:content-[''] focus-visible:ring-2 focus-visible:ring-primary/70"
           style={{ touchAction: 'none' }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -418,7 +419,7 @@ export function FaceplateSlider({
             onEditEnd?.();
           }
         }}
-        className="h-5 w-full cursor-ew-resize rounded-full"
+        className="h-11 w-full cursor-ew-resize rounded-full lg:h-5"
       />
     </label>
   );
@@ -560,12 +561,13 @@ export function FaceplateFader({
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-label={ariaLabel ?? label}
+        aria-orientation="vertical"
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
         aria-valuetext={display}
         aria-disabled={disabled}
-        className="relative w-7 cursor-ns-resize rounded-md border border-studio-border bg-studio-bg/70 outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+        className="relative w-7 cursor-ns-resize rounded-md border border-studio-border bg-studio-bg/70 outline-none before:absolute before:inset-x-[-8px] before:inset-y-0 before:content-[''] focus-visible:ring-2 focus-visible:ring-primary/70"
         style={{ height, touchAction: 'none' }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -652,7 +654,7 @@ export function FaceplateSelect<T extends string>({
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.value as T)}
-        className="min-h-8 w-full min-w-0 rounded-md border border-studio-border bg-studio-bg/70 px-1.5 text-[10px] font-medium text-studio-fg outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-45 lg:min-h-7"
+        className="min-h-11 w-full min-w-0 rounded-md border border-studio-border bg-studio-bg/70 px-1.5 text-[10px] font-medium text-studio-fg outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-45 lg:min-h-7"
         style={{ borderColor: `color-mix(in oklch, ${accent} 22%, var(--studio-border))` }}
       >
         {options.map((option) => (
@@ -711,7 +713,7 @@ export function FaceplateSegmented<T extends string>({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={[
-              'min-h-7 flex-1 truncate rounded px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-40',
+              'min-h-11 flex-1 truncate rounded px-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-40 lg:min-h-7',
               active
                 ? 'text-studio-fg'
                 : 'text-studio-muted hover:text-studio-fg',
@@ -761,7 +763,7 @@ export function FaceplateToggle({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={[
-        'inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-[9px] font-semibold uppercase tracking-[0.08em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-40 lg:min-h-7',
+        'inline-flex min-h-11 items-center gap-1.5 rounded-md border px-2 text-[9px] font-semibold uppercase tracking-[0.08em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-40 lg:min-h-7',
         checked
           ? 'text-studio-fg'
           : 'border-studio-border bg-studio-bg/60 text-studio-muted hover:text-studio-fg',
@@ -877,7 +879,7 @@ export function FaceplateButton({
       aria-label={ariaLabel}
       aria-pressed={ariaPressed}
       className={[
-        'inline-flex min-h-8 items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-35 lg:min-h-7',
+        'inline-flex min-h-11 items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-35 lg:min-h-7',
         active
           ? 'text-studio-fg'
           : 'border-studio-border bg-studio-bg/60 text-studio-muted hover:border-studio-border hover:bg-studio-elevated/70 hover:text-studio-fg',

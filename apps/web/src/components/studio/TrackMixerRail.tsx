@@ -1,8 +1,23 @@
 'use client';
 
 import { useState } from 'react';
-import { Copy, Drum, MoreHorizontal, Music, Piano, Plus, Trash2, Waves } from 'lucide-react';
-import type { TrackRole } from '@velodeck/shared';
+import {
+  Copy,
+  Drum,
+  MoreHorizontal,
+  Music,
+  Piano,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  Waves,
+  X,
+} from 'lucide-react';
+import {
+  getSoundEngine,
+  resolveTrackSound,
+  type TrackRole,
+} from '@velodeck/shared';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -28,6 +43,7 @@ import {
   getDraggedSound,
   isSoundCompatibleWithRole,
 } from './sound-drag';
+import { requestRackSection } from './rack/rack-events';
 import { TRACK_COLOR_MAP } from './track-colors';
 
 const ADDABLE_TRACK_ROLES: TrackRole[] = ['drums', 'bass', 'chords', 'melody'];
@@ -45,7 +61,15 @@ function TrackRoleIcon({ role }: { role: TrackRole }) {
   }
 }
 
-export function TrackMixerRail({ className }: { className?: string } = {}) {
+export function TrackMixerRail({
+  className,
+  touch = false,
+  onClose,
+}: {
+  className?: string;
+  touch?: boolean;
+  onClose?: () => void;
+} = {}) {
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const addTrack = useStudioStore((s) => s.addTrack);
@@ -75,22 +99,48 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
   return (
     <aside
       aria-label="Track mixer"
+      data-touch-sheet={touch ? 'true' : undefined}
       className={cn(
         'flex w-[188px] shrink-0 flex-col border-r border-studio-border bg-studio-card select-none sm:w-[210px]',
         className,
       )}
     >
-      <div className="flex h-7 items-center justify-between border-b border-studio-border px-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+      <div
+        className={cn(
+          'flex items-center justify-between border-b border-studio-border text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted',
+          touch ? 'h-12 gap-2 px-3' : 'h-7 px-2.5',
+        )}
+      >
         <span>Tracks</span>
-        <span className="font-mono tracking-normal">
-          {String(tracks.length).padStart(2, '0')} · M / S
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono tracking-normal">
+            {String(tracks.length).padStart(2, '0')} · M / S
+          </span>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close track mixer"
+              title="Close track mixer"
+              className="grid size-11 place-items-center rounded-md border border-studio-border bg-studio-bg text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-1 flex-col divide-y divide-studio-border overflow-y-auto">
         {tracks.map((track, index) => {
           const color = TRACK_COLOR_MAP[track.role];
           const isSelected = track.id === selectedTrackId;
+          const sound = resolveTrackSound(track);
+          const engine = getSoundEngine(sound.engineId);
+          const effects = track.effects ?? [];
+          const effectCount = effects.length;
+          const enabledEffectCount = effects.filter((effect) => effect.enabled).length;
+          const sendA = track.sends?.a ?? 0;
+          const sendB = track.sends?.b ?? 0;
 
           return (
             <ContextMenu key={track.id}>
@@ -126,7 +176,10 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
                       applySoundPreset(track.id, sound);
                     }}
                     className={cn(
-                      'relative flex h-[64px] cursor-pointer flex-col justify-between px-2.5 py-2 transition-colors',
+                      'relative flex cursor-pointer flex-col justify-between transition-colors',
+                      touch
+                        ? 'min-h-[88px] px-2.5 py-2'
+                        : 'h-[64px] px-2.5 py-1.5',
                       isSelected ? 'bg-studio-elevated' : 'hover:bg-studio-elevated/50',
                       dragOverTrackId === track.id &&
                         'bg-primary/10 ring-1 ring-inset ring-primary/70',
@@ -165,7 +218,10 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         aria-label={`Actions for ${track.name}`}
-                        className="grid size-6 place-items-center rounded-md text-studio-muted hover:bg-studio-bg hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                        className={cn(
+                          'grid shrink-0 place-items-center rounded-md text-studio-muted hover:bg-studio-bg hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                          touch ? 'size-9' : 'size-6',
+                        )}
                         onClick={(event) => event.stopPropagation()}
                       >
                         <MoreHorizontal className="size-3.5" />
@@ -206,7 +262,10 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
                         toggleMute(track.id);
                       }}
                       className={cn(
-                        'rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                        'rounded-md font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                        touch
+                          ? 'min-h-9 min-w-9 px-2 text-[11px]'
+                          : 'px-1.5 py-0.5 text-[10px]',
                         track.muted
                           ? 'bg-muted text-muted-foreground'
                           : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
@@ -224,7 +283,10 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
                         toggleSolo(track.id);
                       }}
                       className={cn(
-                        'rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                        'rounded-md font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                        touch
+                          ? 'min-h-9 min-w-9 px-2 text-[11px]'
+                          : 'px-1.5 py-0.5 text-[10px]',
                         track.solo
                           ? 'bg-primary text-primary-foreground'
                           : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
@@ -233,6 +295,42 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
                       S
                     </button>
                   </div>
+                </div>
+
+                <div className="flex min-w-0 items-center gap-1 pl-1 text-[8px] leading-none">
+                  <span
+                    className={cn(
+                      'shrink-0 rounded-sm border border-studio-border/70 bg-studio-bg/55 px-1 py-[1px] font-mono text-[7px] font-semibold uppercase tracking-[0.06em]',
+                      engine?.accentClass ?? 'text-studio-muted',
+                    )}
+                    title={sound.engineName}
+                  >
+                    {engine?.shortName ?? sound.engineId}
+                  </span>
+                  <span
+                    className="min-w-0 flex-1 truncate text-studio-muted"
+                    title={`${sound.presetName}${sound.isCustom ? ' (Custom)' : ''}`}
+                  >
+                    {sound.presetName}
+                  </span>
+                  {(sendA > 0.001 || sendB > 0.001) && (
+                    <span
+                      className="flex shrink-0 items-center gap-0.5 font-mono text-[7px] text-studio-muted"
+                      title={`Sends: A ${Math.round(sendA * 100)}% · B ${Math.round(sendB * 100)}%`}
+                    >
+                      {sendA > 0.001 && <span>A</span>}
+                      {sendB > 0.001 && <span>B</span>}
+                    </span>
+                  )}
+                  <span
+                    className={cn(
+                      'shrink-0 font-mono text-[7px] tabular-nums',
+                      effectCount > 0 ? 'text-studio-fg/70' : 'text-studio-muted/55',
+                    )}
+                    title={`${enabledEffectCount} of ${effectCount} insert effects active`}
+                  >
+                    {effectCount > 0 ? `${enabledEffectCount}/${effectCount} FX` : 'FX'}
+                  </span>
                 </div>
 
                 <div
@@ -354,9 +452,23 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
       </div>
 
       <div className="shrink-0 border-t border-studio-border bg-studio-bg/35 p-2">
-        <div className="mb-1 flex items-center justify-between text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+        <div className="mb-1 flex items-center justify-between gap-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
           <span>Returns</span>
-          <span className="font-mono text-[8px] tracking-normal">A / B</span>
+          <div className="flex items-center gap-1">
+            <span className="font-mono text-[8px] tracking-normal">A / B</span>
+            <button
+              type="button"
+              onClick={() => requestRackSection('sends')}
+              aria-label="Edit sends and returns in rack"
+              title="Edit sends & returns in rack"
+              className={cn(
+                'grid shrink-0 place-items-center rounded border border-studio-border bg-studio-bg text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                touch ? 'size-10' : 'size-5',
+              )}
+            >
+              <SlidersHorizontal className="size-3" aria-hidden="true" />
+            </button>
+          </div>
         </div>
         {(['a', 'b'] as const).map((busId) => {
           const bus = sendBuses[busId];
@@ -369,9 +481,18 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
               >
                 {busId.toUpperCase()}
               </span>
-              <span className="w-11 shrink-0 truncate text-[9px] text-studio-muted">
+              <button
+                type="button"
+                onClick={() => requestRackSection('sends')}
+                aria-label={`Edit ${definition.name} return in rack`}
+                title={`Edit ${definition.name} return in rack`}
+                className={cn(
+                  'shrink-0 truncate text-left text-[9px] text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                  touch ? 'min-h-9 w-12' : 'w-11',
+                )}
+              >
                 {definition.name}
-              </span>
+              </button>
               <div className="min-w-0 flex-1">
                 <Slider
                   value={[Math.round(bus.level * 100)]}
@@ -399,7 +520,8 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
                 aria-label={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
                 title={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
                 className={cn(
-                  'w-7 shrink-0 rounded px-1 py-0.5 font-mono text-[7px] font-bold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                  'shrink-0 rounded px-1 py-0.5 font-mono font-bold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                  touch ? 'min-h-9 min-w-10 text-[8px]' : 'w-7 text-[7px]',
                   bus.enabled
                     ? 'bg-primary/15 text-primary'
                     : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
@@ -427,7 +549,12 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
                 <span className="w-3 shrink-0 font-mono text-[9px] font-bold text-studio-muted">
                   {busId.toUpperCase()}
                 </span>
-                <span className="w-11 shrink-0 truncate text-[9px] text-studio-muted">
+                <span
+                  className={cn(
+                    'shrink-0 truncate text-[9px] text-studio-muted',
+                    touch ? 'w-12' : 'w-11',
+                  )}
+                >
                   {definition.name}
                 </span>
                 <div className="min-w-0 flex-1">

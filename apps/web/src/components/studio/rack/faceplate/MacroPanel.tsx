@@ -80,7 +80,7 @@ export function MacroPanel({
           onClick={resetMacros}
           disabled={macrosAreDefault}
           title="Reset all macros"
-          className="min-h-7 rounded px-1.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-35"
+          className="min-h-11 rounded px-1.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-35 lg:min-h-7"
         >
           Reset
         </button>
