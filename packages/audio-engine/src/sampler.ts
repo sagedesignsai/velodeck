@@ -116,9 +116,13 @@ export function triggerSamplerNote(
     zone.startSec,
     Math.max(0, bufferDuration - 1 / bufferRate),
   );
-  const rate = zone.keyTrack
-    ? Math.pow(2, (midiNote + tuneSemitones + zone.tuneSemitones - zone.rootNote) / 12)
-    : 1;
+  const rate = Math.pow(
+    2,
+    (tuneSemitones +
+      zone.tuneSemitones +
+      (zone.keyTrack ? midiNote - zone.rootNote : 0)) /
+      12,
+  );
 
   const filter = ctx.createBiquadFilter();
   filter.type = patch.filter.type;

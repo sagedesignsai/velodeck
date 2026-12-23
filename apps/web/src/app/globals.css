@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @source "../../../../packages/ui/src";
+@source "../../../../packages/studio-stage/src";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -300,4 +301,37 @@
       opacity: 0.55;
     }
   }
+}
+
+
+/* Instrument faceplate surfaces for the right rack */
+.rack-faceplate {
+  background:
+    radial-gradient(
+      120% 80% at 50% -10%,
+      color-mix(in oklch, var(--rack-accent, var(--primary)) 7%, transparent),
+      transparent 62%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--studio-fg) 4%, var(--studio-card)),
+      var(--studio-card) 32%,
+      color-mix(in oklch, var(--studio-bg) 35%, var(--studio-card))
+    );
+}
+
+.rack-display {
+  background: color-mix(in oklch, var(--studio-bg) 82%, #000 5%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, var(--studio-fg) 6%, transparent),
+    inset 0 0 18px color-mix(in oklch, #000 16%, transparent);
+}
+
+.rack-brushed {
+  background-image: repeating-linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--studio-fg) 3%, transparent) 0px,
+    transparent 1px,
+    transparent 4px
+  );
 }

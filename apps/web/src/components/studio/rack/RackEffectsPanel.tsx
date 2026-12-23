@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   IconArrowDown,
   IconArrowUp,
-  IconChevronDown,
   IconGripVertical,
   IconPlus,
   IconPower,
@@ -12,11 +11,11 @@ import {
 } from '@tabler/icons-react';
 import type { TrackEffect } from '@velodeck/shared';
 import {
+  FaceplateKnob,
+  FaceplateSegmented,
   RackEffectScope,
   RackFilterCurve,
-  RackKnobBank,
 } from '@velodeck/studio-stage';
-import { Button } from '@velodeck/ui/components/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,7 +55,7 @@ function EffectScope({
         resonance={effect.resonance}
         accentVar={accentVar}
         themeKey={themeKey}
-        height={64}
+        height={62}
         ariaLabel="Filter effect response curve"
       />
     );
@@ -136,7 +135,6 @@ export function RackEffectsPanel({
   accentVar,
   themeKey,
 }: RackEffectsPanelProps) {
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(0);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const dragRef = useRef<{ from: number; over: number; pointerId: number } | null>(
@@ -150,12 +148,6 @@ export function RackEffectsPanel({
   const endEditHistory = useStudioStore((state) => state.endEditHistory);
 
   useEffect(() => {
-    if (expandedIndex !== null && expandedIndex >= effects.length) {
-      setExpandedIndex(effects.length > 0 ? effects.length - 1 : null);
-    }
-  }, [effects.length, expandedIndex]);
-
-  useEffect(() => {
     if (dragIndex !== null && dragIndex >= effects.length) {
       setDragIndex(null);
       setOverIndex(null);
@@ -165,17 +157,11 @@ export function RackEffectsPanel({
 
   function addEffect(type: EffectType) {
     addTrackEffect(trackId, type);
-    setExpandedIndex(effects.length);
   }
 
   function moveEffect(index: number, offset: -1 | 1) {
     const target = index + offset;
     if (target < 0 || target >= effects.length) return;
-    if (expandedIndex === index) {
-      setExpandedIndex(target);
-    } else if (expandedIndex === target) {
-      setExpandedIndex(index);
-    }
     moveTrackEffect(trackId, index, target);
   }
 
@@ -187,46 +173,36 @@ export function RackEffectsPanel({
     if (!drag || !commit) return;
     const { from, over } = drag;
     if (from === over || over < 0 || over >= effects.length) return;
-    if (expandedIndex === from) {
-      setExpandedIndex(over);
-    } else if (expandedIndex !== null) {
-      if (from < over && expandedIndex > from && expandedIndex <= over) {
-        setExpandedIndex(expandedIndex - 1);
-      } else if (from > over && expandedIndex >= over && expandedIndex < from) {
-        setExpandedIndex(expandedIndex + 1);
-      }
-    }
     moveTrackEffect(trackId, from, over);
   }
 
   return (
     <section aria-label="Track effects" className="flex flex-col gap-2">
       {effects.length > 0 && (
-        <ol className="flex flex-col gap-1.5">
+        <ol className="flex flex-col gap-2">
           {effects.map((effect, index) => {
             const definition = getEffectDefinition(effect.type);
-            const expanded = expandedIndex === index;
             const knobs = buildEffectKnobs(effect).filter((knob) => knob.id !== 'mix');
-            const columns = knobs.length === 4 ? 2 : Math.max(2, knobs.length);
             const dragging = dragIndex === index;
-            const dropTarget = dragIndex !== null && overIndex === index && !dragging;
+            const dropTarget =
+              dragIndex !== null && overIndex === index && !dragging;
             return (
               <li
                 key={`${effect.type}-${index}`}
                 data-effect-index={index}
                 className={cn(
-                  'border border-studio-border bg-studio-bg transition-colors',
+                  'overflow-hidden rounded-md border border-studio-border bg-studio-bg/55 transition-colors',
                   effect.enabled ? '' : 'opacity-60',
-                  dragging && 'opacity-50',
+                  dragging && 'opacity-45',
                   dropTarget && 'border-primary/70 ring-1 ring-primary/50',
                 )}
               >
-                <div className="flex items-center gap-0.5 px-1 py-1.5">
+                <div className="flex items-center gap-0.5 border-b border-studio-border/55 px-1.5 py-1">
                   <button
                     type="button"
                     aria-label={`Drag ${definition.name} to reorder`}
                     title="Drag to reorder"
-                    className="grid size-10 shrink-0 cursor-grab place-items-center rounded text-studio-muted hover:text-studio-fg active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-5"
+                    className="grid size-8 shrink-0 cursor-grab place-items-center rounded text-studio-muted hover:text-studio-fg active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6"
                     style={{ touchAction: 'none' }}
                     onPointerDown={(event) => {
                       if (event.button !== 0 && event.pointerType === 'mouse') return;
@@ -250,7 +226,11 @@ export function RackEffectsPanel({
                       const row = element?.closest<HTMLElement>('[data-effect-index]');
                       if (!row) return;
                       const target = Number(row.dataset.effectIndex);
-                      if (!Number.isInteger(target) || target < 0 || target >= effects.length) {
+                      if (
+                        !Number.isInteger(target) ||
+                        target < 0 ||
+                        target >= effects.length
+                      ) {
                         return;
                       }
                       if (drag.over !== target) {
@@ -280,180 +260,140 @@ export function RackEffectsPanel({
                     <IconGripVertical className="size-3.5" aria-hidden="true" />
                   </button>
 
-                  <Button
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="icon-xs"
                     onClick={() =>
-                      updateTrackEffect(trackId, index, { enabled: !effect.enabled })
+                      updateTrackEffect(trackId, index, {
+                        enabled: !effect.enabled,
+                      })
                     }
                     aria-label={`${effect.enabled ? 'Disable' : 'Enable'} ${definition.name}`}
                     aria-pressed={effect.enabled}
-                    title={`${effect.enabled ? 'Disable' : 'Enable'} ${definition.name}`}
+                    title={`${effect.enabled ? 'Bypass' : 'Enable'} ${definition.name}`}
                     className={cn(
-                      'size-10 lg:size-6',
-                      effect.enabled ? 'text-primary' : 'text-studio-muted',
+                      'grid size-8 shrink-0 place-items-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6',
+                      effect.enabled
+                        ? 'text-primary'
+                        : 'text-studio-muted hover:text-studio-fg',
                     )}
                   >
                     <IconPower className="size-3.5" aria-hidden="true" />
-                  </Button>
+                  </button>
+
+                  <div className="min-w-0 flex-1 px-1">
+                    <p className="truncate text-[11px] font-semibold leading-tight text-studio-fg">
+                      {definition.name}
+                    </p>
+                    <p className="truncate font-mono text-[8px] leading-tight text-studio-muted">
+                      {effectSummary(effect)}
+                    </p>
+                  </div>
 
                   <button
                     type="button"
-                    onClick={() => setExpandedIndex(expanded ? null : index)}
-                    aria-expanded={expanded}
-                    className="flex min-h-10 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-0"
-                  >
-                    <span className="flex w-full items-center gap-1.5">
-                      <span className="truncate text-[11px] font-semibold text-studio-fg">
-                        {definition.name}
-                      </span>
-                      <IconChevronDown
-                        className={cn(
-                          'ml-auto size-3.5 shrink-0 text-studio-muted transition-transform',
-                          expanded && 'rotate-180',
-                        )}
-                        aria-hidden="true"
-                      />
-                    </span>
-                    <span className="truncate font-mono text-[9px] text-studio-muted">
-                      {effectSummary(effect)}
-                    </span>
-                  </button>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
                     disabled={index === 0}
                     onClick={() => moveEffect(index, -1)}
                     aria-label={`Move ${definition.name} earlier`}
                     title="Move earlier"
-                    className="size-10 lg:size-6"
+                    className="grid size-8 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-25 lg:size-6"
                   >
                     <IconArrowUp className="size-3.5" aria-hidden="true" />
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="icon-xs"
                     disabled={index === effects.length - 1}
                     onClick={() => moveEffect(index, 1)}
                     aria-label={`Move ${definition.name} later`}
                     title="Move later"
-                    className="size-10 lg:size-6"
+                    className="grid size-8 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-25 lg:size-6"
                   >
                     <IconArrowDown className="size-3.5" aria-hidden="true" />
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => {
-                      removeTrackEffect(trackId, index);
-                      setExpandedIndex((current) => {
-                        if (current === null) return null;
-                        if (current === index) return null;
-                        return current > index ? current - 1 : current;
-                      });
-                    }}
+                    onClick={() => removeTrackEffect(trackId, index)}
                     aria-label={`Remove ${definition.name}`}
                     title="Remove effect"
-                    className="size-10 text-studio-muted hover:text-destructive lg:size-6"
+                    className="grid size-8 shrink-0 place-items-center rounded text-studio-muted transition-colors hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-6"
                   >
                     <IconTrash className="size-3.5" aria-hidden="true" />
-                  </Button>
+                  </button>
                 </div>
 
-                <div className="flex items-center gap-2 border-t border-studio-border/60 px-2 py-1.5">
-                  <span className="w-7 shrink-0 text-[9px] font-semibold uppercase tracking-wide text-studio-muted">
-                    Mix
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={effect.mix}
-                    aria-label={`${definition.name} mix`}
-                    onChange={(event) =>
-                      updateTrackEffect(trackId, index, {
-                        mix: Number(event.currentTarget.value),
-                      })
-                    }
-                    onPointerDown={() => beginEditHistory()}
-                    onPointerUp={() => endEditHistory()}
-                    onPointerCancel={() => endEditHistory()}
-                    onLostPointerCapture={() => endEditHistory()}
-                    className="h-8 min-w-0 flex-1 accent-[var(--primary)] lg:h-4"
-                  />
-                  <span className="w-8 shrink-0 text-right font-mono text-[9px] text-studio-muted">
-                    {formatPercent(effect.mix)}
-                  </span>
-                </div>
-
-                {expanded && (
-                  <div className="flex flex-col gap-2 border-t border-studio-border px-2.5 py-2.5">
-                    {definition.type === 'filter' && effect.type === 'filter' && (
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[10px] font-medium text-studio-muted">
-                          Mode
-                        </span>
-                        <div className="grid grid-cols-3 gap-1">
-                          {(['lowpass', 'highpass', 'bandpass'] as const).map((mode) => {
-                            const active = effect.mode === mode;
-                            return (
-                              <button
-                                key={mode}
-                                type="button"
-                                aria-pressed={active}
-                                onClick={() =>
-                                  updateTrackEffect(trackId, index, {
-                                    mode,
-                                  } as unknown as Partial<Omit<TrackEffect, 'type'>>)
-                                }
-                                className={cn(
-                                  'border px-2 py-1 text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
-                                  active
-                                    ? 'border-primary/70 bg-studio-elevated text-studio-fg'
-                                    : 'border-studio-border bg-studio-bg text-studio-muted hover:text-studio-fg',
-                                )}
-                              >
-                                {mode === 'lowpass'
-                                  ? 'Low-pass'
-                                  : mode === 'highpass'
-                                    ? 'High-pass'
-                                    : 'Band-pass'}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                <div className="flex items-start gap-2 px-2.5 py-2.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    {effect.type === 'filter' && (
+                      <FaceplateSegmented
+                        options={[
+                          { value: 'lowpass', label: 'LP', title: 'Low-pass' },
+                          { value: 'highpass', label: 'HP', title: 'High-pass' },
+                          { value: 'bandpass', label: 'BP', title: 'Band-pass' },
+                        ]}
+                        value={effect.mode}
+                        onChange={(mode) =>
+                          updateTrackEffect(trackId, index, {
+                            mode,
+                          } as unknown as Partial<Omit<TrackEffect, 'type'>>)
+                        }
+                        accentVar={accentVar}
+                        ariaLabel="Filter effect mode"
+                        className="max-w-[150px]"
+                      />
                     )}
-
                     <EffectScope
                       effect={effect}
                       accentVar={accentVar}
                       themeKey={themeKey}
                     />
+                  </div>
 
-                    {knobs.length > 0 && (
-                      <RackKnobBank
-                        knobs={knobs}
-                        columns={columns}
+                  <div className="flex shrink-0 flex-wrap items-start justify-end gap-0.5">
+                    {knobs.map((knob) => (
+                      <FaceplateKnob
+                        key={knob.id}
+                        label={knob.label}
+                        value={knob.value}
+                        min={knob.min}
+                        max={knob.max}
+                        step={knob.step}
+                        defaultValue={knob.defaultValue}
+                        format={knob.format}
+                        curve={knob.curve}
+                        size={40}
                         accentVar={accentVar}
-                        themeKey={themeKey}
-                        onChange={(id, value) =>
+                        ariaLabel={`${definition.name} ${knob.label}`}
+                        onChange={(value) =>
                           updateTrackEffect(trackId, index, {
-                            [id]: value,
+                            [knob.id]: value,
                           } as Partial<Omit<TrackEffect, 'type'>>)
                         }
                         onEditStart={() => beginEditHistory()}
                         onEditEnd={() => endEditHistory()}
                       />
-                    )}
+                    ))}
+                    <div
+                      aria-hidden="true"
+                      className="mx-0.5 h-9 w-px self-center bg-studio-border/60"
+                    />
+                    <FaceplateKnob
+                      label="Mix"
+                      value={effect.mix}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      defaultValue={definition.defaults.mix}
+                      format={formatPercent}
+                      size={40}
+                      accentVar={accentVar}
+                      ariaLabel={`${definition.name} mix`}
+                      onChange={(mix) =>
+                        updateTrackEffect(trackId, index, { mix })
+                      }
+                      onEditStart={() => beginEditHistory()}
+                      onEditEnd={() => endEditHistory()}
+                    />
                   </div>
-                )}
+                </div>
               </li>
             );
           })}
@@ -463,18 +403,20 @@ export function RackEffectsPanel({
       <DropdownMenu>
         <DropdownMenuTrigger
           className={cn(
-            'flex h-9 w-full items-center justify-center gap-1.5 border border-dashed border-studio-border bg-transparent px-2 text-[11px] font-medium text-studio-muted transition-colors hover:border-primary/50 hover:bg-studio-elevated hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+            'flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-studio-border bg-transparent px-2 text-[11px] font-medium text-studio-muted transition-colors hover:border-primary/50 hover:bg-studio-elevated hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
             effects.length === 0 && 'h-12',
           )}
           aria-label="Add a track effect"
         >
           <IconPlus className="size-3.5" aria-hidden="true" />
-          {effects.length === 0 ? 'Add an effect to shape this track' : 'Add effect'}
+          {effects.length === 0
+            ? 'Add an effect to shape this track'
+            : 'Add effect'}
         </DropdownMenuTrigger>
         <DropdownMenuContent
           side="left"
           align="start"
-          className="w-52 border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl"
+          className="w-56 border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl"
         >
           {EFFECT_DEFINITIONS.map((definition) => (
             <DropdownMenuItem

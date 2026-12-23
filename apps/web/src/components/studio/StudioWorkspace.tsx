@@ -169,6 +169,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           musicalKey: data.project.musicalKey,
           scale: data.project.scale,
           tracks: loadedTracks,
+          customPatches: data.studioState?.customPatches ?? [],
           isSandbox: false,
         });
         setChatSessionId(data.chatSession?.id ?? `velodeck:${data.project.id}`);
@@ -336,6 +337,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             effects: t.effects,
             scaleOverride: t.scaleOverride,
           })),
+          customPatches: state.customPatches,
         }),
       });
 

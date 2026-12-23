@@ -68,7 +68,7 @@ export async function POST(req: Request) {
       ...(starter
         ? {
             studioState: {
-              version: 1 as const,
+              version: 2 as const,
               tracks: starter.tracks,
             },
           }

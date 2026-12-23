@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { StudioTrackStateSchema } from '@velodeck/shared';
+import { StudioPatchSchema, StudioTrackStateSchema } from '@velodeck/shared';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
 import { projects } from '@/db/schema';
@@ -12,6 +12,7 @@ const SaveStudioSchema = z.object({
   musicalKey: z.string().min(1).max(8),
   scale: z.string().min(1).max(32),
   tracks: z.array(StudioTrackStateSchema).max(64),
+  customPatches: z.array(StudioPatchSchema).max(128).optional(),
 });
 
 export async function POST(
@@ -43,7 +44,7 @@ export async function POST(
     return Response.json({ error: 'Project not found' }, { status: 404 });
   }
 
-  const { title, bpm, loopBars, musicalKey, scale, tracks } = parsed.data;
+  const { title, bpm, loopBars, musicalKey, scale, tracks, customPatches } = parsed.data;
 
   await db
     .update(projects)
@@ -53,7 +54,11 @@ export async function POST(
       loopBars,
       musicalKey,
       scale,
-      studioState: { version: 1, tracks },
+      studioState: {
+        version: 2 as const,
+        tracks,
+        customPatches: customPatches ?? [],
+      },
       updatedAt: new Date(),
     })
     .where(eq(projects.id, id));

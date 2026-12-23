@@ -117,12 +117,14 @@ const MACROS = {
     { key: 'cutoff', label: 'Tone', hint: 'Darken or brighten the instrument' },
     { key: 'punch', label: 'Dynamics', hint: 'Soften or tighten the attack' },
     { key: 'decay', label: 'Decay', hint: 'Shorten or lengthen the tail' },
+    { key: 'drive', label: 'Drive', hint: 'Clean or saturated colour' },
     { key: 'space', label: 'Space', hint: 'Dry room or wide ambience' },
   ],
   plucks: [
     { key: 'cutoff', label: 'Tone', hint: 'Mellow or glassy top end' },
     { key: 'punch', label: 'Attack', hint: 'Round or sharp pluck' },
     { key: 'decay', label: 'Decay', hint: 'Dead notes or ringing tails' },
+    { key: 'drive', label: 'Drive', hint: 'Clean or saturated colour' },
     { key: 'space', label: 'Space', hint: 'Tight or washed ambience' },
   ],
   drums: [
@@ -890,7 +892,10 @@ function findPresetByPatch(track: TrackSoundFields): SoundEnginePreset | undefin
       : undefined;
     if (byId) return byId;
     return SOUND_ENGINE_PRESETS.find(
-      (preset) => preset.drumKit?.kitName === track.drumKit?.kitName,
+      (preset) =>
+        preset.drumKit?.kitName === track.drumKit?.kitName &&
+        (!track.drumKit?.soundEngineId ||
+          preset.engineId === track.drumKit.soundEngineId),
     );
   }
   if (track.synthPatch) {

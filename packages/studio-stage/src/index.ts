@@ -19,6 +19,21 @@ export {
 } from './colors';
 export { RackKnobBank } from './rack/RackKnobBank';
 export type { RackKnobBankProps, RackKnobSpec } from './rack/RackKnobBank';
+export {
+  FaceplateButton,
+  FaceplateKnob,
+  FaceplateSection,
+  FaceplateSegmented,
+  FaceplateToggle,
+} from './rack/FaceplateControls';
+export type {
+  FaceplateButtonProps,
+  FaceplateKnobProps,
+  FaceplateSectionProps,
+  FaceplateSegmentedOption,
+  FaceplateSegmentedProps,
+  FaceplateToggleProps,
+} from './rack/FaceplateControls';
 export { RackOutputScope } from './rack/RackOutputScope';
 export type { RackOutputScopeProps } from './rack/RackOutputScope';
 export {

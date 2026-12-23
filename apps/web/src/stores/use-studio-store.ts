@@ -25,8 +25,13 @@ import {
   type FilterConfig,
   type EnvelopeConfig,
   type TrackEffect,
+  type StudioPatch,
   normalizeTrackSound,
   getSamplerPatchSampleIds,
+  resolveTrackSound,
+  resolveSamplerZones,
+  createInitSoundForEngine,
+  SOUND_SYSTEM_VERSION,
 } from '@velodeck/shared';
 import { TransportScheduler, getSampleBuffer } from '@velodeck/audio-engine';
 import {
@@ -75,6 +80,7 @@ type StudioEditSnapshot = Pick<
   | 'scale'
   | 'loopBars'
   | 'tracks'
+  | 'customPatches'
   | 'activeStyleProfile'
 >;
 
@@ -194,6 +200,7 @@ function captureEditSnapshot(state: StudioState): StudioEditSnapshot {
     scale: state.scale,
     loopBars: state.loopBars,
     tracks: state.tracks,
+    customPatches: state.customPatches,
     activeStyleProfile: state.activeStyleProfile,
   });
 }
@@ -214,6 +221,7 @@ export interface StudioState {
   selectedTrackId: string;
   selectedClipId: string | null;
   tracks: SandboxTrackPreset[];
+  customPatches: StudioPatch[];
   activeStyleProfile: ActiveStyleProfile | null;
   checkpoints: StudioCheckpoint[];
   canUndo: boolean;
@@ -237,6 +245,7 @@ export interface StudioState {
     musicalKey: string;
     scale: string;
     tracks: SandboxTrackPreset[];
+    customPatches?: StudioPatch[];
     isSandbox?: boolean;
   }) => void;
   applyVibeStarter: (starterId: string) => void;
@@ -326,6 +335,8 @@ export interface StudioState {
     patch: Partial<Pick<DrumPadConfig, 'pitchHz' | 'decayMs' | 'tone'>>,
   ) => void;
   patchSynthPreset: (trackId: string, synthPatch: SynthPatch) => void;
+  saveTrackPatch: (trackId: string) => string | null;
+  initTrackSound: (trackId: string) => void;
   applySoundPreset: (
     trackId: string,
     sound: { synthPatch?: SynthPatch; samplerPatch?: SamplerPatch; drumKit?: DrumKitPatch },
@@ -495,6 +506,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     selectedTrackId: initialTracks[0]!.id,
     selectedClipId: initialTracks[0]!.arrangementClips?.[0]?.id ?? null,
     tracks: initialTracks,
+    customPatches: [],
     activeStyleProfile: activeStyleProfileFor('amapiano'),
     checkpoints: [],
     canUndo: false,
@@ -549,6 +561,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedTrackId: tracks[0]?.id ?? 'trk-drums',
         selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
         tracks,
+        customPatches: payload.customPatches ?? [],
         activeStyleProfile: null,
         checkpoints: [],
         canUndo: false,
@@ -1492,34 +1505,29 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     updateTrackSamplerZone: (trackId, zoneId, patch) => {
       const activeTrack = get().tracks.find((track) => track.id === trackId);
-      const zones = activeTrack?.samplerPatch?.zones;
-      if (!activeTrack?.samplerPatch || !zones) return;
-      const current = activeTrack.samplerPatch;
+      const current = activeTrack?.samplerPatch;
+      if (!activeTrack || !current) return;
+      const zones = resolveSamplerZones(current);
       const zone = zones.find((item) => item.id === zoneId);
       if (!zone) return;
-      const nextZones = zones.map((item) =>
-        item.id === zoneId
-          ? {
-              ...item,
-              ...patch,
-              ...(patch.keyRange
-                ? { keyRange: { ...item.keyRange, ...patch.keyRange } }
-                : {}),
-              ...(patch.velocityRange
-                ? { velocityRange: { ...item.velocityRange, ...patch.velocityRange } }
-                : {}),
-              ...(patch.loop
-                ? {
-                    loop: {
-                      ...(item.loop ?? { enabled: false, startSec: 0 }),
-                      ...patch.loop,
-                    },
-                  }
-                : {}),
-            }
-          : item,
-      );
-      if (JSON.stringify(nextZones) === JSON.stringify(zones)) return;
+      const nextZones = zones.map((item) => {
+        if (item.id !== zoneId) return item;
+        const existingLoop = item.loop ?? { enabled: false, startSec: 0 };
+        return {
+          ...item,
+          ...patch,
+          ...(patch.keyRange
+            ? { keyRange: { ...item.keyRange, ...patch.keyRange } }
+            : {}),
+          ...(patch.velocityRange
+            ? { velocityRange: { ...item.velocityRange, ...patch.velocityRange } }
+            : {}),
+          ...(patch.loop
+            ? { loop: { ...existingLoop, ...patch.loop } }
+            : {}),
+        };
+      });
+      if (JSON.stringify(nextZones) === JSON.stringify(current.zones)) return;
       recordEdit();
       const tracks = get().tracks.map((track) =>
         track.id === trackId
@@ -1565,6 +1573,101 @@ export const useStudioStore = create<StudioState>((set, get) => {
       );
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });
+    },
+
+    saveTrackPatch: (trackId) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      if (!track) return null;
+      if (!track.synthPatch && !track.samplerPatch && !track.drumKit) return null;
+      const identity = resolveTrackSound(track);
+      const engineId = identity.engineId;
+      const customPatches = get().customPatches;
+      const existing = customPatches.find(
+        (item) =>
+          item.id === identity.presetId && item.engineId === engineId,
+      );
+      if (!existing && customPatches.length >= 128) return null;
+      const id = existing?.id ?? `custom-${crypto.randomUUID()}`;
+      const baseName =
+        existing?.name ??
+        (identity.isCustom
+          ? identity.presetName
+          : `${identity.presetName} Custom`);
+      const takenNames = new Set(
+        customPatches
+          .filter((item) => item.id !== id)
+          .map((item) => item.name.toLowerCase()),
+      );
+      let name = baseName.slice(0, 64);
+      if (takenNames.has(name.toLowerCase())) {
+        let suffix = 2;
+        while (takenNames.has(`${baseName} ${suffix}`.toLowerCase())) suffix += 1;
+        name = `${baseName} ${suffix}`.slice(0, 64);
+      }
+
+      const stampedSynth = track.synthPatch
+        ? {
+            ...structuredClone(track.synthPatch),
+            patchName: name,
+            soundEngineId: engineId,
+            presetId: id,
+            soundVersion: SOUND_SYSTEM_VERSION,
+          }
+        : undefined;
+      const stampedSampler = track.samplerPatch
+        ? {
+            ...structuredClone(track.samplerPatch),
+            patchName: name,
+            soundEngineId: engineId,
+            presetId: id,
+            soundVersion: SOUND_SYSTEM_VERSION,
+          }
+        : undefined;
+      const stampedDrumKit = track.drumKit
+        ? {
+            ...structuredClone(track.drumKit),
+            kitName: name,
+            soundEngineId: engineId,
+            presetId: id,
+            soundVersion: SOUND_SYSTEM_VERSION,
+          }
+        : undefined;
+
+      const customPatch: StudioPatch = {
+        id,
+        name,
+        engineId,
+        role: track.role,
+        createdAt: existing?.createdAt ?? Date.now(),
+        ...(stampedSynth ? { synthPatch: stampedSynth } : {}),
+        ...(stampedSampler ? { samplerPatch: stampedSampler } : {}),
+        ...(stampedDrumKit ? { drumKit: stampedDrumKit } : {}),
+      };
+
+      recordEdit();
+      const nextCustomPatches = existing
+        ? customPatches.map((item) => (item.id === id ? customPatch : item))
+        : [...customPatches, customPatch];
+      const tracks = get().tracks.map((item) => {
+        if (item.id !== trackId) return item;
+        return {
+          ...item,
+          ...(stampedSynth ? { synthPatch: stampedSynth } : {}),
+          ...(stampedSampler ? { samplerPatch: stampedSampler } : {}),
+          ...(stampedDrumKit ? { drumKit: stampedDrumKit } : {}),
+        };
+      });
+      scheduler.setTracks(tracks);
+      set({ tracks, customPatches: nextCustomPatches, isDirty: true });
+      return id;
+    },
+
+    initTrackSound: (trackId) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      if (!track) return;
+      const engineId = resolveTrackSound(track).engineId;
+      const bundle = createInitSoundForEngine(engineId);
+      get().applySoundPreset(trackId, bundle);
     },
 
     applySoundPreset: (trackId, sound) => {

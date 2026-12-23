@@ -14,9 +14,11 @@ import {
 import {
   BUILT_IN_SAMPLES,
   SOUND_ENGINES,
+  getCustomPatchSound,
   type SampleAsset,
   type SandboxTrackPreset,
   type SoundEngineId,
+  type StudioPatch,
 } from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
 import {
@@ -75,6 +77,20 @@ function getPreviewNote(sound: SoundCatalogPreset) {
   return sound.previewNote;
 }
 
+function customPatchToCatalogPreset(patch: StudioPatch): SoundCatalogPreset {
+  return {
+    id: patch.id,
+    engineId: patch.engineId,
+    name: patch.name,
+    description: 'Project patch saved from the rack.',
+    tags: ['custom', 'project patch'],
+    role: patch.role ?? (patch.engineId === 'drums_percussion' ? 'drums' : 'melody'),
+    previewNote: patch.engineId === 'drums_percussion' ? 36 : 60,
+    source: 'Project patch',
+    ...getCustomPatchSound(patch),
+  };
+}
+
 export function SoundCatalogDialog({
   open,
   onOpenChange,
@@ -87,6 +103,7 @@ export function SoundCatalogDialog({
   const [uploadOpen, setUploadOpen] = useState(false);
   const previewSoundPreset = useStudioStore((state) => state.previewSoundPreset);
   const applySoundPreset = useStudioStore((state) => state.applySoundPreset);
+  const customPatches = useStudioStore((state) => state.customPatches);
   const engine = SOUND_ENGINES.find((item) => item.id === engineId) ?? SOUND_ENGINES[0]!;
 
   useEffect(() => {
@@ -120,8 +137,16 @@ export function SoundCatalogDialog({
     () => SOUND_ENGINES.filter((item) => item.compatibleRoles.includes(track.role)),
     [track.role],
   );
+  const customPresets = useMemo(
+    () => customPatches.map(customPatchToCatalogPreset),
+    [customPatches],
+  );
+  const allPresets = useMemo(
+    () => [...customPresets, ...SOUND_ENGINE_PRESETS, ...uploadedPresets],
+    [customPresets, uploadedPresets],
+  );
   const presets = useMemo(() => {
-    const list = [...SOUND_ENGINE_PRESETS, ...uploadedPresets].filter(
+    const list = allPresets.filter(
       (item) => item.engineId === engineId && isEnginePresetCompatible(track.role, item),
     );
     const normalizedQuery = query.trim().toLowerCase();
@@ -131,7 +156,7 @@ export function SoundCatalogDialog({
         .toLowerCase()
         .includes(normalizedQuery),
     );
-  }, [engineId, query, track.role, uploadedPresets]);
+  }, [allPresets, engineId, query, track.role]);
   const selectedSound = presets.find((item) => item.id === selectedId) ?? presets[0];
 
   function handleOpenChange(nextOpen: boolean) {
@@ -183,8 +208,10 @@ export function SoundCatalogDialog({
             </p>
             {availableEngines.map((item) => {
               const Icon = ENGINE_ICONS[item.icon];
-              const count = [...item.presets, ...uploadedPresets].filter((preset) =>
-                isEnginePresetCompatible(track.role, preset),
+              const count = allPresets.filter(
+                (preset) =>
+                  preset.engineId === item.id &&
+                  isEnginePresetCompatible(track.role, preset),
               ).length;
               const active = item.id === engineId;
               return (
@@ -295,6 +322,11 @@ export function SoundCatalogDialog({
                             <span className="truncate text-xs font-semibold text-studio-fg">
                               {sound.name}
                             </span>
+                            {sound.source === 'Project patch' && (
+                              <span className="shrink-0 rounded-sm border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.08em] text-primary">
+                                Custom
+                              </span>
+                            )}
                             {isCurrent && (
                               <span className="shrink-0 border border-studio-border px-1.5 py-0.5 text-[9px] text-studio-muted">
                                 On track
