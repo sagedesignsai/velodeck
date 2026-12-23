@@ -29,7 +29,6 @@ export interface DrumLaneSequencerProps {
   onSelectIndex: (index: number | null) => void;
 }
 
-const ROW_HEADER_WIDTH = 112;
 const RULER_HEIGHT = 18;
 const LANE_ROW_HEIGHT = 30;
 const MAX_LANE_VIEWPORT_HEIGHT = 210;
@@ -49,13 +48,10 @@ function velocityAlpha(velocity: number): number {
 interface DrumLane {
   id: string;
   midi: number;
-  key: string;
   label: string;
-  subtitle: string;
   tint: string;
   disabled: boolean;
   muted: boolean;
-  soloed: boolean;
 }
 
 interface LaneNote {
@@ -105,7 +101,7 @@ export function DrumLaneSequencer({
   const [scrollX, setScrollX] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(0);
 
-  const timelineWidth = Math.max(1, viewportWidth - ROW_HEADER_WIDTH);
+  const timelineWidth = Math.max(1, viewportWidth);
   const maxScrollX = timelineWidth * (zoom - 1);
   const bars = Math.max(1, Math.ceil(totalBeats / 4));
 
@@ -113,13 +109,10 @@ export function DrumLaneSequencer({
     const kitLanes: DrumLane[] = pads.map((pad) => ({
       id: pad.padId,
       midi: pad.midi,
-      key: pad.key,
       label: pad.label,
-      subtitle: `${pad.sourceKind === 'sample' ? 'wav' : 'syn'} · ${pad.voice}`,
       tint: pad.tint,
       disabled: pad.disabled,
       muted: pad.muted,
-      soloed: pad.soloed,
     }));
     const knownMidis = new Set(kitLanes.map((lane) => lane.midi));
     const extraMidis = [
@@ -133,13 +126,10 @@ export function DrumLaneSequencer({
       kitLanes.push({
         id: `extra-${midi}`,
         midi,
-        key: '',
         label: `MIDI ${midi} · ${midiNoteName(midi, false)}`,
-        subtitle: 'unassigned',
         tint: `var(${accentVar})`,
         disabled: false,
         muted: false,
-        soloed: false,
       });
     }
     return kitLanes;
@@ -220,10 +210,7 @@ export function DrumLaneSequencer({
       event.preventDefault();
       if (zoomGesture) {
         const rect = timelineRef.current?.getBoundingClientRect();
-        const width = Math.max(
-          1,
-          rect?.width ?? viewportWidth - ROW_HEADER_WIDTH,
-        );
+        const width = Math.max(1, rect?.width ?? viewportWidth);
         const localX = clamp(
           event.clientX - (rect?.left ?? 0),
           0,
@@ -526,13 +513,6 @@ export function DrumLaneSequencer({
         style={{ height: RULER_HEIGHT }}
       >
         <div
-          className="flex shrink-0 items-center justify-between border-r border-studio-border/60 px-2 font-mono text-[7px] uppercase tracking-[0.12em] text-studio-muted"
-          style={{ width: ROW_HEADER_WIDTH }}
-        >
-          <span>Pads</span>
-          <span>{pads.length}</span>
-        </div>
-        <div
           ref={timelineRef}
           data-timeline-ruler
           className="relative min-w-0 flex-1 overflow-hidden"
@@ -590,84 +570,28 @@ export function DrumLaneSequencer({
             return (
               <div
                 key={lane.id}
-                className="flex border-b border-studio-border/35 last:border-b-0"
-                style={{ height: LANE_ROW_HEIGHT }}
+                role="group"
+                aria-label={`${lane.label} lane`}
+                title={lane.label}
+                className="relative overflow-hidden border-b border-studio-border/35 last:border-b-0"
+                style={{
+                  height: LANE_ROW_HEIGHT,
+                  backgroundColor: laneBg,
+                  boxShadow: isLaneSelected
+                    ? `inset 2px 0 0 ${lane.tint}`
+                    : undefined,
+                }}
               >
                 <div
-                  className={cn(
-                    'flex shrink-0 items-center gap-1.5 border-r border-studio-border/60 px-2',
-                    dimmed && 'opacity-60',
-                  )}
+                  className="relative h-full"
                   style={{
-                    width: ROW_HEADER_WIDTH,
-                    backgroundColor: laneBg,
-                    boxShadow: isLaneSelected
-                      ? `inset 2px 0 0 ${lane.tint}`
-                      : undefined,
+                    width: `${zoom * 100}%`,
+                    transform: `translateX(-${scrollX}px)`,
+                    ...gridStyle,
+                    boxShadow:
+                      'inset -1px 0 0 color-mix(in oklch, var(--studio-border) 85%, transparent)',
                   }}
                 >
-                  {lane.key && (
-                    <span
-                      className="flex size-4 shrink-0 items-center justify-center rounded-sm border font-mono text-[8px] font-bold"
-                      style={{
-                        color: lane.tint,
-                        borderColor: `color-mix(in oklch, ${lane.tint} 30%, transparent)`,
-                        backgroundColor: `color-mix(in oklch, ${lane.tint} 8%, transparent)`,
-                      }}
-                    >
-                      {lane.key}
-                    </span>
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <span
-                      className={cn(
-                        'block truncate text-[10px] font-semibold leading-tight',
-                        isLaneSelected ? 'text-studio-fg' : 'text-studio-fg/85',
-                      )}
-                    >
-                      {lane.label}
-                    </span>
-                    <span className="block truncate font-mono text-[7px] uppercase tracking-[0.08em] text-studio-muted">
-                      {lane.subtitle}
-                    </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-0.5">
-                    {lane.disabled && (
-                      <span className="rounded-sm bg-studio-bg/80 px-1 font-mono text-[7px] font-bold text-studio-muted">
-                        OFF
-                      </span>
-                    )}
-                    {lane.muted && (
-                      <span className="rounded-sm bg-studio-bg/80 px-1 font-mono text-[7px] font-bold text-studio-muted">
-                        M
-                      </span>
-                    )}
-                    {lane.soloed && (
-                      <span
-                        className="rounded-sm px-1 font-mono text-[7px] font-bold text-studio-fg"
-                        style={{
-                          backgroundColor: `color-mix(in oklch, ${lane.tint} 32%, var(--studio-bg))`,
-                        }}
-                      >
-                        S
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <div
-                  className="relative min-w-0 flex-1 overflow-hidden"
-                  style={{ backgroundColor: laneBg }}
-                >
-                  <div
-                    className="relative h-full"
-                    style={{
-                      width: `${zoom * 100}%`,
-                      transform: `translateX(-${scrollX}px)`,
-                      ...gridStyle,
-                      boxShadow:
-                        'inset -1px 0 0 color-mix(in oklch, var(--studio-border) 85%, transparent)',
-                    }}
-                  >
                     {laneNotes.map(({ note, index }) => {
                       const selected = selectedIndex === index;
                       const hitOffsets = getNoteHitOffsets(note);
@@ -760,7 +684,6 @@ export function DrumLaneSequencer({
                       style={{ left: 0 }}
                     />
                   </div>
-                </div>
               </div>
             );
           })}
@@ -769,7 +692,6 @@ export function DrumLaneSequencer({
 
       {zoom > 1 && (
         <div className="flex items-center" style={{ height: 14 }}>
-          <div className="shrink-0" style={{ width: ROW_HEADER_WIDTH }} />
           <div
             ref={scrollbarRef}
             role="scrollbar"
