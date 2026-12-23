@@ -1,6 +1,6 @@
 'use client';
 
-import type { SandboxTrackPreset } from '@velodeck/shared';
+import { resolveSamplerZones, type SandboxTrackPreset } from '@velodeck/shared';
 import { FaceplateSection } from '@velodeck/studio-stage';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { FaceplateHeader } from './FaceplateHeader';
@@ -27,6 +27,7 @@ export function PlucksFaceplate({
 
   const patch = track.samplerPatch;
   if (!patch) return null;
+  const zones = resolveSamplerZones(patch);
 
   return (
     <div
@@ -34,16 +35,21 @@ export function PlucksFaceplate({
       style={{ ['--rack-accent' as string]: `var(${accentVar})` }}
     >
       <FaceplateHeader
-        label="Pluck Voice"
-        title="Sample pluck designer"
-        signal={['WAVE', 'SHAPE', 'FILTER', 'OUT']}
+        label="Pluck Sampler"
+        title={`${patch.patchName} · ${zones.length}-zone pluck`}
+        signal={['WAVE', 'SHAPE', 'TONE', 'OUT']}
         accentVar={accentVar}
       />
 
       <FaceplateSection
-        kicker="Sample"
-        title="Pluck Source & Zones"
+        kicker="Source"
+        title="Pluck Wave & Zones"
         accentVar={accentVar}
+        meta={
+          <span className="font-mono text-[8px] uppercase tracking-[0.1em] text-studio-muted">
+            {zones.length} {zones.length === 1 ? 'zone' : 'zones'}
+          </span>
+        }
       >
         <SamplerZoneEditor
           track={track}
@@ -60,8 +66,9 @@ export function PlucksFaceplate({
         accentVar={accentVar}
         themeKey={themeKey}
         kicker="Pluck"
-        title="Pluck Shape"
-        ariaLabel="Pluck amplitude envelope curve. Drag the handles to adjust attack, decay, sustain, and release."
+        title="Amp Shape"
+        controlStyle="faders"
+        ariaLabel="Pluck amplitude envelope curve. Drag the handles or faders to adjust attack, decay, sustain, and release."
         onEnvelopeChange={(next) => updateTrackSamplerPatch(track.id, { envelope: next })}
         onEditStart={() => beginEditHistory()}
         onEditEnd={() => endEditHistory()}
@@ -73,8 +80,10 @@ export function PlucksFaceplate({
         accentVar={accentVar}
         themeKey={themeKey}
         kicker="Tone"
-        title="Pluck Filter"
-        ariaLabel="Pluck filter response curve. Drag to adjust cutoff and resonance."
+        title="Tone & Damp"
+        cutoffLabel="Tone"
+        resonanceLabel="Reso"
+        ariaLabel="Pluck tone and damp filter response curve. Drag to adjust cutoff and resonance; switch mode for high-pass damping."
         onFilterChange={(next) => updateTrackSamplerPatch(track.id, { filter: next })}
         onEditStart={() => beginEditHistory()}
         onEditEnd={() => endEditHistory()}

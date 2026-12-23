@@ -54,6 +54,7 @@ describe('sound engine catalog', () => {
         keyRange: { low: 0, high: 127 },
         velocityRange: { low: 1, high: 127 },
         gain: 0.8,
+        pan: 0,
         tuneSemitones: 0,
         startSec: 0.1,
       },
@@ -152,6 +153,28 @@ describe('sound engine catalog', () => {
       tuneSemitones: 0,
     });
     expect(legacyTrack.drumKit?.soundEngineId).toBe('drums_percussion');
+  });
+
+  it('ships sampler presets with zone pan and crossfaded loop showcase settings', () => {
+    const velvet = getSoundEnginePreset('keys-velvet-loop')?.samplerPatch;
+    expect(velvet).toBeDefined();
+    const velvetZone = resolveSamplerZones(velvet!)[0];
+    expect(velvetZone?.pan).toBeCloseTo(-0.08, 5);
+    expect(velvetZone?.loop).toMatchObject({
+      enabled: true,
+      startSec: 0.55,
+      endSec: 2.55,
+      crossfadeMs: 80,
+    });
+    expect(velvetZone?.endSec).toBe(3.1);
+
+    const concert = getSoundEnginePreset('keys-concert-grand')?.samplerPatch;
+    const concertZones = resolveSamplerZones(concert!);
+    expect(concertZones.some((zone) => zone.pan < 0)).toBe(true);
+    expect(concertZones.some((zone) => zone.pan > 0)).toBe(true);
+
+    const marimba = getSoundEnginePreset('plucks-warm-marimba')?.samplerPatch;
+    expect(resolveSamplerZones(marimba!)[0]?.pan).toBeCloseTo(-0.12, 5);
   });
 
   it('resolves engine and preset identity from a patch', () => {

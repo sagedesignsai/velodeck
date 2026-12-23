@@ -36,6 +36,10 @@ class FakeFilter extends FakeNode {
   Q = new FakeParam();
 }
 
+class FakePanner extends FakeNode {
+  pan = new FakeParam();
+}
+
 class FakeWaveShaper extends FakeNode {
   curve: unknown = null;
   oversample = 'none';
@@ -57,6 +61,7 @@ class FakeContext {
   filters: FakeFilter[] = [];
   sources: FakeBufferSource[] = [];
   waveShapers: FakeWaveShaper[] = [];
+  panners: FakePanner[] = [];
   decodeAudioData = vi.fn(async () => fakeBuffer());
 
   createGain() {
@@ -72,6 +77,11 @@ class FakeContext {
   createWaveShaper() {
     const node = new FakeWaveShaper();
     this.waveShapers.push(node);
+    return node;
+  }
+  createStereoPanner() {
+    const node = new FakePanner();
+    this.panners.push(node);
     return node;
   }
   createBufferSource() {
@@ -244,6 +254,120 @@ describe('sampler playback', () => {
     expect(source.loop).toBe(true);
     expect(source.loopStart).toBe(0.5);
     expect(source.loopEnd).toBe(1.5);
+  });
+
+  it('applies per-zone pan to a stereo panner before the destination', () => {
+    registerSampleBuffer('test-c4', fakeBuffer());
+    const ctx = new FakeContext();
+    const patch = makePatch({
+      pan: 0.35,
+      zones: [
+        {
+          id: 'panned-zone',
+          sampleId: 'test-c4',
+          rootNote: 60,
+          pan: -0.6,
+          keyRange: { low: 0, high: 127 },
+        },
+      ],
+    });
+
+    expect(
+      triggerSamplerNote(
+        ctx as unknown as BaseAudioContext,
+        new FakeGain() as unknown as AudioNode,
+        patch,
+        60,
+        100,
+        0.5,
+        0.25,
+      ),
+    ).toBe(true);
+    expect(ctx.panners).toHaveLength(1);
+    expect(ctx.panners[0]?.pan.setValueAtTime).toHaveBeenCalledWith(-0.6, 0.5);
+  });
+
+  it('schedules crossfaded loop segments when tail room is available', () => {
+    registerSampleBuffer('test-c4', fakeBuffer(4));
+    const ctx = new FakeContext();
+    const patch = makePatch({
+      zones: [
+        {
+          id: 'loop-zone',
+          sampleId: 'test-c4',
+          rootNote: 60,
+          keyRange: { low: 0, high: 127 },
+          loop: {
+            enabled: true,
+            startSec: 0.5,
+            endSec: 1.5,
+            crossfadeMs: 100,
+          },
+        },
+      ],
+    });
+
+    expect(
+      triggerSamplerNote(
+        ctx as unknown as BaseAudioContext,
+        new FakeGain() as unknown as AudioNode,
+        patch,
+        60,
+        100,
+        0,
+        3,
+      ),
+    ).toBe(true);
+    // Initial pass + one source per crossfade iteration.
+    expect(ctx.sources.length).toBeGreaterThanOrEqual(3);
+    expect(ctx.sources[0]?.loop).toBe(false);
+    expect(ctx.sources[0]?.start).toHaveBeenCalledWith(0, 0);
+    expect(ctx.sources[1]?.start).toHaveBeenCalledWith(1.5, 0.5);
+    expect(ctx.sources[1]?.stop.mock.calls[0]?.[0]).toBeCloseTo(2.62, 5);
+    expect(
+      ctx.gains.some((gain) =>
+        gain.gain.linearRampToValueAtTime.mock.calls.some(
+          ([value]) => value === 0.0001,
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('falls back to native looping when crossfade has no tail room', () => {
+    registerSampleBuffer('test-c4', fakeBuffer(2));
+    const ctx = new FakeContext();
+    const patch = makePatch({
+      zones: [
+        {
+          id: 'loop-zone',
+          sampleId: 'test-c4',
+          rootNote: 60,
+          keyRange: { low: 0, high: 127 },
+          loop: {
+            enabled: true,
+            startSec: 0.5,
+            endSec: 2,
+            crossfadeMs: 100,
+          },
+        },
+      ],
+    });
+
+    expect(
+      triggerSamplerNote(
+        ctx as unknown as BaseAudioContext,
+        new FakeGain() as unknown as AudioNode,
+        patch,
+        60,
+        100,
+        0,
+        1,
+      ),
+    ).toBe(true);
+    expect(ctx.sources).toHaveLength(1);
+    expect(ctx.sources[0]?.loop).toBe(true);
+    expect(ctx.sources[0]?.loopStart).toBe(0.5);
+    expect(ctx.sources[0]?.loopEnd).toBe(2);
   });
 
   it('returns false and builds no nodes when the sample is not loaded', () => {

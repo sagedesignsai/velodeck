@@ -32,6 +32,7 @@ function samplerInit(
     rootNote: 60,
     keyTrack: true,
     gain: 1,
+    pan: 0,
     startSec: 0,
     zones: [
       {
@@ -42,6 +43,7 @@ function samplerInit(
         keyRange: { low: 0, high: 127 },
         velocityRange: { low: 1, high: 127 },
         gain: 1,
+        pan: 0,
         tuneSemitones: 0,
         startSec: 0,
       },

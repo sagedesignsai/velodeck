@@ -1,23 +1,30 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { IconCopy, IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
 import {
   BUILT_IN_SAMPLES,
   getSamplerPatchSampleIds,
   resolveSamplerZones,
   type ResolvedSamplerZone,
+  type SampleAsset,
   type SamplerPatch,
   type SamplerZone,
   type SandboxTrackPreset,
 } from '@velodeck/shared';
 import {
+  FaceplateButton,
   FaceplateKnob,
+  FaceplateSelect,
   FaceplateToggle,
   RackSamplerWaveform,
 } from '@velodeck/studio-stage';
+import { cn } from '@velodeck/ui/lib/utils';
+import { getAuthHeaders } from '@/lib/auth-client';
 import { getSampleWaveform, loadSampleWaveform } from '@/lib/sampler-samples';
 import { useStudioStore } from '@/stores/use-studio-store';
-import { formatPercent } from '../rack-controls';
+import { SampleUploadDialog } from '../../SampleUploadDialog';
+import { formatMs, formatPercent } from '../rack-controls';
 import { formatNoteName, formatSignedSemitones } from './faceplate-utils';
 
 export interface SamplerZoneEditorProps {
@@ -29,17 +36,28 @@ export interface SamplerZoneEditorProps {
   className?: string;
 }
 
-function sampleName(sampleId: string): string {
+function sampleAssetFromBuiltIn(sampleId: string): SampleAsset | undefined {
+  return BUILT_IN_SAMPLES.find((item) => item.asset.id === sampleId)?.asset;
+}
+
+function sampleNameFor(
+  sampleId: string,
+  sampleAssets: readonly SampleAsset[],
+): string {
   return (
-    BUILT_IN_SAMPLES.find((item) => item.asset.id === sampleId)?.asset.name ??
+    sampleAssets.find((item) => item.id === sampleId)?.name ??
+    sampleAssetFromBuiltIn(sampleId)?.name ??
     sampleId
   );
 }
 
-function sampleCredit(sampleId: string): string {
-  const asset = BUILT_IN_SAMPLES.find(
-    (item) => item.asset.id === sampleId,
-  )?.asset;
+function sampleCreditFor(
+  sampleId: string,
+  sampleAssets: readonly SampleAsset[],
+): string {
+  const asset =
+    sampleAssets.find((item) => item.id === sampleId) ??
+    sampleAssetFromBuiltIn(sampleId);
   if (!asset) return 'Uploaded sample. Keep its credit with the project.';
   const attribution = asset.attribution;
   return `${attribution.creditText ?? attribution.author} (${attribution.license})`;
@@ -74,6 +92,59 @@ function useSampleWaveform(sampleId: string | undefined) {
   return waveform;
 }
 
+function useSampleAssets() {
+  const [assets, setAssets] = useState<SampleAsset[]>(() =>
+    BUILT_IN_SAMPLES.map((item) => item.asset),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch('/api/samples', {
+          headers: { ...getAuthHeaders() },
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { samples?: SampleAsset[] };
+        if (cancelled || !Array.isArray(data.samples)) return;
+        setAssets((current) => {
+          const byId = new Map(current.map((item) => [item.id, item]));
+          for (const asset of data.samples!) byId.set(asset.id, asset);
+          return [...byId.values()];
+        });
+      } catch {
+        // Built-in samples remain available when the sample list cannot load.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const addAsset = (asset: SampleAsset) => {
+    setAssets((current) =>
+      current.some((item) => item.id === asset.id)
+        ? current
+        : [...current, asset],
+    );
+  };
+
+  return { assets, addAsset };
+}
+
+function formatPan(value: number): string {
+  if (Math.abs(value) < 0.005) return 'C';
+  return `${value < 0 ? 'L' : 'R'} ${Math.round(Math.abs(value) * 100)}`;
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function roundSec(value: number): number {
+  return Number(value.toFixed(3));
+}
+
 function formatInputValue(value: number, integer: boolean): string {
   return integer ? String(Math.round(value)) : String(Number(value.toFixed(2)));
 }
@@ -85,6 +156,7 @@ function NumInput({
   max,
   step = 1,
   integer = true,
+  disabled = false,
   onCommit,
 }: {
   label: string;
@@ -93,6 +165,7 @@ function NumInput({
   max: number;
   step?: number;
   integer?: boolean;
+  disabled?: boolean;
   onCommit: (value: number) => void;
 }) {
   const displayValue = formatInputValue(value, integer);
@@ -129,6 +202,7 @@ function NumInput({
       min={min}
       max={max}
       step={step}
+      disabled={disabled}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       onFocus={(event) => {
@@ -156,9 +230,92 @@ function NumInput({
           event.currentTarget.blur();
         }
       }}
-      className="h-6 w-full min-w-0 rounded border border-studio-border/70 bg-studio-bg/70 px-0.5 text-center font-mono text-[9px] tabular-nums text-studio-fg outline-none focus:border-primary/70 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      className="h-6 w-full min-w-0 rounded border border-studio-border/70 bg-studio-bg/70 px-0.5 text-center font-mono text-[9px] tabular-nums text-studio-fg outline-none focus:border-primary/70 disabled:opacity-40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
     />
   );
+}
+
+function findFreeKeyRange(
+  zones: readonly ResolvedSamplerZone[],
+): { low: number; high: number } | null {
+  const used = new Uint8Array(128);
+  for (const zone of zones) {
+    for (let note = zone.keyRange.low; note <= zone.keyRange.high; note++) {
+      used[note] = 1;
+    }
+  }
+  const gaps: Array<{ low: number; high: number }> = [];
+  let index = 0;
+  while (index < 128) {
+    if (used[index]) {
+      index++;
+      continue;
+    }
+    const start = index;
+    while (index < 127 && !used[index + 1]) index++;
+    const end = index;
+    if (end - start + 1 >= 8) gaps.push({ low: start, high: end });
+    index++;
+  }
+  if (gaps.length === 0) return null;
+  const chosen = [...gaps].sort((left, right) => {
+    const leftCenter = (left.low + left.high) / 2;
+    const rightCenter = (right.low + right.high) / 2;
+    return Math.abs(leftCenter - 60) - Math.abs(rightCenter - 60);
+  })[0]!;
+  const width = Math.min(24, chosen.high - chosen.low + 1);
+  const low = clampNumber(
+    Math.round(60 - width / 2),
+    chosen.low,
+    chosen.high - width + 1,
+  );
+  return { low, high: low + width - 1 };
+}
+
+interface ZoneIssue {
+  message: string;
+}
+
+function validateZones(zones: readonly ResolvedSamplerZone[]): ZoneIssue[] {
+  const issues: ZoneIssue[] = [];
+  for (let left = 0; left < zones.length; left++) {
+    const a = zones[left]!;
+    if (a.endSec !== undefined && a.endSec <= a.startSec + 0.005) {
+      issues.push({
+        message: `Zone ${left + 1}: end must be after start.`,
+      });
+    }
+    if (a.loop?.enabled) {
+      const loopEnd = a.loop.endSec ?? a.endSec ?? 120;
+      if (loopEnd <= a.loop.startSec + 0.005) {
+        issues.push({
+          message: `Zone ${left + 1}: loop out must be after loop in.`,
+        });
+      }
+      if (a.loop.startSec < a.startSec - 0.001) {
+        issues.push({
+          message: `Zone ${left + 1}: loop starts before the sample start.`,
+        });
+      }
+    }
+    for (let right = left + 1; right < zones.length; right++) {
+      const b = zones[right]!;
+      const keyOverlap =
+        a.keyRange.low <= b.keyRange.high && b.keyRange.low <= a.keyRange.high;
+      const velocityOverlap =
+        a.velocityRange.low <= b.velocityRange.high &&
+        b.velocityRange.low <= a.velocityRange.high;
+      if (keyOverlap && velocityOverlap) {
+        const keyLow = Math.max(a.keyRange.low, b.keyRange.low);
+        const keyHigh = Math.min(a.keyRange.high, b.keyRange.high);
+        issues.push({
+          message: `Zones ${left + 1} & ${right + 1} overlap on ${formatNoteName(keyLow)}–${formatNoteName(keyHigh)}; the first matching zone plays.`,
+        });
+      }
+      if (issues.length >= 4) return issues;
+    }
+  }
+  return issues.slice(0, 4);
 }
 
 function KeyboardRangeMap({
@@ -166,13 +323,29 @@ function KeyboardRangeMap({
   selectedZoneId,
   accentVar,
   onSelect,
+  onRangeChange,
+  onEditStart,
+  onEditEnd,
 }: {
   zones: ResolvedSamplerZone[];
   selectedZoneId: string | null;
   accentVar: string;
   onSelect: (zoneId: string) => void;
+  onRangeChange: (
+    zoneId: string,
+    range: { low: number; high: number },
+  ) => void;
+  onEditStart: () => void;
+  onEditEnd: () => void;
 }) {
   const accent = `var(${accentVar})`;
+  const mapRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    zoneId: string;
+    edge: 'low' | 'high';
+    pointerId: number;
+  } | null>(null);
+
   const { assignments, laneCount } = useMemo(() => {
     const laneEnds: number[] = [];
     const items: Array<{ zone: ResolvedSamplerZone; lane: number }> = [];
@@ -189,14 +362,92 @@ function KeyboardRangeMap({
     return { assignments: items, laneCount: Math.max(1, laneEnds.length) };
   }, [zones]);
 
-  const height = Math.max(44, 10 + laneCount * 13 + 14);
+  function noteAtClientX(clientX: number): number {
+    const rect = mapRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return 60;
+    return clampNumber(
+      Math.round(((clientX - rect.left) / rect.width) * 127),
+      0,
+      127,
+    );
+  }
+
+  function beginEdgeDrag(
+    event: ReactPointerEvent<HTMLButtonElement>,
+    zone: ResolvedSamplerZone,
+    edge: 'low' | 'high',
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic events may not support pointer capture.
+    }
+    dragRef.current = { zoneId: zone.id, edge, pointerId: event.pointerId };
+    onEditStart();
+  }
+
+  function moveEdgeDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const zone = zones.find((item) => item.id === drag.zoneId);
+    if (!zone) return;
+    const note = noteAtClientX(event.clientX);
+    if (drag.edge === 'low') {
+      const low = Math.min(note, zone.keyRange.high);
+      if (low !== zone.keyRange.low) {
+        onRangeChange(zone.id, { low, high: zone.keyRange.high });
+      }
+    } else {
+      const high = Math.max(note, zone.keyRange.low);
+      if (high !== zone.keyRange.high) {
+        onRangeChange(zone.id, { low: zone.keyRange.low, high });
+      }
+    }
+  }
+
+  function finishEdgeDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Ignore when capture was not set.
+    }
+    onEditEnd();
+  }
+
+  function nudgeRange(
+    zone: ResolvedSamplerZone,
+    edge: 'low' | 'high',
+    delta: number,
+  ) {
+    onEditStart();
+    if (edge === 'low') {
+      onRangeChange(zone.id, {
+        low: clampNumber(zone.keyRange.low + delta, 0, zone.keyRange.high),
+        high: zone.keyRange.high,
+      });
+    } else {
+      onRangeChange(zone.id, {
+        low: zone.keyRange.low,
+        high: clampNumber(zone.keyRange.high + delta, zone.keyRange.low, 127),
+      });
+    }
+    onEditEnd();
+  }
+
+  const height = Math.max(46, 12 + laneCount * 15 + 16);
 
   return (
     <div
-      className="relative overflow-hidden rounded-md border border-studio-border bg-studio-bg/70"
+      ref={mapRef}
+      className="relative select-none overflow-hidden rounded-md border border-studio-border bg-studio-bg/70"
       style={{ height }}
       role="group"
-      aria-label="Keyboard range map"
+      aria-label="Keyboard range map. Drag zone edges to resize key ranges."
     >
       <div
         aria-hidden="true"
@@ -211,26 +462,66 @@ function KeyboardRangeMap({
         const left = (zone.keyRange.low / 128) * 100;
         const width = ((zone.keyRange.high - zone.keyRange.low + 1) / 128) * 100;
         const selected = zone.id === selectedZoneId;
+        const top = 7 + lane * 15;
         return (
-          <button
+          <div
             key={zone.id}
-            type="button"
-            aria-pressed={selected}
-            title={`${zone.id}: ${formatNoteName(zone.keyRange.low)}–${formatNoteName(zone.keyRange.high)}`}
-            onClick={() => onSelect(zone.id)}
-            className="absolute rounded-[3px] border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            className="absolute"
             style={{
               left: `${left}%`,
               width: `${Math.max(1.2, width)}%`,
-              top: 6 + lane * 13,
-              height: 9,
-              borderColor: `color-mix(in oklch, ${accent} ${selected ? 80 : 40}%, transparent)`,
-              backgroundColor: `color-mix(in oklch, ${accent} ${selected ? 62 : 24}%, transparent)`,
-              boxShadow: selected
-                ? `0 0 6px color-mix(in oklch, ${accent} 40%, transparent)`
-                : undefined,
+              top,
+              height: 11,
             }}
-          />
+          >
+            <button
+              type="button"
+              aria-pressed={selected}
+              title={`${zone.id}: ${formatNoteName(zone.keyRange.low)}–${formatNoteName(zone.keyRange.high)}`}
+              onClick={() => onSelect(zone.id)}
+              className="absolute inset-x-[4px] inset-y-0 rounded-[2px] border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+              style={{
+                borderColor: `color-mix(in oklch, ${accent} ${selected ? 80 : 40}%, transparent)`,
+                backgroundColor: `color-mix(in oklch, ${accent} ${selected ? 62 : 24}%, transparent)`,
+                boxShadow: selected
+                  ? `0 0 6px color-mix(in oklch, ${accent} 40%, transparent)`
+                  : undefined,
+              }}
+            />
+            {(['low', 'high'] as const).map((edge) => (
+              <button
+                key={edge}
+                type="button"
+                aria-label={`Resize ${zone.id} ${edge === 'low' ? 'low' : 'high'} key ${formatNoteName(edge === 'low' ? zone.keyRange.low : zone.keyRange.high)}`}
+                title={`Drag ${edge === 'low' ? 'low' : 'high'} key; arrow keys nudge`}
+                onPointerDown={(event) => beginEdgeDrag(event, zone, edge)}
+                onPointerMove={moveEdgeDrag}
+                onPointerUp={finishEdgeDrag}
+                onPointerCancel={finishEdgeDrag}
+                onLostPointerCapture={finishEdgeDrag}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+                    return;
+                  }
+                  event.preventDefault();
+                  event.stopPropagation();
+                  nudgeRange(zone, edge, event.key === 'ArrowLeft' ? -1 : 1);
+                }}
+                className={cn(
+                  'absolute inset-y-0 z-10 w-[7px] cursor-ew-resize touch-none rounded-[2px] border-0 bg-transparent p-0 focus-visible:bg-primary/50 focus-visible:outline-none',
+                  edge === 'low' ? 'left-0' : 'right-0',
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-[2px] left-1/2 w-[2px] -translate-x-1/2 rounded-full"
+                  style={{
+                    backgroundColor: selected ? accent : `color-mix(in oklch, ${accent} 55%, transparent)`,
+                  }}
+                />
+              </button>
+            ))}
+          </div>
         );
       })}
       {[24, 36, 48, 60, 72, 84, 96, 108].map((note) => (
@@ -249,11 +540,13 @@ function KeyboardRangeMap({
 
 function ZoneWaveform({
   zone,
+  sampleAssets,
   accentVar,
   themeKey,
   height,
   playing,
   onChangeStart,
+  onChangeEnd,
   onChangeLoop,
   onLoopToggle,
   onEditStart,
@@ -261,11 +554,13 @@ function ZoneWaveform({
   onKeyTrackToggle,
 }: {
   zone: ResolvedSamplerZone;
+  sampleAssets: readonly SampleAsset[];
   accentVar: string;
   themeKey?: string;
   height: number;
   playing: boolean;
   onChangeStart: (sec: number) => void;
+  onChangeEnd: (sec: number) => void;
   onChangeLoop: (range: { startSec?: number; endSec?: number }) => void;
   onLoopToggle: () => void;
   onEditStart: () => void;
@@ -273,8 +568,32 @@ function ZoneWaveform({
   onKeyTrackToggle: () => void;
 }) {
   const waveform = useSampleWaveform(zone.sampleId);
-  const loop = zone.loop ?? { enabled: false, startSec: 0 };
-  const label = sampleName(zone.sampleId);
+  const asset =
+    sampleAssets.find((item) => item.id === zone.sampleId) ??
+    sampleAssetFromBuiltIn(zone.sampleId);
+  const duration = Math.max(
+    0.02,
+    waveform?.durationSec ??
+      asset?.durationSec ??
+      Math.max(1, zone.startSec + 1),
+  );
+  const loop = zone.loop ?? { enabled: false, startSec: 0, crossfadeMs: 0 };
+  const loopCrossfadeMs = loop.crossfadeMs ?? 0;
+  const label = sampleNameFor(zone.sampleId, sampleAssets);
+  const endValue = clampNumber(zone.endSec ?? duration, zone.startSec + 0.02, duration);
+  const loopStartValue = clampNumber(
+    loop.startSec,
+    zone.startSec,
+    Math.max(zone.startSec, endValue - 0.02),
+  );
+  const loopEndValue = clampNumber(
+    loop.endSec ?? endValue,
+    Math.min(endValue, loopStartValue + 0.02),
+    endValue,
+  );
+  const hasCrossfadeTail = Math.max(0, duration - loopEndValue) > 0.003;
+  const showTailWarning =
+    loop.enabled && loopCrossfadeMs > 0 && !hasCrossfadeTail;
 
   return (
     <div className="flex flex-col gap-2">
@@ -284,7 +603,7 @@ function ZoneWaveform({
           <p className="truncate font-mono text-[8px] text-studio-muted">
             {formatNoteName(zone.keyRange.low)}–{formatNoteName(zone.keyRange.high)} · vel{' '}
             {zone.velocityRange.low}–{zone.velocityRange.high} · root{' '}
-            {formatNoteName(zone.rootNote)}
+            {formatNoteName(zone.rootNote)} · pan {formatPan(zone.pan)}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -306,20 +625,92 @@ function ZoneWaveform({
       </div>
       <RackSamplerWaveform
         peaks={waveform?.peaks ?? null}
-        durationSec={waveform?.durationSec ?? Math.max(1, zone.startSec + 1)}
+        durationSec={duration}
         startSec={zone.startSec}
-        endSec={zone.endSec}
-        loop={loop}
+        endSec={endValue}
+        loop={{
+          enabled: loop.enabled,
+          startSec: loopStartValue,
+          endSec: loopEndValue,
+          ...(loopCrossfadeMs > 0 ? { crossfadeMs: loopCrossfadeMs } : {}),
+        }}
         playing={playing}
         accentVar={accentVar}
         themeKey={themeKey}
         height={height}
-        ariaLabel={`${label} waveform. Drag the markers to adjust start${loop.enabled ? ' and loop points' : ''}.`}
+        ariaLabel={`${label} waveform. Drag the start, end, loop and crossfade markers to shape playback.`}
         onStartSecChange={onChangeStart}
+        onEndSecChange={onChangeEnd}
         onLoopChange={onChangeLoop}
         onEditStart={onEditStart}
         onEditEnd={onEditEnd}
       />
+      <div className="grid grid-cols-4 gap-1.5">
+        <label className="flex min-w-0 flex-col gap-0.5 text-[7px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+          Start
+          <NumInput
+            label={`${label} start seconds`}
+            value={roundSec(zone.startSec)}
+            min={0}
+            max={Math.max(0, endValue - 0.02)}
+            step={0.01}
+            integer={false}
+            onCommit={onChangeStart}
+          />
+        </label>
+        <label className="flex min-w-0 flex-col gap-0.5 text-[7px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+          End
+          <NumInput
+            label={`${label} end seconds`}
+            value={roundSec(endValue)}
+            min={Math.min(duration, zone.startSec + 0.02)}
+            max={duration}
+            step={0.01}
+            integer={false}
+            onCommit={onChangeEnd}
+          />
+        </label>
+        <label className="flex min-w-0 flex-col gap-0.5 text-[7px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+          Loop In
+          <NumInput
+            label={`${label} loop in seconds`}
+            value={roundSec(loopStartValue)}
+            min={zone.startSec}
+            max={Math.max(zone.startSec, loopEndValue - 0.02)}
+            step={0.01}
+            integer={false}
+            disabled={!loop.enabled}
+            onCommit={(startSec) =>
+              onChangeLoop({
+                startSec: Math.min(startSec, loopEndValue - 0.02),
+              })
+            }
+          />
+        </label>
+        <label className="flex min-w-0 flex-col gap-0.5 text-[7px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+          Loop Out
+          <NumInput
+            label={`${label} loop out seconds`}
+            value={roundSec(loopEndValue)}
+            min={Math.min(endValue, loopStartValue + 0.02)}
+            max={endValue}
+            step={0.01}
+            integer={false}
+            disabled={!loop.enabled}
+            onCommit={(endSec) =>
+              onChangeLoop({
+                endSec: Math.max(endSec, loopStartValue + 0.02),
+              })
+            }
+          />
+        </label>
+      </div>
+      {showTailWarning && (
+        <p role="status" className="text-[8px] leading-relaxed text-amber-500/90">
+          Loop out is at the sample end — leave tail room after the loop for
+          crossfade playback.
+        </p>
+      )}
     </div>
   );
 }
@@ -336,6 +727,15 @@ export function SamplerZoneEditor({
   const updateTrackSamplerZone = useStudioStore(
     (state) => state.updateTrackSamplerZone,
   );
+  const addTrackSamplerZone = useStudioStore(
+    (state) => state.addTrackSamplerZone,
+  );
+  const duplicateTrackSamplerZone = useStudioStore(
+    (state) => state.duplicateTrackSamplerZone,
+  );
+  const removeTrackSamplerZone = useStudioStore(
+    (state) => state.removeTrackSamplerZone,
+  );
   const beginEditHistory = useStudioStore((state) => state.beginEditHistory);
   const endEditHistory = useStudioStore((state) => state.endEditHistory);
 
@@ -343,6 +743,8 @@ export function SamplerZoneEditor({
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(
     zones[0]?.id ?? null,
   );
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const { assets: sampleAssets, addAsset } = useSampleAssets();
 
   useEffect(() => {
     if (zones.length === 0) {
@@ -356,6 +758,24 @@ export function SamplerZoneEditor({
 
   const selectedZone =
     zones.find((zone) => zone.id === selectedZoneId) ?? zones[0] ?? null;
+  const validationIssues = useMemo(() => validateZones(zones), [zones]);
+
+  const sampleOptions = useMemo(() => {
+    const options = sampleAssets.map((asset) => ({
+      value: asset.id,
+      label: asset.name,
+    }));
+    if (
+      selectedZone &&
+      !options.some((option) => option.value === selectedZone.sampleId)
+    ) {
+      options.unshift({
+        value: selectedZone.sampleId,
+        label: selectedZone.sampleId,
+      });
+    }
+    return options;
+  }, [sampleAssets, selectedZone]);
 
   function updateZoneById(zoneId: string, next: Partial<SamplerZone>) {
     updateTrackSamplerZone(track.id, zoneId, next);
@@ -366,28 +786,48 @@ export function SamplerZoneEditor({
     updateZoneById(selectedZone.id, next);
   }
 
-  function updateRange(
+  function handleRangeChange(
     zone: ResolvedSamplerZone,
     field: 'keyRange' | 'velocityRange',
     next: { low: number; high: number },
   ) {
-    const low = Math.min(next.low, next.high);
-    const high = Math.max(next.low, next.high);
     updateZoneById(
       zone.id,
       field === 'keyRange'
-        ? { keyRange: { low, high } }
-        : { velocityRange: { low, high } },
+        ? { keyRange: { low: next.low, high: next.high } }
+        : { velocityRange: { low: next.low, high: next.high } },
     );
   }
 
   function toggleLoop(zone: ResolvedSamplerZone) {
-    const loop = zone.loop ?? { enabled: false, startSec: 0 };
+    const loop = zone.loop ?? {
+      enabled: false,
+      startSec: zone.startSec,
+      crossfadeMs: 0,
+    };
+    if (loop.enabled) {
+      updateZoneById(zone.id, { loop: { ...loop, enabled: false } });
+      return;
+    }
+    const limit = zone.endSec ?? 120;
+    const startSec = clampNumber(
+      loop.startSec ?? zone.startSec,
+      zone.startSec,
+      Math.max(zone.startSec, limit - 0.02),
+    );
+    const endSec = Math.max(
+      startSec + 0.02,
+      Math.min(limit, loop.endSec ?? limit),
+    );
     updateZoneById(zone.id, {
       loop: {
-        enabled: !loop.enabled,
-        startSec: loop.startSec ?? 0,
-        ...(loop.endSec !== undefined ? { endSec: loop.endSec } : {}),
+        ...loop,
+        enabled: true,
+        startSec,
+        ...(zone.endSec !== undefined || loop.endSec !== undefined
+          ? { endSec }
+          : {}),
+        crossfadeMs: loop.crossfadeMs ?? 0,
       },
     });
   }
@@ -396,25 +836,197 @@ export function SamplerZoneEditor({
     zone: ResolvedSamplerZone,
     range: { startSec?: number; endSec?: number },
   ) {
-    const loop = zone.loop ?? { enabled: false, startSec: 0 };
+    const loop = zone.loop ?? {
+      enabled: true,
+      startSec: zone.startSec,
+      crossfadeMs: 0,
+    };
+    const limit = zone.endSec ?? 120;
+    const currentStart = clampNumber(
+      loop.startSec,
+      zone.startSec,
+      Math.max(zone.startSec, limit - 0.02),
+    );
+    const currentEnd = clampNumber(
+      loop.endSec ?? limit,
+      Math.min(limit, currentStart + 0.02),
+      limit,
+    );
+    const nextStart =
+      range.startSec !== undefined
+        ? clampNumber(range.startSec, zone.startSec, Math.max(zone.startSec, currentEnd - 0.02))
+        : currentStart;
+    const nextEnd =
+      range.endSec !== undefined
+        ? clampNumber(range.endSec, Math.min(limit, nextStart + 0.02), limit)
+        : currentEnd;
     updateZoneById(zone.id, {
       loop: {
-        enabled: loop.enabled,
-        startSec: range.startSec ?? loop.startSec ?? 0,
-        ...(range.endSec !== undefined
-          ? { endSec: range.endSec }
-          : loop.endSec !== undefined
-            ? { endSec: loop.endSec }
-            : {}),
+        ...loop,
+        startSec: roundSec(nextStart),
+        endSec: roundSec(nextEnd),
       },
     });
   }
 
+  function changeStart(zone: ResolvedSamplerZone, sec: number) {
+    const limit = zone.endSec ?? 120;
+    const startSec = roundSec(
+      clampNumber(sec, 0, Math.max(0, Math.min(limit, 120) - 0.02)),
+    );
+    const next: Partial<SamplerZone> = { startSec };
+    if (zone.loop?.enabled) {
+      const loopEnd = clampNumber(
+        zone.loop.endSec ?? limit,
+        Math.min(limit, startSec + 0.02),
+        limit,
+      );
+      const loopStart = clampNumber(
+        Math.max(startSec, zone.loop.startSec),
+        startSec,
+        Math.max(startSec, loopEnd - 0.02),
+      );
+      next.loop = {
+        ...zone.loop,
+        startSec: roundSec(loopStart),
+        endSec: roundSec(loopEnd),
+      };
+    }
+    updateZoneById(zone.id, next);
+  }
+
+  function changeEnd(zone: ResolvedSamplerZone, sec: number) {
+    const endSec = roundSec(clampNumber(sec, zone.startSec + 0.02, 120));
+    if (zone.loop?.enabled) {
+      const loopEnd = clampNumber(
+        zone.loop.endSec ?? endSec,
+        Math.min(endSec, zone.startSec + 0.02),
+        endSec,
+      );
+      const loopStart = clampNumber(
+        zone.loop.startSec,
+        zone.startSec,
+        Math.max(zone.startSec, loopEnd - 0.02),
+      );
+      updateZoneById(zone.id, {
+        endSec,
+        loop: {
+          ...zone.loop,
+          startSec: roundSec(loopStart),
+          endSec: roundSec(loopEnd),
+        },
+      });
+      return;
+    }
+    updateZoneById(zone.id, { endSec });
+  }
+
+  function setSelectedSample(sampleId: string) {
+    if (!selectedZone) return;
+    const loop = selectedZone.loop;
+    updateSelectedZone({
+      sampleId,
+      startSec: 0,
+      endSec: undefined,
+      loop: loop
+        ? {
+            enabled: false,
+            startSec: 0,
+            crossfadeMs: loop.crossfadeMs ?? 0,
+          }
+        : undefined,
+    });
+  }
+
+  function handleAddZone() {
+    const free = findFreeKeyRange(zones);
+    const seed: Partial<SamplerZone> = {
+      sampleId: selectedZone?.sampleId ?? patch.sampleId,
+      rootNote: selectedZone?.rootNote ?? 60,
+      keyTrack: selectedZone?.keyTrack ?? true,
+      velocityRange: { low: 1, high: 127 },
+      gain: 1,
+      pan: 0,
+      tuneSemitones: selectedZone?.tuneSemitones ?? 0,
+      startSec: 0,
+    };
+    let insertAt = zones.length;
+    if (free) {
+      seed.keyRange = free;
+    } else {
+      seed.keyRange = { low: 60, high: 71 };
+      insertAt = 0;
+    }
+    const id = addTrackSamplerZone(track.id, seed, insertAt);
+    if (id) setSelectedZoneId(id);
+  }
+
+  function handleDuplicateZone() {
+    if (!selectedZone) return;
+    const id = duplicateTrackSamplerZone(track.id, selectedZone.id);
+    if (id) setSelectedZoneId(id);
+  }
+
+  function handleRemoveZone() {
+    if (!selectedZone || zones.length <= 1) return;
+    const currentIndex = zones.findIndex((zone) => zone.id === selectedZone.id);
+    const remaining = zones.filter((zone) => zone.id !== selectedZone.id);
+    const fallback =
+      remaining[Math.min(currentIndex, remaining.length - 1)] ?? null;
+    removeTrackSamplerZone(track.id, selectedZone.id);
+    setSelectedZoneId(fallback?.id ?? null);
+  }
+
   const accent = `var(${accentVar})`;
+
+  const toolbar = (
+    <div className="flex items-center justify-between gap-2">
+      <span className="font-mono text-[8px] uppercase tracking-[0.12em] text-studio-muted">
+        {zones.length} {zones.length === 1 ? 'zone' : 'zones'} ·{' '}
+        {getSamplerPatchSampleIds(patch).length} src
+      </span>
+      <div className="flex items-center gap-1">
+        <FaceplateButton
+          onClick={handleAddZone}
+          disabled={zones.length >= 128}
+          title="Add a sampler zone"
+          accentVar={accentVar}
+          className="min-h-7 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em]"
+        >
+          <IconPlus className="size-3" aria-hidden="true" />
+          Add
+        </FaceplateButton>
+        <FaceplateButton
+          onClick={handleDuplicateZone}
+          disabled={!selectedZone || zones.length >= 128}
+          title="Duplicate the selected zone"
+          accentVar={accentVar}
+          className="min-h-7 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em]"
+        >
+          <IconCopy className="size-3" aria-hidden="true" />
+          Dup
+        </FaceplateButton>
+        <FaceplateButton
+          onClick={handleRemoveZone}
+          disabled={!selectedZone || zones.length <= 1}
+          title={
+            zones.length <= 1
+              ? 'A sampler patch needs at least one zone'
+              : 'Delete the selected zone'
+          }
+          accentVar={accentVar}
+          className="min-h-7 gap-1 px-2 text-[8.5px] uppercase tracking-[0.05em]"
+        >
+          <IconTrash className="size-3" aria-hidden="true" />
+          Del
+        </FaceplateButton>
+      </div>
+    </div>
+  );
 
   const zoneTable = (
     <div className="overflow-x-auto rounded-md border border-studio-border/80 bg-studio-bg/40">
-      <table className="w-full min-w-[366px] border-collapse text-left">
+      <table className="w-full min-w-[392px] border-collapse text-left">
         <thead>
           <tr className="border-b border-studio-border/70 text-[8px] uppercase tracking-[0.1em] text-studio-muted">
             <th className="px-1.5 py-1.5 font-semibold">#</th>
@@ -424,6 +1036,7 @@ export function SamplerZoneEditor({
             <th className="px-1 py-1.5 font-semibold">Root</th>
             <th className="px-1 py-1.5 font-semibold">Tune</th>
             <th className="px-1 py-1.5 font-semibold">Gain</th>
+            <th className="px-1 py-1.5 font-semibold">Pan</th>
             <th className="px-1 py-1.5 text-center font-semibold">Loop</th>
           </tr>
         </thead>
@@ -435,7 +1048,7 @@ export function SamplerZoneEditor({
               <tr
                 key={zone.id}
                 onClick={() => setSelectedZoneId(zone.id)}
-                className="border-b border-studio-border/40 last:border-b-0"
+                className="cursor-pointer border-b border-studio-border/40 last:border-b-0"
                 style={
                   selected
                     ? {
@@ -464,13 +1077,18 @@ export function SamplerZoneEditor({
                     {String(index + 1).padStart(2, '0')}
                   </button>
                 </td>
-                <td className="max-w-[116px] px-1 py-1">
-                  <p
-                    className="truncate text-[9px] font-medium text-studio-fg"
+                <td className="max-w-[106px] px-1 py-1">
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSelectedZoneId(zone.id);
+                    }}
+                    className="block max-w-full truncate text-left text-[9px] font-medium text-studio-fg hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                     title={zone.sampleId}
                   >
-                    {sampleName(zone.sampleId)}
-                  </p>
+                    {sampleNameFor(zone.sampleId, sampleAssets)}
+                  </button>
                 </td>
                 <td className="px-1 py-1">
                   <div className="flex items-center gap-0.5">
@@ -481,8 +1099,8 @@ export function SamplerZoneEditor({
                         min={0}
                         max={127}
                         onCommit={(low) =>
-                          updateRange(zone, 'keyRange', {
-                            low,
+                          handleRangeChange(zone, 'keyRange', {
+                            low: Math.min(low, zone.keyRange.high),
                             high: zone.keyRange.high,
                           })
                         }
@@ -496,9 +1114,9 @@ export function SamplerZoneEditor({
                         min={0}
                         max={127}
                         onCommit={(high) =>
-                          updateRange(zone, 'keyRange', {
+                          handleRangeChange(zone, 'keyRange', {
                             low: zone.keyRange.low,
-                            high,
+                            high: Math.max(high, zone.keyRange.low),
                           })
                         }
                       />
@@ -514,8 +1132,8 @@ export function SamplerZoneEditor({
                         min={1}
                         max={127}
                         onCommit={(low) =>
-                          updateRange(zone, 'velocityRange', {
-                            low,
+                          handleRangeChange(zone, 'velocityRange', {
+                            low: Math.min(low, zone.velocityRange.high),
                             high: zone.velocityRange.high,
                           })
                         }
@@ -529,9 +1147,9 @@ export function SamplerZoneEditor({
                         min={1}
                         max={127}
                         onCommit={(high) =>
-                          updateRange(zone, 'velocityRange', {
+                          handleRangeChange(zone, 'velocityRange', {
                             low: zone.velocityRange.low,
-                            high,
+                            high: Math.max(high, zone.velocityRange.low),
                           })
                         }
                       />
@@ -575,6 +1193,19 @@ export function SamplerZoneEditor({
                     />
                   </div>
                 </td>
+                <td className="px-1 py-1">
+                  <div className="w-9">
+                    <NumInput
+                      label={`Zone ${index + 1} pan`}
+                      value={zone.pan}
+                      min={-1}
+                      max={1}
+                      step={0.01}
+                      integer={false}
+                      onCommit={(pan) => updateZoneById(zone.id, { pan })}
+                    />
+                  </div>
+                </td>
                 <td className="px-1 py-1 text-center">
                   <button
                     type="button"
@@ -610,6 +1241,9 @@ export function SamplerZoneEditor({
       selectedZoneId={selectedZone?.id ?? null}
       accentVar={accentVar}
       onSelect={setSelectedZoneId}
+      onRangeChange={(zoneId, range) => updateZoneById(zoneId, { keyRange: range })}
+      onEditStart={() => beginEditHistory()}
+      onEditEnd={() => endEditHistory()}
     />
   );
 
@@ -640,10 +1274,11 @@ export function SamplerZoneEditor({
               >
                 {String(index + 1).padStart(2, '0')}
               </span>
-              {sampleName(zone.sampleId)}
+              {sampleNameFor(zone.sampleId, sampleAssets)}
             </span>
             <span className="font-mono text-[8px] text-studio-muted">
               {formatNoteName(zone.keyRange.low)}–{formatNoteName(zone.keyRange.high)}
+              {' · '}vel {zone.velocityRange.low}–{zone.velocityRange.high}
             </span>
           </button>
         );
@@ -654,23 +1289,13 @@ export function SamplerZoneEditor({
   const selectedWaveform = selectedZone && (
     <ZoneWaveform
       zone={selectedZone}
+      sampleAssets={sampleAssets}
       accentVar={accentVar}
       themeKey={themeKey}
-      height={variant === 'plucks' ? 128 : 104}
+      height={variant === 'plucks' ? 152 : 108}
       playing={isPlaying}
-      onChangeStart={(startSec) =>
-        updateSelectedZone({
-          startSec: Math.max(
-            0,
-            Math.min(
-              selectedZone.endSec !== undefined
-                ? Math.max(0, selectedZone.endSec - 0.02)
-                : 120,
-              startSec,
-            ),
-          ),
-        })
-      }
+      onChangeStart={(startSec) => changeStart(selectedZone, startSec)}
+      onChangeEnd={(endSec) => changeEnd(selectedZone, endSec)}
       onChangeLoop={(range) => changeLoop(selectedZone, range)}
       onLoopToggle={() => toggleLoop(selectedZone)}
       onEditStart={() => beginEditHistory()}
@@ -681,9 +1306,41 @@ export function SamplerZoneEditor({
     />
   );
 
+  const selectedSource = selectedZone && (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-end gap-1.5">
+        <FaceplateSelect
+          label="Selected zone sample"
+          options={sampleOptions}
+          value={selectedZone.sampleId}
+          onChange={setSelectedSample}
+          accentVar={accentVar}
+          ariaLabel="Selected zone sample"
+          className="min-w-0 flex-1"
+        />
+        <FaceplateButton
+          onClick={() => setUploadOpen(true)}
+          title="Upload a sample for this zone"
+          accentVar={accentVar}
+          className="min-h-8 shrink-0 gap-1 px-2 text-[9px] uppercase tracking-[0.05em] lg:min-h-7"
+        >
+          <IconUpload className="size-3" aria-hidden="true" />
+          Upload
+        </FaceplateButton>
+      </div>
+      <p
+        className="truncate text-[8px] leading-relaxed text-studio-muted/80"
+        title={sampleCreditFor(selectedZone.sampleId, sampleAssets)}
+      >
+        {sampleNameFor(selectedZone.sampleId, sampleAssets)} ·{' '}
+        {sampleCreditFor(selectedZone.sampleId, sampleAssets)}
+      </p>
+    </div>
+  );
+
   const selectedKnobs = selectedZone && (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-start justify-around gap-2">
+      <div className="grid grid-cols-5 justify-items-center gap-x-1 gap-y-2">
         <FaceplateKnob
           label="Root"
           value={selectedZone.rootNote}
@@ -692,7 +1349,7 @@ export function SamplerZoneEditor({
           step={1}
           defaultValue={60}
           format={formatNoteName}
-          size={46}
+          size={44}
           disabled={!selectedZone.keyTrack}
           accentVar={accentVar}
           ariaLabel="Zone root note"
@@ -710,7 +1367,7 @@ export function SamplerZoneEditor({
           step={1}
           defaultValue={0}
           format={formatSignedSemitones}
-          size={46}
+          size={44}
           accentVar={accentVar}
           ariaLabel="Zone tune semitones"
           onChange={(tuneSemitones) =>
@@ -727,10 +1384,51 @@ export function SamplerZoneEditor({
           step={0.01}
           defaultValue={1}
           format={formatPercent}
-          size={46}
+          size={44}
           accentVar={accentVar}
           ariaLabel="Zone gain"
           onChange={(gain) => updateSelectedZone({ gain })}
+          onEditStart={() => beginEditHistory()}
+          onEditEnd={() => endEditHistory()}
+        />
+        <FaceplateKnob
+          label="Pan"
+          value={selectedZone.pan}
+          min={-1}
+          max={1}
+          step={0.01}
+          defaultValue={0}
+          format={formatPan}
+          bipolar
+          size={44}
+          accentVar={accentVar}
+          ariaLabel="Zone pan"
+          onChange={(pan) => updateSelectedZone({ pan })}
+          onEditStart={() => beginEditHistory()}
+          onEditEnd={() => endEditHistory()}
+        />
+        <FaceplateKnob
+          label="XFade"
+          value={selectedZone.loop?.crossfadeMs ?? 0}
+          min={0}
+          max={250}
+          step={5}
+          defaultValue={0}
+          format={formatMs}
+          size={44}
+          disabled={!selectedZone.loop?.enabled}
+          accentVar={accentVar}
+          ariaLabel="Zone loop crossfade"
+          onChange={(crossfadeMs) => {
+            const loop = selectedZone.loop ?? {
+              enabled: false,
+              startSec: selectedZone.startSec,
+              crossfadeMs: 0,
+            };
+            updateSelectedZone({
+              loop: { ...loop, crossfadeMs: Math.round(crossfadeMs) },
+            });
+          }}
           onEditStart={() => beginEditHistory()}
           onEditEnd={() => endEditHistory()}
         />
@@ -746,7 +1444,7 @@ export function SamplerZoneEditor({
   const selectedSummary = selectedZone && (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center justify-between gap-2 font-mono text-[8px] uppercase tracking-[0.12em] text-studio-muted">
-        <span>{sampleName(selectedZone.sampleId)}</span>
+        <span>{sampleNameFor(selectedZone.sampleId, sampleAssets)}</span>
         <span>
           {getSamplerPatchSampleIds(patch).length} src · {zones.length}{' '}
           {zones.length === 1 ? 'zone' : 'zones'}
@@ -754,48 +1452,87 @@ export function SamplerZoneEditor({
       </div>
       <p
         className="truncate text-[8px] leading-relaxed text-studio-muted/80"
-        title={sampleCredit(selectedZone.sampleId)}
+        title={sampleCreditFor(selectedZone.sampleId, sampleAssets)}
       >
-        {sampleCredit(selectedZone.sampleId)}
+        {sampleCreditFor(selectedZone.sampleId, sampleAssets)}
       </p>
     </div>
   );
 
+  const validationAlert =
+    validationIssues.length > 0 ? (
+      <div
+        role="status"
+        className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[8px] leading-relaxed text-amber-600 dark:text-amber-400"
+      >
+        {validationIssues.map((issue, index) => (
+          <p key={`${index}-${issue.message}`}>{issue.message}</p>
+        ))}
+      </div>
+    ) : null;
+
   if (zones.length === 0) {
     return (
-      <p className="text-[10px] text-studio-muted">This patch has no zones.</p>
+      <div className={`flex flex-col gap-2 ${className ?? ''}`}>
+        {toolbar}
+        <p className="text-[10px] text-studio-muted">
+          This patch has no zones. Add a zone to start mapping samples.
+        </p>
+      </div>
+    );
+  }
+
+  if (variant === 'plucks') {
+    return (
+      <div className={`flex flex-col gap-2.5 ${className ?? ''}`}>
+        {selectedWaveform}
+        {toolbar}
+        {zoneStrip}
+        {selectedSource}
+        {selectedKnobs}
+        {validationAlert}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-studio-muted">
+            Keyboard Map · drag edges to resize
+          </span>
+          {keyboardMap}
+        </div>
+        {zoneTable}
+        <SampleUploadDialog
+          open={uploadOpen}
+          onOpenChange={setUploadOpen}
+          onUploaded={(_preset, asset) => {
+            addAsset(asset);
+            setSelectedSample(asset.id);
+          }}
+        />
+      </div>
     );
   }
 
   return (
     <div className={`flex flex-col gap-2.5 ${className ?? ''}`}>
-      {variant === 'plucks' ? (
-        <>
-          {selectedWaveform}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-studio-muted">
-              Zones
-            </span>
-            {zoneStrip}
-          </div>
-          {selectedKnobs}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-studio-muted">
-              Keyboard Map
-            </span>
-            {keyboardMap}
-          </div>
-          {zoneTable}
-        </>
-      ) : (
-        <>
-          {zoneTable}
-          {selectedSummary}
-          {keyboardMap}
-          {selectedWaveform}
-          {selectedKnobs}
-        </>
-      )}
+      {toolbar}
+      {zoneTable}
+      {selectedSummary}
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-studio-muted">
+          Keyboard Map · drag edges to resize
+        </span>
+        {keyboardMap}
+      </div>
+      {selectedWaveform}
+      {selectedSource}
+      {selectedKnobs}
+      {validationAlert}
+      <SampleUploadDialog
+        open={uploadOpen}
+        onOpenChange={setUploadOpen}
+        onUploaded={(_preset, asset) => {
+          addAsset(asset);
+          setSelectedSample(asset.id);
+        }}
+      />
     </div>
   );
 }

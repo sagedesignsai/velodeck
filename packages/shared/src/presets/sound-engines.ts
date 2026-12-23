@@ -236,6 +236,10 @@ const PIANO_ZONE_LAYOUT = [
 function pianoZones(softOnly = false): SamplerZone[] {
   const zones: SamplerZone[] = [];
   for (const layer of PIANO_ZONE_LAYOUT) {
+    const basePan = Math.max(
+      -0.16,
+      Math.min(0.16, (layer.rootNote - 60) / 180),
+    );
     if (softOnly) {
       zones.push({
         id: `${layer.label.toLowerCase()}-soft`,
@@ -245,6 +249,7 @@ function pianoZones(softOnly = false): SamplerZone[] {
         keyRange: { low: layer.low, high: layer.high },
         velocityRange: { low: 1, high: 127 },
         gain: 1.08,
+        pan: Number((basePan - 0.04).toFixed(3)),
         tuneSemitones: 0,
         startSec: 0,
       });
@@ -259,6 +264,7 @@ function pianoZones(softOnly = false): SamplerZone[] {
         keyRange: { low: layer.low, high: layer.high },
         velocityRange: { low: 1, high: 63 },
         gain: 1.12,
+        pan: Number((basePan - 0.04).toFixed(3)),
         tuneSemitones: 0,
         startSec: 0,
       },
@@ -270,6 +276,7 @@ function pianoZones(softOnly = false): SamplerZone[] {
         keyRange: { low: layer.low, high: layer.high },
         velocityRange: { low: 64, high: 127 },
         gain: 1,
+        pan: Number((basePan + 0.04).toFixed(3)),
         tuneSemitones: 0,
         startSec: 0,
       },
@@ -282,6 +289,7 @@ interface KeysPatchOptions {
   zones?: SamplerZone[];
   sampleId?: string;
   rootNote?: number;
+  pan?: number;
   filter?: Partial<FilterConfig>;
   envelope?: Partial<EnvelopeConfig>;
   fx?: SamplerPatch['fx'];
@@ -304,6 +312,7 @@ function keysPatch(
     rootNote,
     keyTrack: true,
     gain: 1,
+    pan: options.pan ?? 0,
     startSec: 0,
     ...(zones ? { zones } : {}),
     filter: {
@@ -420,6 +429,7 @@ const pianoPresets: SoundEnginePreset[] = [
     const patch = keysPatch('Suitcase Electric', 'piano_keys', id, {
       sampleId: 'keys-rhodes-c4',
       rootNote: 60,
+      pan: -0.06,
       filter: { cutoffHz: 9200, resonance: 0.45 },
       envelope: { attackMs: 4, decayMs: 1450, sustain: 0.58, releaseMs: 420 },
       fx: [{ type: 'reverb', decaySec: 1.3, mix: 0.14 }],
@@ -442,6 +452,7 @@ const pianoPresets: SoundEnginePreset[] = [
     const patch = keysPatch('Warm Tine Keys', 'piano_keys', id, {
       sampleId: 'keys-rhodes-c4',
       rootNote: 60,
+      pan: 0.06,
       filter: { cutoffHz: 5200, resonance: 0.55 },
       envelope: { attackMs: 12, decayMs: 1700, sustain: 0.52, releaseMs: 520 },
       fx: [
@@ -467,6 +478,7 @@ const pianoPresets: SoundEnginePreset[] = [
     const patch = keysPatch('Reed Keys', 'piano_keys', id, {
       sampleId: 'keys-wurli-c4',
       rootNote: 60,
+      pan: -0.04,
       filter: { cutoffHz: 7800, resonance: 0.65 },
       envelope: { attackMs: 3, decayMs: 1200, sustain: 0.62, releaseMs: 300 },
       fx: [{ type: 'saturation', drive: 0.14 }, { type: 'reverb', decaySec: 1.1, mix: 0.1 }],
@@ -478,6 +490,41 @@ const pianoPresets: SoundEnginePreset[] = [
       name: 'Reed Keys',
       description: 'Barky reed electric piano for funk, house and gospel stabs.',
       tags: ['wurli', 'reed', 'funk', 'house'],
+      role: 'chords',
+      previewNote: 60,
+      source: 'Original VeloDeck sound design',
+      samplerPatch: patch,
+    };
+  })(),
+  (() => {
+    const id = 'keys-velvet-loop';
+    const patch = keysPatch('Velvet Loop Keys', 'piano_keys', id, {
+      zones: [
+        singleZone('keys-rhodes-c4', 60, {
+          pan: -0.08,
+          endSec: 3.1,
+          loop: {
+            enabled: true,
+            startSec: 0.55,
+            endSec: 2.55,
+            crossfadeMs: 80,
+          },
+        }),
+      ],
+      filter: { cutoffHz: 6800, resonance: 0.55 },
+      envelope: { attackMs: 18, decayMs: 1500, sustain: 0.78, releaseMs: 650 },
+      fx: [
+        { type: 'delay', timeMs: 320, feedback: 0.18, mix: 0.08 },
+        { type: 'reverb', decaySec: 1.8, mix: 0.2 },
+      ],
+      macros: { cutoff: 0.66, punch: 0.3, decay: 0.7, drive: 0.08, space: 0.3 },
+    });
+    return {
+      id,
+      engineId: 'piano_keys',
+      name: 'Velvet Loop Keys',
+      description: 'Sustained electric keys with a crossfaded sample loop for pads and long chords.',
+      tags: ['rhodes', 'keys', 'pad', 'looped', 'amapiano'],
       role: 'chords',
       previewNote: 60,
       source: 'Original VeloDeck sound design',
@@ -520,7 +567,7 @@ const plucksPresets: SoundEnginePreset[] = [
   (() => {
     const id = 'plucks-warm-marimba';
     const patch = keysPatch('Warm Marimba', 'plucks', id, {
-      zones: [singleZone('pluck-marimba-c4', 60)],
+      zones: [singleZone('pluck-marimba-c4', 60, { pan: -0.12 })],
       filter: { cutoffHz: 12000, resonance: 0.45 },
       envelope: { attackMs: 2, decayMs: 720, sustain: 0.34, releaseMs: 260 },
       fx: [{ type: 'reverb', decaySec: 1.15, mix: 0.13 }],
@@ -541,7 +588,7 @@ const plucksPresets: SoundEnginePreset[] = [
   (() => {
     const id = 'plucks-kalimba-drops';
     const patch = keysPatch('Kalimba Drops', 'plucks', id, {
-      zones: [singleZone('pluck-kalimba-c4', 60)],
+      zones: [singleZone('pluck-kalimba-c4', 60, { pan: 0.12 })],
       filter: { cutoffHz: 13500, resonance: 0.4 },
       envelope: { attackMs: 2, decayMs: 900, sustain: 0.24, releaseMs: 320 },
       fx: [
@@ -565,7 +612,7 @@ const plucksPresets: SoundEnginePreset[] = [
   (() => {
     const id = 'plucks-nylon-sunrise';
     const patch = keysPatch('Nylon Sunrise', 'plucks', id, {
-      zones: [singleZone('pluck-nylon-c4', 60)],
+      zones: [singleZone('pluck-nylon-c4', 60, { pan: 0.04 })],
       filter: { cutoffHz: 10500, resonance: 0.5 },
       envelope: { attackMs: 4, decayMs: 1050, sustain: 0.3, releaseMs: 360 },
       fx: [{ type: 'reverb', decaySec: 1.5, mix: 0.17 }],

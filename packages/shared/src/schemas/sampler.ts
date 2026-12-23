@@ -41,6 +41,8 @@ export const SampleLoopSchema = z.object({
   enabled: z.boolean().default(false),
   startSec: z.number().min(0).max(120).default(0),
   endSec: z.number().min(0.01).max(120).optional(),
+  /** Crossfade length in ms applied at the loop boundary (uses tail after loopEnd). */
+  crossfadeMs: z.number().min(0).max(250).optional(),
 });
 export type SampleLoop = z.infer<typeof SampleLoopSchema>;
 
@@ -76,6 +78,7 @@ export const SamplerZoneSchema = z.object({
   keyRange: SamplerKeyRangeSchema.optional(),
   velocityRange: SamplerVelocityRangeSchema.optional(),
   gain: z.number().min(0).max(2).optional(),
+  pan: z.number().min(-1).max(1).optional(),
   tuneSemitones: z.number().min(-48).max(48).optional(),
   startSec: z.number().min(0).max(120).optional(),
   endSec: z.number().min(0.01).max(120).optional(),
@@ -92,6 +95,7 @@ export interface ResolvedSamplerZone {
   keyRange: SamplerKeyRange;
   velocityRange: SamplerVelocityRange;
   gain: number;
+  pan: number;
   tuneSemitones: number;
   startSec: number;
   endSec?: number;
@@ -105,6 +109,7 @@ export const SamplerPatchSchema = z.object({
   rootNote: z.number().int().min(0).max(127).default(60),
   keyTrack: z.boolean().default(true),
   gain: z.number().min(0).max(2).default(1),
+  pan: z.number().min(-1).max(1).optional(),
   startSec: z.number().min(0).max(120).default(0),
   endSec: z.number().min(0.01).max(120).optional(),
   loop: SampleLoopSchema.optional(),
@@ -140,6 +145,7 @@ export function resolveSamplerZones(patch: SamplerPatch): ResolvedSamplerZone[] 
         keyRange: zone.keyRange ?? { low: 0, high: 127 },
         velocityRange: zone.velocityRange ?? { low: 1, high: 127 },
         gain: zone.gain ?? patch.gain,
+        pan: zone.pan ?? patch.pan ?? 0,
         tuneSemitones: zone.tuneSemitones ?? 0,
         startSec: zone.startSec ?? patch.startSec,
         ...(zone.endSec !== undefined
@@ -163,6 +169,7 @@ export function resolveSamplerZones(patch: SamplerPatch): ResolvedSamplerZone[] 
       keyRange: { low: 0, high: 127 },
       velocityRange: { low: 1, high: 127 },
       gain: patch.gain,
+      pan: patch.pan ?? 0,
       tuneSemitones: 0,
       startSec: patch.startSec,
       ...(patch.endSec !== undefined ? { endSec: patch.endSec } : {}),
@@ -235,6 +242,7 @@ export function normalizeSamplerPatch(patch: SamplerPatch): SamplerPatch {
     sampleId: first.sampleId,
     rootNote: first.rootNote,
     keyTrack: first.keyTrack,
+    pan: patch.pan ?? first.pan,
     startSec: first.startSec,
     ...(first.endSec !== undefined ? { endSec: first.endSec } : {}),
     ...(first.loop ? { loop: first.loop } : {}),

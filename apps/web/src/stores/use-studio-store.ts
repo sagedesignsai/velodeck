@@ -343,6 +343,7 @@ export interface StudioState {
       rootNote?: number;
       keyTrack?: boolean;
       gain?: number;
+      pan?: number;
       startSec?: number;
       loop?: Partial<NonNullable<SamplerPatch['loop']>>;
       filter?: Partial<FilterConfig>;
@@ -354,6 +355,16 @@ export interface StudioState {
     zoneId: string,
     patch: Partial<SamplerZone>,
   ) => void;
+  addTrackSamplerZone: (
+    trackId: string,
+    seed?: Partial<SamplerZone>,
+    insertAt?: number,
+  ) => string | null;
+  duplicateTrackSamplerZone: (
+    trackId: string,
+    zoneId: string,
+  ) => string | null;
+  removeTrackSamplerZone: (trackId: string, zoneId: string) => void;
   updateTrackDrumPad: (
     trackId: string,
     padIndex: number,
@@ -1493,6 +1504,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...(patch.rootNote !== undefined ? { rootNote: patch.rootNote } : {}),
         ...(patch.keyTrack !== undefined ? { keyTrack: patch.keyTrack } : {}),
         ...(patch.gain !== undefined ? { gain: patch.gain } : {}),
+        ...(patch.pan !== undefined ? { pan: patch.pan } : {}),
         ...(patch.startSec !== undefined ? { startSec: patch.startSec } : {}),
         ...(patch.loop
           ? {
@@ -1517,6 +1529,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
                 ...(patch.rootNote !== undefined ? { rootNote: patch.rootNote } : {}),
                 ...(patch.keyTrack !== undefined ? { keyTrack: patch.keyTrack } : {}),
                 ...(patch.gain !== undefined ? { gain: patch.gain } : {}),
+                ...(patch.pan !== undefined ? { pan: patch.pan } : {}),
                 ...(patch.startSec !== undefined ? { startSec: patch.startSec } : {}),
                 ...(patch.loop
                   ? {
@@ -1573,6 +1586,100 @@ export const useStudioStore = create<StudioState>((set, get) => {
               samplerPatch: { ...current, zones: nextZones },
             }
           : track,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    addTrackSamplerZone: (trackId, seed = {}, insertAt) => {
+      const activeTrack = get().tracks.find((track) => track.id === trackId);
+      const current = activeTrack?.samplerPatch;
+      if (!activeTrack || !current) return null;
+      const zones = resolveSamplerZones(current);
+      if (zones.length >= 128) return null;
+      const lastZone = zones[zones.length - 1];
+      const id = `zone-${crypto.randomUUID()}`;
+      const newZone: SamplerZone = {
+        id,
+        sampleId: seed.sampleId ?? lastZone?.sampleId ?? current.sampleId,
+        rootNote: seed.rootNote ?? lastZone?.rootNote ?? 60,
+        keyTrack: seed.keyTrack ?? lastZone?.keyTrack ?? current.keyTrack,
+        keyRange: seed.keyRange ?? { low: 60, high: 71 },
+        velocityRange: seed.velocityRange ?? { low: 1, high: 127 },
+        gain: seed.gain ?? 1,
+        pan: seed.pan ?? 0,
+        tuneSemitones: seed.tuneSemitones ?? 0,
+        startSec: seed.startSec ?? 0,
+        ...(seed.endSec !== undefined ? { endSec: seed.endSec } : {}),
+        ...(seed.loop ? { loop: { ...seed.loop } } : {}),
+      };
+      const nextZones = [...zones];
+      const index =
+        insertAt === undefined
+          ? nextZones.length
+          : Math.max(0, Math.min(nextZones.length, insertAt));
+      nextZones.splice(index, 0, newZone);
+      recordEdit();
+      const nextPatch: SamplerPatch = { ...current, zones: nextZones };
+      const tracks = get().tracks.map((track) =>
+        track.id === trackId ? { ...track, samplerPatch: nextPatch } : track,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+      if (newZone.sampleId && !getSampleBuffer(newZone.sampleId)) {
+        void ensureSoundPatchLoaded({ samplerPatch: nextPatch }).then((result) => {
+          if (!result.ok) {
+            set({
+              sampleLoadWarning: `Could not load samples: ${result.missing
+                .map((item) => item.sampleId)
+                .join(', ')}. This zone may be silent.`,
+            });
+          }
+        });
+      }
+      return id;
+    },
+
+    duplicateTrackSamplerZone: (trackId, zoneId) => {
+      const activeTrack = get().tracks.find((track) => track.id === trackId);
+      const current = activeTrack?.samplerPatch;
+      if (!activeTrack || !current) return null;
+      const zones = resolveSamplerZones(current);
+      if (zones.length >= 128) return null;
+      const zoneIndex = zones.findIndex((zone) => zone.id === zoneId);
+      if (zoneIndex < 0) return null;
+      const source = zones[zoneIndex]!;
+      const id = `zone-${crypto.randomUUID()}`;
+      const duplicate: SamplerZone = {
+        ...structuredClone(source),
+        id,
+      };
+      const nextZones = [...zones];
+      // Insert before the source so the fresh copy takes priority while editing.
+      nextZones.splice(zoneIndex, 0, duplicate);
+      recordEdit();
+      const nextPatch: SamplerPatch = { ...current, zones: nextZones };
+      const tracks = get().tracks.map((track) =>
+        track.id === trackId ? { ...track, samplerPatch: nextPatch } : track,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+      return id;
+    },
+
+    removeTrackSamplerZone: (trackId, zoneId) => {
+      const activeTrack = get().tracks.find((track) => track.id === trackId);
+      const current = activeTrack?.samplerPatch;
+      if (!activeTrack || !current) return;
+      const zones = resolveSamplerZones(current);
+      if (zones.length <= 1 || !zones.some((zone) => zone.id === zoneId)) {
+        return;
+      }
+      const nextZones = zones.filter((zone) => zone.id !== zoneId);
+      recordEdit();
+      const nextPatch: SamplerPatch = { ...current, zones: nextZones };
+      const tracks = get().tracks.map((track) =>
+        track.id === trackId ? { ...track, samplerPatch: nextPatch } : track,
       );
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });

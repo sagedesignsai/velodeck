@@ -37,8 +37,8 @@ export function KeysFaceplate({
     >
       <FaceplateHeader
         label="Keys Sampler"
-        title="Multi-zone keyboard instrument"
-        signal={['ZONES', 'FILTER', 'AMP', 'FX']}
+        title={`${patch.patchName} · ${zones.length}-zone map`}
+        signal={['ZONES', 'KEYS', 'FILTER', 'AMP', 'FX']}
         accentVar={accentVar}
       />
 

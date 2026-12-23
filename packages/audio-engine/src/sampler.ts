@@ -156,27 +156,36 @@ export function triggerSamplerNote(
   let stopTime = releaseEnd + 0.02;
 
   postFilterNode.connect(envGain);
-  envGain.connect(destination);
-
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.playbackRate.setValueAtTime(rate, startTime);
-
-  let looping = false;
-  if (zone.loop?.enabled) {
-    const loopStart = Math.min(zone.loop.startSec, Math.max(0, bufferDuration - 0.005));
-    const loopEnd = Math.min(
-      zone.loop.endSec ?? zone.endSec ?? bufferDuration,
-      bufferDuration,
-    );
-    if (loopEnd > loopStart + 0.005) {
-      source.loop = true;
-      source.loopStart = loopStart;
-      source.loopEnd = loopEnd;
-      looping = true;
-    }
+  const zonePan = Math.max(-1, Math.min(1, zone.pan ?? 0));
+  if (
+    Math.abs(zonePan) > 0.001 &&
+    typeof ctx.createStereoPanner === 'function'
+  ) {
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(zonePan, startTime);
+    envGain.connect(panner);
+    panner.connect(destination);
+  } else {
+    envGain.connect(destination);
   }
 
+  const loop = zone.loop;
+  let loopStart = 0;
+  let loopEnd = 0;
+  let loopValid = false;
+  if (loop?.enabled) {
+    loopStart = Math.max(
+      0,
+      Math.min(loop.startSec, Math.max(0, bufferDuration - 0.005)),
+    );
+    loopEnd = Math.min(
+      loop.endSec ?? zone.endSec ?? bufferDuration,
+      bufferDuration,
+    );
+    loopValid = loopEnd > loopStart + 0.005;
+  }
+
+  const looping = loopValid;
   if (!looping && zone.endSec !== undefined) {
     const sampleEnd = Math.min(zone.endSec, bufferDuration);
     if (sampleEnd > offsetSec) {
@@ -186,9 +195,88 @@ export function triggerSamplerNote(
       );
     }
   }
+  const maxStopTime = Math.max(startTime + 0.01, stopTime);
+
+  if (loopValid && loop && (loop.crossfadeMs ?? 0) > 0) {
+    const requestedFadeSec = Math.min(0.25, (loop.crossfadeMs ?? 0) / 1000);
+    const safeRate = Math.max(0.01, rate);
+    const loopRealSec = (loopEnd - loopStart) / safeRate;
+    const availableFadeSec = Math.max(0, bufferDuration - loopEnd) / safeRate;
+    const fadeSec = Math.min(
+      requestedFadeSec,
+      availableFadeSec,
+      loopRealSec / 2,
+    );
+    const effectiveOffset = offsetSec < loopEnd ? offsetSec : loopStart;
+    const firstLoopTime =
+      startTime + Math.max(0, (loopEnd - effectiveOffset) / safeRate);
+    const iterationCount =
+      Math.ceil(Math.max(0, maxStopTime - firstLoopTime) / Math.max(0.01, loopRealSec)) +
+      1;
+
+    if (fadeSec >= 0.003 && iterationCount <= 256) {
+      // Crossfade loop: each iteration's tail overlaps the next iteration's
+      // head using the audio tail after loopEnd.
+      const initialSource = ctx.createBufferSource();
+      initialSource.buffer = buffer;
+      initialSource.playbackRate.setValueAtTime(rate, startTime);
+      const initialGain = ctx.createGain();
+      initialGain.gain.setValueAtTime(1, startTime);
+      initialGain.gain.setValueAtTime(1, Math.max(startTime, firstLoopTime));
+      initialGain.gain.linearRampToValueAtTime(0.0001, firstLoopTime + fadeSec);
+      initialSource.connect(initialGain);
+      initialGain.connect(filter);
+      initialSource.start(startTime, effectiveOffset);
+      initialSource.stop(
+        Math.max(
+          startTime + 0.01,
+          Math.min(maxStopTime, firstLoopTime + fadeSec + 0.02),
+        ),
+      );
+
+      for (let index = 0; ; index++) {
+        const segmentStart = firstLoopTime + index * loopRealSec;
+        if (segmentStart >= maxStopTime) break;
+        const segment = ctx.createBufferSource();
+        segment.buffer = buffer;
+        segment.playbackRate.setValueAtTime(rate, segmentStart);
+        const segmentGain = ctx.createGain();
+        segmentGain.gain.setValueAtTime(0, segmentStart);
+        segmentGain.gain.linearRampToValueAtTime(1, segmentStart + fadeSec);
+        segmentGain.gain.setValueAtTime(1, segmentStart + loopRealSec);
+        segmentGain.gain.linearRampToValueAtTime(
+          0.0001,
+          segmentStart + loopRealSec + fadeSec,
+        );
+        segment.connect(segmentGain);
+        segmentGain.connect(filter);
+        segment.start(segmentStart, loopStart);
+        segment.stop(
+          Math.max(
+            segmentStart + 0.01,
+            Math.min(
+              maxStopTime,
+              segmentStart + loopRealSec + fadeSec + 0.02,
+            ),
+          ),
+        );
+      }
+      return true;
+    }
+  }
+
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.setValueAtTime(rate, startTime);
+
+  if (loopValid) {
+    source.loop = true;
+    source.loopStart = loopStart;
+    source.loopEnd = loopEnd;
+  }
 
   source.connect(filter);
   source.start(startTime, offsetSec);
-  source.stop(Math.max(startTime + 0.01, stopTime));
+  source.stop(maxStopTime);
   return true;
 }

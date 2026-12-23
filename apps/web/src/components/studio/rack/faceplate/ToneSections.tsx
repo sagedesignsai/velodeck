@@ -6,6 +6,7 @@ import type {
   SynthMacros,
 } from '@velodeck/shared';
 import {
+  FaceplateFader,
   FaceplateKnob,
   FaceplateSection,
   FaceplateSegmented,
@@ -32,6 +33,8 @@ interface FilterSectionProps {
   themeKey?: string;
   kicker?: string;
   title?: string;
+  cutoffLabel?: string;
+  resonanceLabel?: string;
   ariaLabel?: string;
   onFilterChange: (next: Partial<FilterConfig>) => void;
   onEditStart: () => void;
@@ -45,6 +48,8 @@ export function FilterSection({
   themeKey,
   kicker = 'Tone',
   title = 'Filter',
+  cutoffLabel = 'Cutoff',
+  resonanceLabel = 'Resonance',
   ariaLabel = 'Filter response curve. Drag to adjust cutoff and resonance.',
   onFilterChange,
   onEditStart,
@@ -89,7 +94,7 @@ export function FilterSection({
       />
       <div className="flex items-start justify-around gap-2">
         <FaceplateKnob
-          label="Cutoff"
+          label={cutoffLabel}
           value={filter.cutoffHz}
           min={40}
           max={18000}
@@ -104,7 +109,7 @@ export function FilterSection({
           onEditEnd={onEditEnd}
         />
         <FaceplateKnob
-          label="Resonance"
+          label={resonanceLabel}
           value={filter.resonance}
           min={0.1}
           max={20}
@@ -129,6 +134,7 @@ interface EnvelopeSectionProps {
   themeKey?: string;
   kicker?: string;
   title?: string;
+  controlStyle?: 'knobs' | 'faders';
   ariaLabel?: string;
   onEnvelopeChange: (next: Partial<EnvelopeConfig>) => void;
   onEditStart: () => void;
@@ -142,6 +148,7 @@ export function EnvelopeSection({
   themeKey,
   kicker = 'Shape',
   title = 'Amp Envelope',
+  controlStyle = 'knobs',
   ariaLabel = 'Amplitude envelope curve. Drag the handles to adjust attack, decay, sustain, and release.',
   onEnvelopeChange,
   onEditStart,
@@ -186,69 +193,147 @@ export function EnvelopeSection({
         onEditStart={onEditStart}
         onEditEnd={onEditEnd}
       />
-      <div className="flex items-start justify-between gap-0.5">
-        <FaceplateKnob
-          label="Attack"
-          value={envelope.attackMs}
-          min={1}
-          max={4000}
-          step={5}
-          defaultValue={SYNTH_ENVELOPE_DEFAULTS.attackMs}
-          format={formatMs}
-          curve="log"
-          size={44}
-          accentVar={accentVar}
-          onChange={(attackMs) => onEnvelopeChange({ attackMs: Math.round(attackMs) })}
-          onEditStart={onEditStart}
-          onEditEnd={onEditEnd}
-        />
-        <FaceplateKnob
-          label="Decay"
-          value={envelope.decayMs}
-          min={1}
-          max={6000}
-          step={5}
-          defaultValue={SYNTH_ENVELOPE_DEFAULTS.decayMs}
-          format={formatMs}
-          curve="log"
-          size={44}
-          accentVar={accentVar}
-          onChange={(decayMs) => onEnvelopeChange({ decayMs: Math.round(decayMs) })}
-          onEditStart={onEditStart}
-          onEditEnd={onEditEnd}
-        />
-        <FaceplateKnob
-          label="Sustain"
-          value={envelope.sustain}
-          min={0}
-          max={1}
-          step={0.01}
-          defaultValue={SYNTH_ENVELOPE_DEFAULTS.sustain}
-          format={formatPercent}
-          size={44}
-          accentVar={accentVar}
-          onChange={(sustain) => onEnvelopeChange({ sustain })}
-          onEditStart={onEditStart}
-          onEditEnd={onEditEnd}
-        />
-        <FaceplateKnob
-          label="Release"
-          value={envelope.releaseMs}
-          min={5}
-          max={8000}
-          step={5}
-          defaultValue={SYNTH_ENVELOPE_DEFAULTS.releaseMs}
-          format={formatMs}
-          curve="log"
-          size={44}
-          accentVar={accentVar}
-          onChange={(releaseMs) =>
-            onEnvelopeChange({ releaseMs: Math.round(releaseMs) })
-          }
-          onEditStart={onEditStart}
-          onEditEnd={onEditEnd}
-        />
-      </div>
+      {controlStyle === 'faders' ? (
+        <div className="flex items-start justify-around gap-1">
+          <FaceplateFader
+            label="Attack"
+            value={envelope.attackMs}
+            min={1}
+            max={4000}
+            step={5}
+            defaultValue={SYNTH_ENVELOPE_DEFAULTS.attackMs}
+            format={formatMs}
+            curve="log"
+            height={78}
+            accentVar={accentVar}
+            ariaLabel="Envelope attack"
+            onChange={(attackMs) =>
+              onEnvelopeChange({ attackMs: Math.round(attackMs) })
+            }
+            onEditStart={onEditStart}
+            onEditEnd={onEditEnd}
+          />
+          <FaceplateFader
+            label="Decay"
+            value={envelope.decayMs}
+            min={1}
+            max={6000}
+            step={5}
+            defaultValue={SYNTH_ENVELOPE_DEFAULTS.decayMs}
+            format={formatMs}
+            curve="log"
+            height={78}
+            accentVar={accentVar}
+            ariaLabel="Envelope decay"
+            onChange={(decayMs) =>
+              onEnvelopeChange({ decayMs: Math.round(decayMs) })
+            }
+            onEditStart={onEditStart}
+            onEditEnd={onEditEnd}
+          />
+          <FaceplateFader
+            label="Sustain"
+            value={envelope.sustain}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={SYNTH_ENVELOPE_DEFAULTS.sustain}
+            format={formatPercent}
+            height={78}
+            accentVar={accentVar}
+            ariaLabel="Envelope sustain"
+            onChange={(sustain) => onEnvelopeChange({ sustain })}
+            onEditStart={onEditStart}
+            onEditEnd={onEditEnd}
+          />
+          <FaceplateFader
+            label="Release"
+            value={envelope.releaseMs}
+            min={5}
+            max={8000}
+            step={5}
+            defaultValue={SYNTH_ENVELOPE_DEFAULTS.releaseMs}
+            format={formatMs}
+            curve="log"
+            height={78}
+            accentVar={accentVar}
+            ariaLabel="Envelope release"
+            onChange={(releaseMs) =>
+              onEnvelopeChange({ releaseMs: Math.round(releaseMs) })
+            }
+            onEditStart={onEditStart}
+            onEditEnd={onEditEnd}
+          />
+        </div>
+      ) : (
+        <div className="flex items-start justify-between gap-0.5">
+          <FaceplateKnob
+            label="Attack"
+            value={envelope.attackMs}
+            min={1}
+            max={4000}
+            step={5}
+            defaultValue={SYNTH_ENVELOPE_DEFAULTS.attackMs}
+            format={formatMs}
+            curve="log"
+            size={44}
+            accentVar={accentVar}
+            onChange={(attackMs) =>
+              onEnvelopeChange({ attackMs: Math.round(attackMs) })
+            }
+            onEditStart={onEditStart}
+            onEditEnd={onEditEnd}
+          />
+          <FaceplateKnob
+            label="Decay"
+            value={envelope.decayMs}
+            min={1}
+            max={6000}
+            step={5}
+            defaultValue={SYNTH_ENVELOPE_DEFAULTS.decayMs}
+            format={formatMs}
+            curve="log"
+            size={44}
+            accentVar={accentVar}
+            onChange={(decayMs) =>
+              onEnvelopeChange({ decayMs: Math.round(decayMs) })
+            }
+            onEditStart={onEditStart}
+            onEditEnd={onEditEnd}
+          />
+          <FaceplateKnob
+            label="Sustain"
+            value={envelope.sustain}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={SYNTH_ENVELOPE_DEFAULTS.sustain}
+            format={formatPercent}
+            size={44}
+            accentVar={accentVar}
+            onChange={(sustain) => onEnvelopeChange({ sustain })}
+            onEditStart={onEditStart}
+            onEditEnd={onEditEnd}
+          />
+          <FaceplateKnob
+            label="Release"
+            value={envelope.releaseMs}
+            min={5}
+            max={8000}
+            step={5}
+            defaultValue={SYNTH_ENVELOPE_DEFAULTS.releaseMs}
+            format={formatMs}
+            curve="log"
+            size={44}
+            accentVar={accentVar}
+            onChange={(releaseMs) =>
+              onEnvelopeChange({ releaseMs: Math.round(releaseMs) })
+            }
+            onEditStart={onEditStart}
+            onEditEnd={onEditEnd}
+          />
+        </div>
+      )}
     </FaceplateSection>
   );
 }

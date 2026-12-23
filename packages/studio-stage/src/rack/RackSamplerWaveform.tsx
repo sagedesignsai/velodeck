@@ -10,6 +10,7 @@ export interface SamplerLoopRange {
   enabled: boolean;
   startSec: number;
   endSec?: number;
+  crossfadeMs?: number;
 }
 
 export interface RackSamplerWaveformProps {
@@ -25,12 +26,13 @@ export interface RackSamplerWaveformProps {
   className?: string;
   ariaLabel?: string;
   onStartSecChange?: (sec: number) => void;
+  onEndSecChange?: (sec: number) => void;
   onLoopChange?: (range: { startSec?: number; endSec?: number }) => void;
   onEditStart?: () => void;
   onEditEnd?: () => void;
 }
 
-type DragHandle = 'start' | 'loopStart' | 'loopEnd';
+type DragHandle = 'start' | 'end' | 'loopStart' | 'loopEnd';
 
 const PAD_X = 12;
 const PAD_Y = 10;
@@ -194,6 +196,23 @@ function drawScene(
       color: palette.accent,
       alpha: 0.08,
     });
+    const fadeSec = Math.max(0, (loop.crossfadeMs ?? 0) / 1000);
+    if (fadeSec > 0) {
+      const fadeEndSec = Math.min(
+        duration,
+        (loop.endSec ?? duration) + fadeSec,
+      );
+      const fadeEndX = timeToX(fadeEndSec, duration, PAD_X, plotW);
+      if (fadeEndX > loopEndX + 1) {
+        gfx
+          .rect(loopEndX, PAD_Y, fadeEndX - loopEndX, plotH)
+          .fill({ color: palette.accent, alpha: 0.07 });
+        gfx
+          .moveTo(loopEndX, bottom)
+          .lineTo(fadeEndX, bottom)
+          .stroke({ color: palette.accent, width: 1.5, alpha: 0.6 });
+      }
+    }
     gfx
       .moveTo(loopStartX, PAD_Y + 1)
       .lineTo(loopEndX, PAD_Y + 1)
@@ -212,6 +231,15 @@ function drawScene(
     .moveTo(startX, PAD_Y - 2)
     .lineTo(startX, PAD_Y + 2)
     .stroke({ color: palette.bg, width: 1, alpha: 0.7 });
+
+  // End marker (drag to trim the playback end).
+  if (props.onEndSecChange) {
+    gfx
+      .moveTo(regionEndX, PAD_Y)
+      .lineTo(regionEndX, bottom)
+      .stroke({ color: palette.fg, width: 1.5, alpha: 0.78 });
+    drawHandle(gfx, regionEndX, PAD_Y, bottom, palette, palette.fg, 0.78);
+  }
 
   // Animated playhead while auditioning or playing the arrangement.
   if (props.playing) {
@@ -245,6 +273,7 @@ export function RackSamplerWaveform({
   className,
   ariaLabel,
   onStartSecChange,
+  onEndSecChange,
   onLoopChange,
   onEditStart,
   onEditEnd,
@@ -264,6 +293,7 @@ export function RackSamplerWaveform({
     className,
     ariaLabel,
     onStartSecChange,
+    onEndSecChange,
     onLoopChange,
     onEditStart,
     onEditEnd,
@@ -281,6 +311,7 @@ export function RackSamplerWaveform({
     className,
     ariaLabel,
     onStartSecChange,
+    onEndSecChange,
     onLoopChange,
     onEditStart,
     onEditEnd,
@@ -411,26 +442,44 @@ export function RackSamplerWaveform({
     const duration = Math.max(0.001, props.durationSec);
     const x = event.clientX - rect.left;
 
-    const candidates: Array<{ handle: DragHandle; distance: number }> = [];
+    const candidates: Array<{
+      handle: DragHandle;
+      distance: number;
+      priority: number;
+    }> = [];
     if (props.onStartSecChange) {
       candidates.push({
         handle: 'start',
+        priority: 3,
         distance: Math.abs(x - timeToX(props.startSec, duration, PAD_X, plotW)),
+      });
+    }
+    if (props.onEndSecChange) {
+      candidates.push({
+        handle: 'end',
+        priority: 2,
+        distance: Math.abs(
+          x - timeToX(props.endSec ?? duration, duration, PAD_X, plotW),
+        ),
       });
     }
     if (props.loop?.enabled && props.onLoopChange) {
       candidates.push({
         handle: 'loopStart',
+        priority: 1,
         distance: Math.abs(x - timeToX(props.loop.startSec, duration, PAD_X, plotW)),
       });
       candidates.push({
         handle: 'loopEnd',
+        priority: 0,
         distance: Math.abs(
           x - timeToX(props.loop.endSec ?? duration, duration, PAD_X, plotW),
         ),
       });
     }
-    candidates.sort((a, b) => a.distance - b.distance);
+    candidates.sort(
+      (a, b) => a.distance - b.distance || a.priority - b.priority,
+    );
     const chosen = candidates[0];
     if (!chosen || chosen.distance > HANDLE_HIT_PX) return;
 
@@ -444,7 +493,13 @@ export function RackSamplerWaveform({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const props = propsRef.current;
-    if (!props.onStartSecChange && !props.onLoopChange) return;
+    if (
+      !props.onStartSecChange &&
+      !props.onEndSecChange &&
+      !props.onLoopChange
+    ) {
+      return;
+    }
     const duration = Math.max(0.001, props.durationSec);
     const sec = pointerToSec(event);
 
@@ -454,16 +509,31 @@ export function RackSamplerWaveform({
       if (next !== props.startSec) props.onStartSecChange?.(next);
       return;
     }
+    if (drag.handle === 'end') {
+      const minEnd = Math.min(duration, props.startSec + MIN_GAP_SEC);
+      const next = Number(clamp(sec, minEnd, duration).toFixed(3));
+      if (next !== (props.endSec ?? duration)) props.onEndSecChange?.(next);
+      return;
+    }
     if (!props.loop?.enabled) return;
     const loopEnd = props.loop.endSec ?? duration;
     if (drag.handle === 'loopStart') {
       const next = Number(
-        clamp(sec, 0, Math.max(0, loopEnd - MIN_GAP_SEC)).toFixed(3),
+        clamp(
+          sec,
+          Math.min(props.startSec, loopEnd - MIN_GAP_SEC),
+          Math.max(0, loopEnd - MIN_GAP_SEC),
+        ).toFixed(3),
       );
       if (next !== props.loop.startSec) props.onLoopChange?.({ startSec: next });
     } else {
+      const regionEnd = Math.min(duration, props.endSec ?? duration);
       const next = Number(
-        clamp(sec, Math.min(duration, props.loop.startSec + MIN_GAP_SEC), duration).toFixed(3),
+        clamp(
+          sec,
+          Math.min(regionEnd, props.loop.startSec + MIN_GAP_SEC),
+          Math.max(props.loop.startSec + MIN_GAP_SEC, regionEnd),
+        ).toFixed(3),
       );
       if (next !== loopEnd) props.onLoopChange?.({ endSec: next });
     }
@@ -503,7 +573,7 @@ export function RackSamplerWaveform({
         role="img"
         aria-label={
           ariaLabel ??
-          `Waveform with start marker at ${startSec.toFixed(2)} seconds${loopLabel}. Drag the markers to adjust playback.`
+          `Waveform with start marker at ${startSec.toFixed(2)} seconds${loopLabel}. Drag the start, end and loop markers to adjust playback.`
         }
         className="relative w-full overflow-hidden rounded-lg border border-studio-border/80 bg-studio-bg shadow-[inset_0_1px_0_rgba(255,255,255,0.05),inset_0_0_24px_rgba(0,0,0,0.35)]"
         style={{
@@ -532,6 +602,22 @@ export function RackSamplerWaveform({
               className="w-full accent-[var(--primary)]"
             />
           </label>
+          {onEndSecChange && (
+            <label className="flex items-center gap-2 text-[10px] text-studio-muted">
+              End
+              <input
+                type="range"
+                min={0.02}
+                max={Math.max(0.1, durationSec)}
+                step={0.01}
+                value={endSec ?? durationSec}
+                onChange={(event) =>
+                  onEndSecChange(Number(event.target.value))
+                }
+                className="w-full accent-[var(--primary)]"
+              />
+            </label>
+          )}
           {loop?.enabled && (
             <>
               <label className="flex items-center gap-2 text-[10px] text-studio-muted">
