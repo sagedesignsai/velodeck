@@ -44,10 +44,18 @@ import {
   createInitSoundForEngine,
   SOUND_SYSTEM_VERSION,
 } from '@velodeck/shared';
-import { TransportScheduler, getSampleBuffer } from '@velodeck/audio-engine';
+import {
+  TransportScheduler,
+  WorkletTransportScheduler,
+  getSampleBuffer,
+  type PlaybackScheduler,
+  type SchedulerAudioContextState,
+} from '@velodeck/audio-engine';
 import {
   ensureSoundPatchLoaded,
+  getMissingTrackSampleIds,
   preloadTrackSamples,
+  type SampleLoadProgress,
 } from '@/lib/sampler-samples';
 import {
   STUDIO_MAX_TITLE_LENGTH,
@@ -297,6 +305,10 @@ export interface StudioState {
   isDirty: boolean;
   isSaving: boolean;
   sampleLoadWarning: string | null;
+  isPreparingPlayback: boolean;
+  sampleLoadProgress: SampleLoadProgress | null;
+  previewLoadingId: string | null;
+  audioContextState: SchedulerAudioContextState;
 
   captureQuantize: boolean;
   captureNotes: CapturedNote[];
@@ -343,6 +355,7 @@ export interface StudioState {
   deleteClip: (trackId: string, clipId: string) => void;
   markSaved: () => void;
   setSaving: (saving: boolean) => void;
+  unlockAudio: () => void;
   togglePlay: () => void;
   toggleRecord: () => void;
   seekToBeat: (beat: number) => void;
@@ -388,6 +401,7 @@ export interface StudioState {
       oscillators?: SynthPatch['oscillators'];
       sub?: Partial<SynthPatch['sub']>;
       noise?: Partial<SynthPatch['noise']>;
+      sampleLayer?: Partial<NonNullable<SynthPatch['sampleLayer']>>;
       filters?: SynthPatch['filters'];
       filterRouting?: SynthPatch['filterRouting'];
       envelope?: Partial<EnvelopeConfig>;
@@ -449,7 +463,12 @@ export interface StudioState {
   ) => void;
   previewSoundPreset: (
     trackId: string,
-    sound: { synthPatch?: SynthPatch; samplerPatch?: SamplerPatch; drumKit?: DrumKitPatch },
+    sound: {
+      id: string;
+      synthPatch?: SynthPatch;
+      samplerPatch?: SamplerPatch;
+      drumKit?: DrumKitPatch;
+    },
     midiNote: number,
   ) => void;
   addTrackEffect: (trackId: string, type: TrackEffect['type']) => void;
@@ -478,7 +497,40 @@ export interface StudioState {
   ) => void;
 }
 
-const scheduler = new TransportScheduler();
+const schedulerGlobal = globalThis as typeof globalThis & {
+  __velodeckAudioScheduler?: PlaybackScheduler;
+  __velodeckTransportScheduler?: PlaybackScheduler;
+};
+
+function createLiveScheduler(): PlaybackScheduler {
+  if (typeof window === 'undefined') return new TransportScheduler();
+  let preference = 'worklet';
+  try {
+    preference =
+      window.localStorage.getItem('velodeck_audio_engine') ?? 'worklet';
+  } catch {
+    preference = 'worklet';
+  }
+  const hasAudioWorklet =
+    typeof AudioContext !== 'undefined' &&
+    typeof AudioWorkletNode !== 'undefined';
+  if (preference === 'legacy' || !hasAudioWorklet) {
+    return new TransportScheduler();
+  }
+  return new WorkletTransportScheduler();
+}
+
+if (schedulerGlobal.__velodeckTransportScheduler) {
+  try {
+    schedulerGlobal.__velodeckTransportScheduler.stop();
+  } catch {
+    // Old HMR module instance may already be gone.
+  }
+  delete schedulerGlobal.__velodeckTransportScheduler;
+}
+const scheduler =
+  schedulerGlobal.__velodeckAudioScheduler ?? createLiveScheduler();
+schedulerGlobal.__velodeckAudioScheduler = scheduler;
 const playheadListeners = new Set<(beat: number) => void>();
 let liveBeat = 0;
 
@@ -513,6 +565,10 @@ export function getPlaybackLengthBeats(): number {
   return scheduler.getPlaybackLengthBeats();
 }
 
+export function getAudioEngineKind(): 'worklet' | 'legacy' {
+  return scheduler.engineKind ?? 'legacy';
+}
+
 export const useStudioStore = create<StudioState>((set, get) => {
   const undoStack: StudioEditSnapshot[] = [];
   const redoStack: StudioEditSnapshot[] = [];
@@ -534,6 +590,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     }
   >();
   let playbackRequestId = 0;
+  let previewRequestId = 0;
 
   function resetLiveCapture() {
     captureOriginMs = null;
@@ -637,6 +694,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
     isDirty: false,
     isSaving: false,
     sampleLoadWarning: null,
+    isPreparingPlayback: false,
+    sampleLoadProgress: null,
+    previewLoadingId: null,
+    audioContextState: 'uninitialized',
 
     captureQuantize: true,
     captureNotes: [],
@@ -644,6 +705,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     captureOriginTimeMs: null,
 
     hydrateProject: (payload) => {
+      playbackRequestId++;
       scheduler.stop();
       undoStack.length = 0;
       redoStack.length = 0;
@@ -695,6 +757,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
         isSandbox: payload.isSandbox ?? false,
         isDirty: false,
         sampleLoadWarning: null,
+        isPreparingPlayback: false,
+        sampleLoadProgress: null,
+        previewLoadingId: null,
         captureNotes: [],
         activeLiveNotes: [],
         captureOriginTimeMs: null,
@@ -704,6 +769,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     applyVibeStarter: (starterId) => {
       const starter = getVibeStarterPreset(starterId);
       if (!starter) return;
+      playbackRequestId++;
       recordEdit();
       const previousTracks = get().tracks;
       const tracks = withArrangementClips(structuredClone(starter.tracks));
@@ -742,6 +808,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeStyleProfile: activeStyleProfileFor(starter.styleProfileId),
         checkpoints: [...state.checkpoints, checkpoint],
         isDirty: true,
+        isPreparingPlayback: false,
+        sampleLoadProgress: null,
+        previewLoadingId: null,
       }));
     },
 
@@ -1086,46 +1155,154 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
     markSaved: () => set({ isDirty: false, isSaving: false }),
     setSaving: (isSaving) => set({ isSaving }),
+    unlockAudio: () => {
+      scheduler.unlock();
+    },
 
     togglePlay: () => {
-      const { isPlaying, tracks, bpm, loopBars } = get();
+      const { isPlaying, isPreparingPlayback, tracks, bpm, loopBars } = get();
+      if (isPreparingPlayback) {
+        playbackRequestId++;
+        scheduler.stop();
+        liveBeat = 0;
+        for (const listener of playheadListeners) listener(0);
+        set({
+          isPlaying: false,
+          isRecording: false,
+          isPreparingPlayback: false,
+          sampleLoadProgress: null,
+          currentBeat: 0,
+        });
+        return;
+      }
       if (isPlaying) {
         playbackRequestId++;
         scheduler.stop();
         liveBeat = 0;
         for (const listener of playheadListeners) listener(0);
-        set({ isPlaying: false, isRecording: false, currentBeat: 0 });
-      } else {
-        const requestId = ++playbackRequestId;
-        set({ sampleLoadWarning: null });
-        void preloadTrackSamples(tracks).then((result) => {
-          if (requestId !== playbackRequestId) return;
-          if (!result.ok) {
-            set({
-              isPlaying: false,
-              sampleLoadWarning: `Playback stopped. Missing samples: ${result.missing.map((item) => item.sampleId).join(', ')}.`,
-            });
-            return;
-          }
-          scheduler.setTracks(get().tracks);
-          scheduler.updateConfig({ bpm: get().bpm, loopBars: get().loopBars });
-          scheduler.start(liveBeat);
-          set({ isPlaying: true, sampleLoadWarning: null });
+        set({
+          isPlaying: false,
+          isRecording: false,
+          isPreparingPlayback: false,
+          sampleLoadProgress: null,
+          currentBeat: 0,
         });
+        return;
       }
+
+      // Unlock the audio clock inside the click/keypress gesture, before the
+      // async sample preload yields and loses browser audio activation.
+      scheduler.unlock();
+      scheduler.setTracks(get().tracks);
+      scheduler.updateConfig({ bpm, loopBars });
+      if (getMissingTrackSampleIds(tracks).length === 0) {
+        scheduler.start(liveBeat);
+        set({
+          isPlaying: true,
+          isPreparingPlayback: false,
+          sampleLoadProgress: null,
+          sampleLoadWarning: null,
+        });
+        return;
+      }
+
+      const requestId = ++playbackRequestId;
+      set({
+        sampleLoadWarning: null,
+        isPreparingPlayback: true,
+        sampleLoadProgress: { loaded: 0, total: 0 },
+      });
+      void preloadTrackSamples(tracks, (progress) => {
+        if (requestId === playbackRequestId) {
+          set({ sampleLoadProgress: progress });
+        }
+      }).then((result) => {
+        if (requestId !== playbackRequestId) return;
+        if (!result.ok) {
+          set({
+            isPlaying: false,
+            isPreparingPlayback: false,
+            sampleLoadProgress: null,
+            sampleLoadWarning: `Playback stopped. Missing samples: ${result.missing.map((item) => item.sampleId).join(', ')}.`,
+          });
+          return;
+        }
+        scheduler.unlock();
+        scheduler.setTracks(get().tracks);
+        scheduler.updateConfig({ bpm: get().bpm, loopBars: get().loopBars });
+        scheduler.start(liveBeat);
+        set({
+          isPlaying: true,
+          isPreparingPlayback: false,
+          sampleLoadProgress: null,
+          sampleLoadWarning: null,
+        });
+      });
     },
 
     toggleRecord: () => {
       const { isRecording, isPlaying, tracks, bpm, loopBars } = get();
+      scheduler.unlock();
       if (isRecording) {
-        set({ isRecording: false });
+        playbackRequestId++;
+        set({
+          isRecording: false,
+          isPreparingPlayback: false,
+          sampleLoadProgress: null,
+        });
         return;
       }
 
+      scheduler.setTracks(tracks);
+      scheduler.updateConfig({ bpm, loopBars });
       if (!isPlaying) {
-        scheduler.setTracks(tracks);
-        scheduler.updateConfig({ bpm, loopBars });
-        scheduler.start(liveBeat);
+        if (getMissingTrackSampleIds(tracks).length === 0) {
+          scheduler.start(liveBeat);
+          set({
+            isPlaying: true,
+            isRecording: true,
+            isPreparingPlayback: false,
+            sampleLoadProgress: null,
+            sampleLoadWarning: null,
+          });
+          return;
+        }
+        const requestId = ++playbackRequestId;
+        set({
+          sampleLoadWarning: null,
+          isRecording: true,
+          isPreparingPlayback: true,
+          sampleLoadProgress: { loaded: 0, total: 0 },
+        });
+        void preloadTrackSamples(tracks, (progress) => {
+          if (requestId === playbackRequestId) {
+            set({ sampleLoadProgress: progress });
+          }
+        }).then((result) => {
+          if (requestId !== playbackRequestId) return;
+          if (!result.ok) {
+            set({
+              isPlaying: false,
+              isRecording: false,
+              isPreparingPlayback: false,
+              sampleLoadProgress: null,
+              sampleLoadWarning: `Recording stopped. Missing samples: ${result.missing.map((item) => item.sampleId).join(', ')}.`,
+            });
+            return;
+          }
+          scheduler.unlock();
+          scheduler.setTracks(get().tracks);
+          scheduler.updateConfig({ bpm: get().bpm, loopBars: get().loopBars });
+          scheduler.start(liveBeat);
+          set({
+            isPlaying: true,
+            isRecording: true,
+            isPreparingPlayback: false,
+            sampleLoadProgress: null,
+            sampleLoadWarning: null,
+          });
+        });
+        return;
       }
       set({ isPlaying: true, isRecording: true });
     },
@@ -1145,10 +1322,17 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     stop: () => {
+      playbackRequestId++;
       scheduler.stop();
       liveBeat = 0;
       for (const listener of playheadListeners) listener(0);
-      set({ isPlaying: false, isRecording: false, currentBeat: 0 });
+      set({
+        isPlaying: false,
+        isRecording: false,
+        isPreparingPlayback: false,
+        sampleLoadProgress: null,
+        currentBeat: 0,
+      });
     },
 
     setTitle: (title) => {
@@ -1638,6 +1822,14 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...(patch.oscillators ? { oscillators: patch.oscillators } : {}),
         ...(patch.sub ? { sub: { ...current.sub, ...patch.sub } } : {}),
         ...(patch.noise ? { noise: { ...current.noise, ...patch.noise } } : {}),
+        ...(patch.sampleLayer
+          ? {
+              sampleLayer: {
+                ...(current.sampleLayer ?? {}),
+                ...patch.sampleLayer,
+              },
+            }
+          : {}),
         ...(patch.filters ? { filters: patch.filters } : {}),
         ...(patch.filterRouting ? { filterRouting: patch.filterRouting } : {}),
         ...(patch.envelope
@@ -1659,6 +1851,20 @@ export const useStudioStore = create<StudioState>((set, get) => {
       );
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });
+      if (
+        next.sampleLayer?.enabled &&
+        next.sampleLayer.sampleId !== current.sampleLayer?.sampleId
+      ) {
+        void ensureSoundPatchLoaded({ synthPatch: next }).then((result) => {
+          if (!result.ok) {
+            set({
+              sampleLoadWarning: `Could not load samples: ${result.missing
+                .map((item) => item.sampleId)
+                .join(', ')}. The sample layer may be silent.`,
+            });
+          }
+        });
+      }
     },
 
     updateTrackSamplerPatch: (trackId, patch) => {
@@ -2080,8 +2286,13 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const nextSynthPatch = sound.synthPatch
         ? normalizeSynthPatch(sound.synthPatch)
         : undefined;
-      if (nextDrumKit || sound.samplerPatch) {
+      if (
+        nextDrumKit ||
+        sound.samplerPatch ||
+        nextSynthPatch?.sampleLayer?.enabled
+      ) {
         void ensureSoundPatchLoaded({
+          synthPatch: nextSynthPatch,
           samplerPatch: sound.samplerPatch,
           drumKit: nextDrumKit,
         }).then((result) => {
@@ -2115,6 +2326,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     previewSoundPreset: (trackId, sound, midiNote) => {
+      scheduler.unlock();
       const track = get().tracks.find((item) => item.id === trackId);
       if (!track) return;
       if (
@@ -2147,8 +2359,21 @@ export const useStudioStore = create<StudioState>((set, get) => {
             };
       const sampleIds = getTrackSampleIds(previewTrack);
       if (sampleIds.some((id) => !getSampleBuffer(id))) {
-        void ensureSoundPatchLoaded(previewTrack).then((result) => {
+        const requestId = ++previewRequestId;
+        set({
+          previewLoadingId: sound.id,
+          sampleLoadWarning: null,
+          sampleLoadProgress: { loaded: 0, total: 0 },
+        });
+        void ensureSoundPatchLoaded(previewTrack, (progress) => {
+          if (requestId === previewRequestId) {
+            set({ sampleLoadProgress: progress });
+          }
+        }).then((result) => {
+          if (requestId !== previewRequestId) return;
           set({
+            previewLoadingId: null,
+            sampleLoadProgress: null,
             sampleLoadWarning: result.ok
               ? null
               : `Could not load samples: ${result.missing.map((item) => item.sampleId).join(', ')}. Preview was stopped.`,
@@ -2283,6 +2508,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     auditionPad: (trackId, midiNote, velocity = 108) => {
+      scheduler.unlock();
       const track = get().tracks.find((t) => t.id === trackId);
       if (!track) return;
       const sampleIds = getTrackSampleIds(track);
@@ -2356,4 +2582,14 @@ export const useStudioStore = create<StudioState>((set, get) => {
       );
     },
   };
+});
+
+scheduler.onContextStateChange((audioContextState) => {
+  useStudioStore.setState({ audioContextState });
+});
+
+scheduler.onError((message) => {
+  useStudioStore.setState({
+    sampleLoadWarning: `Audio engine error — ${message}`,
+  });
 });

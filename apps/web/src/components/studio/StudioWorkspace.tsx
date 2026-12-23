@@ -487,6 +487,12 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
     return (
       <div className="flex h-full min-h-0 w-full items-center justify-center bg-studio-bg px-6 text-studio-fg">
         <div className="max-w-md space-y-3 text-center">
+          {!loadError && (
+            <span
+              className="mx-auto block size-5 animate-spin rounded-full border-2 border-studio-muted border-t-primary"
+              aria-hidden="true"
+            />
+          )}
           <h1 className="font-display text-xl font-semibold">
             {loadError ? 'Could not open project' : 'Loading project…'}
           </h1>

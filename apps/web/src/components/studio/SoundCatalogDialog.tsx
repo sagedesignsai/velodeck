@@ -6,6 +6,7 @@ import {
   IconDeviceSpeaker,
   IconGripVertical,
   IconGuitarPick,
+  IconMicrophone,
   IconPiano,
   IconPlayerPlay,
   IconSearch,
@@ -35,6 +36,7 @@ import { Input } from '@velodeck/ui/components/input';
 import { cn } from '@velodeck/ui/lib/utils';
 import { getAuthHeaders } from '@/lib/auth-client';
 import { useStudioStore } from '@/stores/use-studio-store';
+import { RecordSampleDialog } from './RecordSampleDialog';
 import { SampleUploadDialog } from './SampleUploadDialog';
 import {
   SOUND_ENGINE_PRESETS,
@@ -104,7 +106,10 @@ export function SoundCatalogDialog({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [uploadedPresets, setUploadedPresets] = useState<SoundCatalogPreset[]>([]);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [recordOpen, setRecordOpen] = useState(false);
   const previewSoundPreset = useStudioStore((state) => state.previewSoundPreset);
+  const previewLoadingId = useStudioStore((state) => state.previewLoadingId);
+  const sampleLoadProgress = useStudioStore((state) => state.sampleLoadProgress);
   const applySoundPreset = useStudioStore((state) => state.applySoundPreset);
   const customPatches = useStudioStore((state) => state.customPatches);
   const deleteCustomPatch = useStudioStore((state) => state.deleteCustomPatch);
@@ -274,6 +279,14 @@ export function SoundCatalogDialog({
               <IconUpload className="size-3.5" aria-hidden="true" />
               Upload sample
             </button>
+            <button
+              type="button"
+              onClick={() => setRecordOpen(true)}
+              className="flex min-h-11 shrink-0 items-center gap-1.5 border border-dashed border-studio-border px-3 py-2 text-left text-xs text-studio-muted transition-colors hover:border-primary/60 hover:text-studio-fg md:w-full"
+            >
+              <IconMicrophone className="size-3.5" aria-hidden="true" />
+              Record sample
+            </button>
           </nav>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -314,6 +327,7 @@ export function SoundCatalogDialog({
                 <div className="divide-y divide-studio-border">
                   {presets.map((sound) => {
                     const isSelected = sound.id === selectedSound?.id;
+                    const isPreviewLoading = previewLoadingId === sound.id;
                     const isCurrent =
                       track.synthPatch?.presetId === sound.id ||
                       track.samplerPatch?.presetId === sound.id ||
@@ -346,14 +360,20 @@ export function SoundCatalogDialog({
                         />
                         <button
                           type="button"
+                          disabled={isPreviewLoading}
                           onClick={() => {
                             setSelectedId(sound.id);
                             previewSoundPreset(track.id, sound, getPreviewNote(sound));
                           }}
                           aria-label={`Preview ${sound.name}`}
-                          className="grid size-11 shrink-0 place-items-center border border-studio-border bg-studio-bg text-primary transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-9"
+                          className="grid size-11 shrink-0 place-items-center border border-studio-border bg-studio-bg text-primary transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:cursor-wait lg:size-9"
                         >
-                          {sound.drumKit || sound.engineId === 'drums_percussion' ? (
+                          {isPreviewLoading ? (
+                            <span
+                              className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                              aria-hidden="true"
+                            />
+                          ) : sound.drumKit || sound.engineId === 'drums_percussion' ? (
                             <IconDeviceSpeaker className="size-4" aria-hidden="true" />
                           ) : sound.engineId === 'plucks' ? (
                             <IconGuitarPick className="size-4" aria-hidden="true" />
@@ -384,6 +404,11 @@ export function SoundCatalogDialog({
                                 Custom
                               </span>
                             )}
+                            {sound.samplerPatch && (
+                              <span className="shrink-0 rounded-sm border border-studio-border px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+                                Sample
+                              </span>
+                            )}
                             {isCurrent && (
                               <span className="shrink-0 border border-studio-border px-1.5 py-0.5 text-[9px] text-studio-muted">
                                 On track
@@ -404,6 +429,7 @@ export function SoundCatalogDialog({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          disabled={isPreviewLoading}
                           onClick={() =>
                             previewSoundPreset(track.id, sound, getPreviewNote(sound))
                           }
@@ -411,7 +437,14 @@ export function SoundCatalogDialog({
                           title={`Play ${sound.name}`}
                           className="size-11 shrink-0 lg:size-9"
                         >
-                          <IconPlayerPlay className="size-4" aria-hidden="true" />
+                          {isPreviewLoading ? (
+                            <span
+                              className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <IconPlayerPlay className="size-4" aria-hidden="true" />
+                          )}
                         </Button>
                         {sound.source === 'Project patch' && (
                           <Button
@@ -457,9 +490,15 @@ export function SoundCatalogDialog({
                   {selectedSound?.name ?? 'No preset selected'}
                 </p>
                 <p className="mt-0.5 text-[10px] text-studio-muted">
-                  {selectedSound
-                    ? `${engine.name} · drag onto a track or preview first`
-                    : 'Choose a compatible preset'}
+                  {previewLoadingId
+                    ? `Loading preview${
+                        sampleLoadProgress && sampleLoadProgress.total > 0
+                          ? ` ${sampleLoadProgress.loaded}/${sampleLoadProgress.total}`
+                          : '…'
+                      }`
+                    : selectedSound
+                      ? `${engine.name} · drag onto a track or preview first`
+                      : 'Choose a compatible preset'}
                 </p>
               </div>
               <Button
@@ -478,6 +517,13 @@ export function SoundCatalogDialog({
       <SampleUploadDialog
         open={uploadOpen}
         onOpenChange={setUploadOpen}
+        engineId={engineId}
+        onUploaded={(preset) => handleUploaded(preset)}
+      />
+      <RecordSampleDialog
+        open={recordOpen}
+        onOpenChange={setRecordOpen}
+        engineId={engineId}
         onUploaded={(preset) => handleUploaded(preset)}
       />
     </Dialog>

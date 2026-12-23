@@ -43,6 +43,11 @@ export function TransportBar({
   const tracks = useStudioStore((s) => s.tracks);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const isRecording = useStudioStore((s) => s.isRecording);
+  const isPreparingPlayback = useStudioStore((s) => s.isPreparingPlayback);
+  const sampleLoadProgress = useStudioStore((s) => s.sampleLoadProgress);
+  const sampleLoadWarning = useStudioStore((s) => s.sampleLoadWarning);
+  const audioContextState = useStudioStore((s) => s.audioContextState);
+  const unlockAudio = useStudioStore((s) => s.unlockAudio);
   const bpm = useStudioStore((s) => s.bpm);
   const loopBars = useStudioStore((s) => s.loopBars);
   const currentBeat = useStudioStore((s) => s.currentBeat);
@@ -62,6 +67,15 @@ export function TransportBar({
   const latestCheckpoint = checkpoints[checkpoints.length - 1];
   const barNum = Math.floor(currentBeat / 4) + 1;
   const beatNum = Math.floor(currentBeat % 4) + 1;
+  const loadPercent =
+    sampleLoadProgress && sampleLoadProgress.total > 0
+      ? Math.min(
+          100,
+          Math.round((sampleLoadProgress.loaded / sampleLoadProgress.total) * 100),
+        )
+      : 0;
+  const audioBlocked =
+    audioContextState === 'suspended' || audioContextState === 'interrupted';
 
   const totalBars = useMemo(() => {
     const arrangementEndBeat = tracks.reduce(
@@ -110,8 +124,46 @@ export function TransportBar({
   return (
     <footer
       aria-label="Transport"
-      className="shrink-0 border-t border-studio-border bg-studio-card pb-[env(safe-area-inset-bottom)]"
+      className="relative shrink-0 border-t border-studio-border bg-studio-card pb-[env(safe-area-inset-bottom)]"
     >
+      {isPreparingPlayback && (
+        <div
+          className="absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-studio-border"
+          role="progressbar"
+          aria-label="Loading samples for playback"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={loadPercent}
+        >
+          <div
+            className="h-full bg-primary transition-[width] duration-150"
+            style={{ width: `${Math.max(4, loadPercent)}%` }}
+          />
+        </div>
+      )}
+      {audioBlocked && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 border-b border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-[10px] text-amber-700 dark:text-amber-300"
+        >
+          <span>Audio is paused by the browser.</span>
+          <button
+            type="button"
+            onClick={unlockAudio}
+            className="font-semibold underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
+          >
+            Enable audio
+          </button>
+        </div>
+      )}
+      {sampleLoadWarning && (
+        <div
+          role="alert"
+          className="border-b border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-[10px] leading-relaxed text-amber-700 dark:text-amber-300"
+        >
+          {sampleLoadWarning}
+        </div>
+      )}
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-2 sm:h-12 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto] sm:gap-x-3 sm:px-3">
         <div className="col-span-3 row-start-1 h-8 min-w-0 border-b border-studio-border/70 sm:col-span-1 sm:col-start-3 sm:h-9 sm:border-b-0 sm:border-x sm:border-studio-border sm:px-2 sm:py-1">
           <TransportStage
@@ -164,6 +216,7 @@ export function TransportBar({
             variant={isRecording ? 'destructive' : 'ghost'}
             className="size-9 sm:size-8"
             onClick={toggleRecord}
+            disabled={isPreparingPlayback}
             aria-label="Toggle live recording into the active clip"
             aria-pressed={isRecording}
             title="Record drum pads or in-key pads into the active clip"
@@ -187,14 +240,33 @@ export function TransportBar({
 
           <Button
             size="icon"
-            variant={isPlaying ? 'secondary' : 'default'}
+            variant={
+              isPreparingPlayback || isPlaying ? 'secondary' : 'default'
+            }
             className="size-10 rounded-full font-bold sm:size-9"
             onClick={togglePlay}
-            aria-label={isPlaying ? 'Stop' : 'Play'}
+            aria-label={
+              isPreparingPlayback
+                ? 'Cancel preparing playback'
+                : isPlaying
+                  ? 'Stop'
+                  : 'Play'
+            }
             aria-keyshortcuts="Space"
-            title={isPlaying ? 'Stop (Space)' : 'Play (Space)'}
+            title={
+              isPreparingPlayback
+                ? 'Cancel preparing playback'
+                : isPlaying
+                  ? 'Stop (Space)'
+                  : 'Play (Space)'
+            }
           >
-            {isPlaying ? (
+            {isPreparingPlayback ? (
+              <span
+                className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                aria-hidden="true"
+              />
+            ) : isPlaying ? (
               <Square className="size-4" aria-hidden="true" />
             ) : (
               <Play className="size-4" aria-hidden="true" />
@@ -206,24 +278,47 @@ export function TransportBar({
             aria-label="Playback position"
             className="flex h-8 items-center gap-1.5 rounded-md border border-studio-border bg-studio-bg px-1.5 font-mono text-[10px] sm:gap-2 sm:px-2.5 sm:text-xs"
           >
-            <span className="tabular-nums text-studio-fg">
-              {barNum}:{beatNum}
-            </span>
-            <span aria-hidden="true" className="hidden text-studio-muted sm:inline">
-              |
-            </span>
-            <span className="hidden tabular-nums text-studio-muted sm:inline">
-              {bpm} BPM
-            </span>
-            <span
-              aria-hidden="true"
-              className="hidden text-studio-muted md:inline"
-            >
-              |
-            </span>
-            <span className="hidden tabular-nums text-studio-muted md:inline">
-              {loopBars} bars
-            </span>
+            {isPreparingPlayback ? (
+              <span
+                role="status"
+                className="flex items-center gap-1.5 font-sans text-[10px] font-medium text-studio-muted"
+              >
+                <span
+                  className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+                  aria-hidden="true"
+                />
+                <span>Loading samples</span>
+                {sampleLoadProgress && sampleLoadProgress.total > 0 && (
+                  <span className="tabular-nums">
+                    {sampleLoadProgress.loaded}/{sampleLoadProgress.total}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <>
+                <span className="tabular-nums text-studio-fg">
+                  {barNum}:{beatNum}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="hidden text-studio-muted sm:inline"
+                >
+                  |
+                </span>
+                <span className="hidden tabular-nums text-studio-muted sm:inline">
+                  {bpm} BPM
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="hidden text-studio-muted md:inline"
+                >
+                  |
+                </span>
+                <span className="hidden tabular-nums text-studio-muted md:inline">
+                  {loopBars} bars
+                </span>
+              </>
+            )}
           </div>
         </div>
 

@@ -41,6 +41,7 @@ import {
 
 export interface PlayableTrack {
   id: string;
+  name?: string;
   role: TrackRole;
   bars?: number;
   volume: number;
@@ -62,22 +63,35 @@ export interface TransportConfig {
   onBeat?: (beat: number) => void;
 }
 
+export type SchedulerAudioContextState =
+  | 'uninitialized'
+  | AudioContextState;
+
 /**
- * Lookahead WebAudio scheduler (25ms interval, 100ms schedule-ahead window)
- * locked to AudioContext.currentTime for sample-accurate playback.
+ * Lookahead WebAudio scheduler locked to AudioContext.currentTime for
+ * sample-accurate playback. The tick clock prefers a tiny Web Worker so React
+ * rendering or UI stalls cannot starve note scheduling.
  */
 export class TransportScheduler {
-  private static readonly LOOKAHEAD_SEC = 0.25;
+  public readonly engineKind = 'legacy' as const;
+  private static readonly LOOKAHEAD_SEC = 0.5;
   private static readonly SCHEDULER_INTERVAL_MS = 25;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private masterVolume = 0.85;
   private analyserLeft: AnalyserNode | null = null;
   private analyserRight: AnalyserNode | null = null;
   private levelBufferLeft = new Float32Array(256);
   private levelBufferRight = new Float32Array(256);
   private trackAnalysers = new Map<string, AnalyserNode>();
+  private trackGainNodes = new Map<string, GainNode>();
   private trackLevelBuffer = new Float32Array(256);
   private timerId: ReturnType<typeof setInterval> | null = null;
+  private watchdogTimerId: ReturnType<typeof setInterval> | null = null;
+  private lastTickAt = 0;
+  private tickWorker: Worker | null = null;
+  private tickWorkerUrl: string | null = null;
+  private pendingStartCleanup: (() => void) | null = null;
   private rafId: number | null = null;
 
   private isPlaying = false;
@@ -96,13 +110,48 @@ export class TransportScheduler {
   private synthNoteState = new Map<string, SynthNoteGlideState>();
   private sendBuses: SendBuses = createDefaultSendBuses();
   private sendGraph: SendBusGraph | null = null;
+  private contextStateListeners = new Set<
+    (state: SchedulerAudioContextState) => void
+  >();
+  private errorListeners = new Set<(message: string) => void>();
+
+  constructor(
+    private readonly createContext: () => AudioContext = () => new AudioContext(),
+  ) {}
+
+  public onContextStateChange(
+    listener: (state: SchedulerAudioContextState) => void,
+  ): () => void {
+    this.contextStateListeners.add(listener);
+    listener(this.ctx?.state ?? 'uninitialized');
+    return () => this.contextStateListeners.delete(listener);
+  }
+
+  public onError(listener: (message: string) => void): () => void {
+    this.errorListeners.add(listener);
+    return () => this.errorListeners.delete(listener);
+  }
+
+  private reportError(error: unknown, context: string): void {
+    const detail =
+      error instanceof Error ? error.message : String(error ?? 'unknown error');
+    for (const listener of this.errorListeners) {
+      listener(`${context}: ${detail}`);
+    }
+  }
+
+  private emitContextState(): void {
+    const state: SchedulerAudioContextState = this.ctx?.state ?? 'uninitialized';
+    for (const listener of this.contextStateListeners) listener(state);
+  }
 
   private ensureContext(): AudioContext {
     if (!this.ctx || this.ctx.state === 'closed') {
       this.releaseTrackOutputs();
-      this.ctx = new AudioContext();
+      this.ctx = this.createContext();
+      this.ctx.onstatechange = () => this.emitContextState();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.85;
+      this.masterGain.gain.value = this.masterVolume;
 
       // Route stereo audio through two analysers so the transport meter shows
       // the real master output without changing the audible signal path.
@@ -122,6 +171,7 @@ export class TransportScheduler {
       merger.connect(this.ctx.destination);
       this.analyserLeft = left;
       this.analyserRight = right;
+      this.emitContextState();
     }
     return this.ctx;
   }
@@ -168,12 +218,56 @@ export class TransportScheduler {
   }
 
   private resumeForPreview(ctx: AudioContext): void {
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => undefined);
+    if (ctx.state !== 'running') {
+      void ctx
+        .resume()
+        .then(() => this.emitContextState())
+        .catch(() => this.emitContextState());
     }
   }
 
+  /**
+   * Must be called synchronously from a user gesture before any async sample
+   * loading. Browsers only allow AudioContext.resume() to unlock audio during
+   * that activation window.
+   */
+  public unlock(): void {
+    const ctx = this.ensureContext();
+    this.resumeForPreview(ctx);
+  }
+
+  private trackGraphSignature(track: PlayableTrack): string {
+    return JSON.stringify({
+      id: track.id,
+      role: track.role,
+      drumKit: track.drumKit ?? null,
+      effects: track.effects ?? [],
+      sends: track.sends ?? null,
+      patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx ?? null,
+      patchSpace:
+        track.role === 'drums'
+          ? null
+          : track.synthPatch?.macros.space ??
+            track.samplerPatch?.macros.space ??
+            null,
+    });
+  }
+
+  private needsTrackGraphRebuild(previous: PlayableTrack[], next: PlayableTrack[]): boolean {
+    if (previous.length !== next.length) return true;
+    for (let index = 0; index < previous.length; index++) {
+      const left = previous[index]!;
+      const right = next[index]!;
+      if (left.id !== right.id) return true;
+      if (this.trackGraphSignature(left) !== this.trackGraphSignature(right)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   public setTracks(tracks: PlayableTrack[]): void {
+    const previousTracks = this.tracks;
     const arrangementEndBeat = tracks.reduce(
       (end, track) =>
         Math.max(
@@ -187,7 +281,7 @@ export class TransportScheduler {
     );
     this.arrangementBars = Math.ceil(arrangementEndBeat / 4);
     this.refreshPlaybackBars();
-    this.tracks = tracks.map((track) => {
+    const nextTracks = tracks.map((track) => {
       const expanded = expandArrangementNotes(track.notes, track.arrangementClips);
       return {
         ...track,
@@ -197,8 +291,22 @@ export class TransportScheduler {
         arrangementClips: undefined,
       };
     });
+    const rebuild = this.needsTrackGraphRebuild(previousTracks, nextTracks);
+    this.tracks = nextTracks;
     if (this.isPlaying && this.ctx && this.masterGain) {
-      this.rebuildTrackOutputs();
+      if (rebuild) {
+        this.rebuildTrackOutputs();
+      } else {
+        for (const track of nextTracks) {
+          const gainNode = this.trackGainNodes.get(track.id);
+          if (!gainNode) continue;
+          gainNode.gain.setTargetAtTime(
+            Math.max(0, Math.min(1, track.volume)),
+            this.ctx.currentTime,
+            0.015,
+          );
+        }
+      }
     }
   }
 
@@ -227,12 +335,11 @@ export class TransportScheduler {
   }
 
   public setMasterVolume(volume: number): void {
-    const ctx = this.ensureContext();
-    this.resumeForPreview(ctx);
-    if (this.masterGain) {
+    this.masterVolume = Math.max(0, Math.min(1, volume));
+    if (this.ctx && this.masterGain && this.ctx.state !== 'closed') {
       this.masterGain.gain.setTargetAtTime(
-        Math.max(0, Math.min(1, volume)),
-        ctx.currentTime,
+        this.masterVolume,
+        this.ctx.currentTime,
         0.015,
       );
     }
@@ -381,45 +488,161 @@ export class TransportScheduler {
     }, cleanupMs);
   }
 
+  private clearPendingStart(): void {
+    this.pendingStartCleanup?.();
+    this.pendingStartCleanup = null;
+  }
+
+  private startClock(): void {
+    this.stopClock();
+    if (
+      typeof window !== 'undefined' &&
+      typeof Worker !== 'undefined' &&
+      typeof Blob !== 'undefined' &&
+      typeof URL !== 'undefined' &&
+      typeof URL.createObjectURL === 'function'
+    ) {
+      try {
+        const source = `let timer = null;
+self.onmessage = (event) => {
+  const data = event.data || {};
+  if (data.type === 'start') {
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => self.postMessage('tick'), data.intervalMs || 25);
+  } else if (data.type === 'stop') {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+};`;
+        const url = URL.createObjectURL(
+          new Blob([source], { type: 'text/javascript' }),
+        );
+        const worker = new Worker(url);
+        worker.onmessage = () => {
+          try {
+            this.schedulerTick();
+          } catch (error) {
+            this.reportError(error, 'Scheduler tick');
+          }
+        };
+        worker.postMessage({
+          type: 'start',
+          intervalMs: TransportScheduler.SCHEDULER_INTERVAL_MS,
+        });
+        this.tickWorker = worker;
+        this.tickWorkerUrl = url;
+        // If a WebView throttles or drops Worker timers, recover on the main
+        // thread without double-scheduling during normal operation.
+        this.watchdogTimerId = setInterval(() => {
+          if (Date.now() - this.lastTickAt <= 120) return;
+          try {
+            this.schedulerTick();
+          } catch (error) {
+            this.reportError(error, 'Scheduler watchdog');
+          }
+        }, 100);
+        return;
+      } catch {
+        this.stopClock();
+      }
+    }
+    this.timerId = setInterval(() => {
+      try {
+        this.schedulerTick();
+      } catch (error) {
+        this.reportError(error, 'Scheduler tick');
+      }
+    }, TransportScheduler.SCHEDULER_INTERVAL_MS);
+  }
+
+  private stopClock(): void {
+    if (this.tickWorker) {
+      try {
+        this.tickWorker.postMessage({ type: 'stop' });
+        this.tickWorker.terminate();
+      } catch {
+        // Worker may already be terminated.
+      }
+      this.tickWorker = null;
+    }
+    if (this.tickWorkerUrl) {
+      try {
+        URL.revokeObjectURL(this.tickWorkerUrl);
+      } catch {
+        // URL may be unavailable in SSR/tests.
+      }
+      this.tickWorkerUrl = null;
+    }
+    if (this.watchdogTimerId) {
+      clearInterval(this.watchdogTimerId);
+      this.watchdogTimerId = null;
+    }
+    if (this.timerId) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+  }
+
   public start(startBeat = 0): void {
     if (this.isPlaying) return;
     const ctx = this.ensureContext();
     this.isPlaying = true;
     const generation = ++this.startGeneration;
+    this.clearPendingStart();
+    let begun = false;
+    const begin = () => {
+      if (begun) return;
+      if (
+        generation !== this.startGeneration ||
+        !this.isPlaying ||
+        this.ctx !== ctx
+      ) {
+        this.clearPendingStart();
+        return;
+      }
+      if (ctx.state !== 'running') return;
+      begun = true;
+      this.clearPendingStart();
+      this.beginPlayback(ctx, startBeat);
+    };
     if (ctx.state !== 'running') {
+      const onStateChange = () => begin();
+      ctx.addEventListener('statechange', onStateChange);
+      this.pendingStartCleanup = () =>
+        ctx.removeEventListener('statechange', onStateChange);
       // Invoke resume directly in the user's gesture, but don't schedule against
       // a frozen AudioContext clock while the browser is still resuming audio.
       void ctx.resume().then(
         () => {
-          if (
-            generation === this.startGeneration &&
-            this.isPlaying &&
-            this.ctx === ctx &&
-            ctx.state === 'running'
-          ) {
-            this.beginPlayback(ctx, startBeat);
-          }
+          this.emitContextState();
+          begin();
         },
         () => {
+          this.emitContextState();
+          this.clearPendingStart();
           if (generation === this.startGeneration) this.isPlaying = false;
         },
       );
       return;
     }
-    this.beginPlayback(ctx, startBeat);
+    begin();
   }
 
   private beginPlayback(ctx: AudioContext, startBeat: number): void {
+    this.clearPendingStart();
+    this.stopClock();
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
     this.rebuildTrackOutputs();
     this.currentStep = Math.floor(startBeat * 4);
     this.playbackStartBeat = startBeat;
     this.playbackStartTime = ctx.currentTime + 0.05;
     this.nextNoteTime = this.playbackStartTime;
+    this.lastTickAt = Date.now();
 
-    this.timerId = setInterval(
-      () => this.schedulerTick(),
-      TransportScheduler.SCHEDULER_INTERVAL_MS,
-    );
+    this.startClock();
     const updatePlayhead = () => {
       if (!this.isPlaying) return;
       this.config.onBeat?.(this.getCurrentPlayheadBeat());
@@ -431,10 +654,8 @@ export class TransportScheduler {
   public stop(): void {
     this.startGeneration++;
     this.isPlaying = false;
-    if (this.timerId) {
-      clearInterval(this.timerId);
-      this.timerId = null;
-    }
+    this.clearPendingStart();
+    this.stopClock();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -447,6 +668,7 @@ export class TransportScheduler {
 
   private schedulerTick(): void {
     if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    this.lastTickAt = Date.now();
     const secondsPerBeat = 60 / this.config.bpm;
     const secondsPer16th = secondsPerBeat / 4;
     const total16ths = this.playbackBars * 16;
@@ -466,7 +688,11 @@ export class TransportScheduler {
       this.nextNoteTime < currentTime + TransportScheduler.LOOKAHEAD_SEC
     ) {
       const stepBeat = (this.currentStep % total16ths) / 4;
-      this.scheduleStep(stepBeat, this.nextNoteTime, secondsPerBeat);
+      try {
+        this.scheduleStep(stepBeat, this.nextNoteTime, secondsPerBeat);
+      } catch (error) {
+        this.reportError(error, `Scheduling beat ${stepBeat}`);
+      }
       this.nextNoteTime += secondsPer16th;
       this.currentStep = (this.currentStep + 1) % total16ths;
     }
@@ -481,13 +707,14 @@ export class TransportScheduler {
       if (track.muted) continue;
       if (anySolo && !track.solo) continue;
 
-      const matching = track.notes.filter(
-        (n) => n.startBeat >= stepBeat && n.startBeat < stepBeat + 0.25,
-      );
-      if (matching.length === 0) continue;
+      try {
+        const matching = track.notes.filter(
+          (n) => n.startBeat >= stepBeat && n.startBeat < stepBeat + 0.25,
+        );
+        if (matching.length === 0) continue;
 
-      const trackGain =
-        this.trackOutputs.get(track.id) ?? this.createTrackOutput(track);
+        const trackGain =
+          this.trackOutputs.get(track.id) ?? this.createTrackOutput(track);
 
       const orderedNotes = track.synthPatch
         ? [...matching].sort(
@@ -522,16 +749,26 @@ export class TransportScheduler {
             drum: sendInputs ? { sendReturns: sendInputs } : {},
           };
         }
-        triggerPlayableNote(
-          this.ctx,
-          trackGain,
-          track,
-          note,
-          noteTime,
-          note.durationBeats * secondsPerBeat,
-          secondsPerBeat,
-          options,
-        );
+        try {
+          triggerPlayableNote(
+            this.ctx,
+            trackGain,
+            track,
+            note,
+            noteTime,
+            note.durationBeats * secondsPerBeat,
+            secondsPerBeat,
+            options,
+          );
+        } catch (error) {
+          this.reportError(
+            error,
+            `${track.name} beat ${note.startBeat.toFixed(2)} pitch ${note.pitch}`,
+          );
+        }
+        }
+      } catch (error) {
+        this.reportError(error, `Track "${track.name}"`);
       }
     }
   }
@@ -608,6 +845,7 @@ export class TransportScheduler {
     });
     this.trackOutputs.set(track.id, hitDestination);
     this.trackAnalysers.set(track.id, analyser);
+    this.trackGainNodes.set(track.id, gain);
     return hitDestination;
   }
 
@@ -618,6 +856,7 @@ export class TransportScheduler {
     if (sendGraph) cleanups.unshift(sendGraph.cleanup);
     this.trackOutputs.clear();
     this.trackAnalysers.clear();
+    this.trackGainNodes.clear();
     this.trackEffectMeters.clear();
     const run = () => {
       for (const cleanup of cleanups) cleanup();

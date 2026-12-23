@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { IconCopy, IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
+import { IconCopy, IconPlus, IconScissors, IconTrash, IconUpload } from '@tabler/icons-react';
 import {
   BUILT_IN_SAMPLES,
   getSamplerPatchSampleIds,
@@ -552,6 +552,8 @@ function ZoneWaveform({
   onEditStart,
   onEditEnd,
   onKeyTrackToggle,
+  onReverseToggle,
+  onGranularToggle,
 }: {
   zone: ResolvedSamplerZone;
   sampleAssets: readonly SampleAsset[];
@@ -566,6 +568,8 @@ function ZoneWaveform({
   onEditStart: () => void;
   onEditEnd: () => void;
   onKeyTrackToggle: () => void;
+  onReverseToggle: () => void;
+  onGranularToggle: () => void;
 }) {
   const waveform = useSampleWaveform(zone.sampleId);
   const asset =
@@ -607,6 +611,20 @@ function ZoneWaveform({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <FaceplateToggle
+            label="Grain"
+            checked={Boolean(zone.granular?.enabled)}
+            onChange={onGranularToggle}
+            accentVar={accentVar}
+            title="Use granular grain-cloud playback for this zone"
+          />
+          <FaceplateToggle
+            label="Rev"
+            checked={Boolean(zone.reverse)}
+            onChange={onReverseToggle}
+            accentVar={accentVar}
+            title="Play this zone in reverse"
+          />
           <FaceplateToggle
             label="Loop"
             checked={loop.enabled}
@@ -730,6 +748,9 @@ export function SamplerZoneEditor({
   const addTrackSamplerZone = useStudioStore(
     (state) => state.addTrackSamplerZone,
   );
+  const replaceTrackSamplerPatch = useStudioStore(
+    (state) => state.replaceTrackSamplerPatch,
+  );
   const duplicateTrackSamplerZone = useStudioStore(
     (state) => state.duplicateTrackSamplerZone,
   );
@@ -744,6 +765,7 @@ export function SamplerZoneEditor({
     zones[0]?.id ?? null,
   );
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [sliceCount, setSliceCount] = useState(8);
   const { assets: sampleAssets, addAsset } = useSampleAssets();
 
   useEffect(() => {
@@ -784,6 +806,87 @@ export function SamplerZoneEditor({
   function updateSelectedZone(next: Partial<SamplerZone>) {
     if (!selectedZone) return;
     updateZoneById(selectedZone.id, next);
+  }
+
+  function sliceSelectedZone() {
+    if (!selectedZone) return;
+    const asset =
+      sampleAssets.find((item) => item.id === selectedZone.sampleId) ??
+      sampleAssetFromBuiltIn(selectedZone.sampleId);
+    const sampleEnd = Math.max(
+      selectedZone.startSec + 0.02,
+      selectedZone.endSec ?? asset?.durationSec ?? 4,
+    );
+    const span = sampleEnd - selectedZone.startSec;
+    if (span < sliceCount * 0.02) {
+      return;
+    }
+    const baseNote = Math.max(
+      0,
+      Math.min(127 - sliceCount + 1, selectedZone.rootNote),
+    );
+    const sliceLength = span / sliceCount;
+    const slices: SamplerZone[] = Array.from({ length: sliceCount }, (_, index) => {
+      const note = baseNote + index;
+      return {
+        id: `${selectedZone.id}-slice-${index + 1}`,
+        sampleId: selectedZone.sampleId,
+        rootNote: note,
+        keyTrack: false,
+        keyRange: { low: note, high: note },
+        velocityRange: { low: 1, high: 127 },
+        gain: selectedZone.gain,
+        pan: selectedZone.pan,
+        tuneSemitones: selectedZone.tuneSemitones,
+        startSec: Number(
+          (selectedZone.startSec + index * sliceLength).toFixed(3),
+        ),
+        endSec: Number(
+          (selectedZone.startSec + (index + 1) * sliceLength).toFixed(3),
+        ),
+        ...(selectedZone.reverse ? { reverse: true } : {}),
+        ...(selectedZone.granular ? { granular: selectedZone.granular } : {}),
+      };
+    });
+    const currentZones = resolveSamplerZones(patch);
+    const remainingZones: SamplerZone[] = currentZones
+      .filter((zone) => zone.id !== selectedZone.id)
+      .map((zone) => ({
+        id: zone.id,
+        sampleId: zone.sampleId,
+        rootNote: zone.rootNote,
+        keyTrack: zone.keyTrack,
+        keyRange: zone.keyRange,
+        velocityRange: zone.velocityRange,
+        gain: zone.gain,
+        pan: zone.pan,
+        tuneSemitones: zone.tuneSemitones,
+        startSec: zone.startSec,
+        ...(zone.reverse ? { reverse: true } : {}),
+        ...(zone.granular ? { granular: zone.granular } : {}),
+        ...(zone.endSec !== undefined ? { endSec: zone.endSec } : {}),
+        ...(zone.loop ? { loop: zone.loop } : {}),
+      }));
+    replaceTrackSamplerPatch(track.id, {
+      ...patch,
+      zones: [...remainingZones, ...slices],
+    });
+    setSelectedZoneId(slices[0]!.id);
+  }
+
+  function updateSelectedGranular(
+    next: Partial<NonNullable<SamplerZone['granular']>>,
+  ) {
+    if (!selectedZone) return;
+    const current = selectedZone.granular ?? {
+      enabled: true,
+      grainSizeMs: 120,
+      densityHz: 18,
+      position: 0.35,
+      positionJitter: 0.15,
+      pitchSpreadSemitones: 2,
+    };
+    updateSelectedZone({ granular: { ...current, ...next } });
   }
 
   function handleRangeChange(
@@ -1303,6 +1406,14 @@ export function SamplerZoneEditor({
       onKeyTrackToggle={() =>
         updateSelectedZone({ keyTrack: !selectedZone.keyTrack })
       }
+      onReverseToggle={() =>
+        updateSelectedZone({ reverse: !selectedZone.reverse })
+      }
+      onGranularToggle={() =>
+        updateSelectedGranular({
+          enabled: !selectedZone.granular?.enabled,
+        })
+      }
     />
   );
 
@@ -1326,6 +1437,32 @@ export function SamplerZoneEditor({
         >
           <IconUpload className="size-3" aria-hidden="true" />
           Upload
+        </FaceplateButton>
+      </div>
+      <div className="flex items-end gap-1.5">
+        <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-[7px] font-semibold uppercase tracking-[0.08em] text-studio-muted">
+          Chop to zones
+          <select
+            value={sliceCount}
+            onChange={(event) => setSliceCount(Number(event.currentTarget.value))}
+            aria-label="Slice count"
+            className="h-7 w-full border border-studio-border bg-studio-bg px-1.5 text-[10px] text-studio-fg"
+          >
+            {[4, 8, 16].map((count) => (
+              <option key={count} value={count}>
+                {count} slices
+              </option>
+            ))}
+          </select>
+        </label>
+        <FaceplateButton
+          onClick={sliceSelectedZone}
+          title="Chop this zone into key-mapped slice zones"
+          accentVar={accentVar}
+          className="min-h-11 shrink-0 gap-1 px-2 text-[9px] uppercase tracking-[0.05em] lg:min-h-7"
+        >
+          <IconScissors className="size-3" aria-hidden="true" />
+          Slice
         </FaceplateButton>
       </div>
       <p
@@ -1437,6 +1574,95 @@ export function SamplerZoneEditor({
         <p className="text-center text-[8px] leading-relaxed text-studio-muted">
           Key tracking is off — Root does not affect playback.
         </p>
+      )}
+      {selectedZone.granular?.enabled && (
+        <div className="grid grid-cols-5 justify-items-center gap-x-1 gap-y-2 border-t border-studio-border/40 pt-2">
+          <FaceplateKnob
+            label="Grain"
+            value={selectedZone.granular.grainSizeMs}
+            min={10}
+            max={500}
+            step={5}
+            defaultValue={120}
+            format={formatMs}
+            size={40}
+            accentVar={accentVar}
+            ariaLabel="Granular grain size"
+            onChange={(grainSizeMs) =>
+              updateSelectedGranular({ grainSizeMs: Math.round(grainSizeMs) })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
+          />
+          <FaceplateKnob
+            label="Density"
+            value={selectedZone.granular.densityHz}
+            min={1}
+            max={80}
+            step={1}
+            defaultValue={18}
+            format={(value) => `${Math.round(value)} Hz`}
+            size={40}
+            accentVar={accentVar}
+            ariaLabel="Granular grain density"
+            onChange={(densityHz) =>
+              updateSelectedGranular({ densityHz: Math.round(densityHz) })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
+          />
+          <FaceplateKnob
+            label="Scan"
+            value={selectedZone.granular.position}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={0.35}
+            format={formatPercent}
+            size={40}
+            accentVar={accentVar}
+            ariaLabel="Granular scan position"
+            onChange={(position) => updateSelectedGranular({ position })}
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
+          />
+          <FaceplateKnob
+            label="Jitter"
+            value={selectedZone.granular.positionJitter}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={0.15}
+            format={formatPercent}
+            size={40}
+            accentVar={accentVar}
+            ariaLabel="Granular position jitter"
+            onChange={(positionJitter) =>
+              updateSelectedGranular({ positionJitter })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
+          />
+          <FaceplateKnob
+            label="Spread"
+            value={selectedZone.granular.pitchSpreadSemitones}
+            min={0}
+            max={24}
+            step={1}
+            defaultValue={2}
+            format={(value) => `±${Math.round(value)} st`}
+            size={40}
+            accentVar={accentVar}
+            ariaLabel="Granular pitch spread"
+            onChange={(pitchSpreadSemitones) =>
+              updateSelectedGranular({
+                pitchSpreadSemitones: Math.round(pitchSpreadSemitones),
+              })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
+          />
+        </div>
       )}
     </div>
   );

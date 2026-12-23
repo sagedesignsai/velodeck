@@ -89,6 +89,16 @@ class FakeContext {
     this.sources.push(node);
     return node;
   }
+  createBuffer(channels: number, length: number, sampleRate: number) {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return {
+      numberOfChannels: channels,
+      length,
+      sampleRate,
+      duration: length / sampleRate,
+      getChannelData: (channel: number) => data[channel]!,
+    } as unknown as AudioBuffer;
+  }
 }
 
 function fakeBuffer(duration = 2, sampleRate = 48000): AudioBuffer {
@@ -230,6 +240,89 @@ describe('sampler playback', () => {
     });
 
     expect(selectSamplerZone(patch, 60, 100)?.id).toBe('high');
+  });
+
+  it('plays reverse zones using a reversed cached buffer', () => {
+    const samples = new Float32Array([0.1, 0.2, 0.3, 0.4]);
+    registerSampleBuffer('test-c4', {
+      duration: samples.length / 48000,
+      sampleRate: 48000,
+      numberOfChannels: 1,
+      length: samples.length,
+      getChannelData: () => samples,
+    } as unknown as AudioBuffer);
+    const ctx = new FakeContext();
+    const patch = makePatch({
+      zones: [
+        {
+          id: 'reverse-zone',
+          sampleId: 'test-c4',
+          rootNote: 60,
+          reverse: true,
+          keyRange: { low: 0, high: 127 },
+        },
+      ],
+    });
+    triggerSamplerNote(
+      ctx as unknown as BaseAudioContext,
+      new FakeGain() as unknown as AudioNode,
+      patch,
+      60,
+      100,
+      0,
+      0.5,
+    );
+    const rendered = ctx.sources[0]?.buffer as AudioBuffer;
+    expect(rendered).toBeDefined();
+    const reversed = Array.from(rendered.getChannelData(0));
+    expect(reversed).toHaveLength(4);
+    expect(reversed[0]).toBeCloseTo(0.4, 5);
+    expect(reversed[1]).toBeCloseTo(0.3, 5);
+    expect(reversed[2]).toBeCloseTo(0.2, 5);
+    expect(reversed[3]).toBeCloseTo(0.1, 5);
+  });
+
+  it('schedules deterministic overlapping grains in granular mode', () => {
+    registerSampleBuffer('test-c4', fakeBuffer(4));
+    const ctx = new FakeContext();
+    const patch = makePatch({
+      zones: [
+        {
+          id: 'grain-zone',
+          sampleId: 'test-c4',
+          rootNote: 60,
+          keyRange: { low: 0, high: 127 },
+          granular: {
+            enabled: true,
+            grainSizeMs: 100,
+            densityHz: 10,
+            position: 0.5,
+            positionJitter: 0,
+            pitchSpreadSemitones: 0,
+          },
+        },
+      ],
+    });
+    const played = triggerSamplerNote(
+      ctx as unknown as BaseAudioContext,
+      new FakeGain() as unknown as AudioNode,
+      patch,
+      60,
+      100,
+      0,
+      0.5,
+    );
+    expect(played).toBe(true);
+    expect(ctx.sources.length).toBeGreaterThanOrEqual(5);
+    expect(ctx.sources.length).toBeLessThanOrEqual(8);
+    for (const source of ctx.sources) {
+      expect(source.start).toHaveBeenCalled();
+      expect(source.stop).toHaveBeenCalled();
+    }
+    expect(ctx.sources[0]?.start.mock.calls[0]?.[1]).toBeCloseTo(
+      (4 - 0.1 * 0.25) * 0.5,
+      3,
+    );
   });
 
   it('applies loop settings to the buffer source', () => {

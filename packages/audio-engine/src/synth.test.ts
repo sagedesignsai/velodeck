@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizeSynthPatch } from '@velodeck/shared';
 import { midiToFrequency, triggerSynthNote } from './compiler.js';
+import {
+  clearSampleBuffers,
+  registerSampleBuffer,
+} from './sample-buffer-store.js';
 
 class FakeParam {
   value = 0;
@@ -34,6 +38,9 @@ class FakeOscillator extends FakeNode {
 class FakeBufferSource extends FakeNode {
   buffer: unknown = null;
   loop = false;
+  loopStart = 0;
+  loopEnd = 0;
+  playbackRate = new FakeParam();
   start = vi.fn();
   stop = vi.fn();
 }
@@ -69,10 +76,12 @@ class FakeBuffer {
   length: number;
   sampleRate: number;
   private channel: Float32Array;
+  duration: number;
   constructor(channels: number, length: number, sampleRate: number) {
     this.numberOfChannels = channels;
     this.length = length;
     this.sampleRate = sampleRate;
+    this.duration = length / sampleRate;
     this.channel = new Float32Array(length);
   }
   getChannelData(channel: number) {
@@ -207,6 +216,10 @@ const richPatch = () =>
   });
 
 describe('triggerSynthNote v3 DSP', () => {
+  afterEach(() => {
+    clearSampleBuffers();
+  });
+
   it('schedules analog unison, FM, wavetable, sub, noise, dual filters and modulation', () => {
     const ctx = new FakeContext();
     const destination = new FakeGain();
@@ -247,6 +260,49 @@ describe('triggerSynthNote v3 DSP', () => {
         gain.connect.mock.calls.some(([target]) => target === destination),
       ),
     ).toBe(true);
+  });
+
+  it('plays a looped sample layer alongside synth oscillators', () => {
+    const ctx = new FakeContext();
+    const destination = new FakeGain();
+    registerSampleBuffer(
+      'test-layer',
+      new FakeBuffer(1, 48000, 48000) as unknown as AudioBuffer,
+    );
+    const patch = normalizeSynthPatch({
+      patchName: 'Hybrid',
+      oscillators: [{ mode: 'analog', waveform: 'sawtooth', gain: 0.6 }],
+      sampleLayer: {
+        enabled: true,
+        sampleId: 'test-layer',
+        rootNote: 60,
+        gain: 0.4,
+        startSec: 0.1,
+        loop: true,
+        loopStartSec: 0.2,
+        loopEndSec: 0.8,
+      },
+      filters: [{ enabled: true, type: 'lowpass', cutoffHz: 6000, resonance: 0.8 }],
+      envelope: { attackMs: 4, decayMs: 200, sustain: 0.5, releaseMs: 120 },
+    });
+    triggerSynthNote(
+      ctx as unknown as BaseAudioContext,
+      destination as unknown as AudioNode,
+      patch,
+      60,
+      100,
+      0,
+      0.5,
+    );
+
+    const layer = ctx.bufferSources[0];
+    expect(layer).toBeDefined();
+    expect(layer?.loop).toBe(true);
+    expect(layer?.loopStart).toBe(0.2);
+    expect(layer?.loopEnd).toBe(0.8);
+    expect(layer?.playbackRate.setValueAtTime).toHaveBeenCalledWith(1, 0);
+    expect(layer?.start).toHaveBeenCalledWith(0, 0.1);
+    expect(layer?.stop).toHaveBeenCalled();
   });
 
   it('glides mono notes from the previous pitch over glideMs', () => {

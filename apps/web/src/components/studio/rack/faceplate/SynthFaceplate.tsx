@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import {
+  BUILT_IN_SAMPLES,
   SYNTH_WAVETABLES,
   type EnvelopeConfig,
   type SandboxTrackPreset,
@@ -68,6 +69,11 @@ interface SynthFaceplateProps {
   themeKey?: string;
   engineId?: SoundEngineId;
 }
+
+const SAMPLE_LAYER_OPTIONS = BUILT_IN_SAMPLES.map(({ asset }) => ({
+  value: asset.id,
+  label: asset.name,
+}));
 
 function LfoShapePreview({
   waveform,
@@ -978,6 +984,146 @@ export function SynthFaceplate({
               onEditEnd={endEditHistory}
             />
           </div>
+        </div>
+      </FaceplateSection>
+
+      <FaceplateSection
+        kicker="Hybrid"
+        title="Sample Layer"
+        accentVar={accentVar}
+        bodyClassName="flex flex-col gap-2.5"
+        meta={
+          <span className="font-mono text-[8px] uppercase tracking-[0.12em] text-studio-muted">
+            {patch.sampleLayer?.enabled ? 'ACTIVE' : 'OFF'}
+          </span>
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <FaceplateToggle
+            label="Sample"
+            checked={Boolean(patch.sampleLayer?.enabled)}
+            onChange={(enabled) =>
+              updateTrackSynthPatch(track.id, {
+                sampleLayer: {
+                  enabled,
+                  sampleId:
+                    patch.sampleLayer?.sampleId ?? 'public-bowed-cymbal',
+                },
+              })
+            }
+            accentVar={accentVar}
+            title="Layer a recorded sample alongside the synth oscillators"
+          />
+          <FaceplateToggle
+            label="Loop"
+            checked={Boolean(patch.sampleLayer?.loop)}
+            onChange={(loop) =>
+              updateTrackSynthPatch(track.id, {
+                sampleLayer: {
+                  enabled: patch.sampleLayer?.enabled ?? false,
+                  sampleId:
+                    patch.sampleLayer?.sampleId ?? 'public-bowed-cymbal',
+                  loop,
+                },
+              })
+            }
+            accentVar={accentVar}
+            title="Loop the sample layer between its loop markers"
+          />
+        </div>
+        <FaceplateSelect
+          label="Source sample"
+          options={SAMPLE_LAYER_OPTIONS}
+          value={patch.sampleLayer?.sampleId ?? 'public-bowed-cymbal'}
+          onChange={(sampleId) =>
+            updateTrackSynthPatch(track.id, {
+              sampleLayer: {
+                enabled: patch.sampleLayer?.enabled ?? true,
+                sampleId,
+              },
+            })
+          }
+          accentVar={accentVar}
+          ariaLabel="Synth sample layer source"
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <FaceplateKnob
+            label="Layer Level"
+            value={patch.sampleLayer?.gain ?? 0.3}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={0.3}
+            format={formatPercent}
+            size={44}
+            disabled={!patch.sampleLayer?.enabled}
+            accentVar={accentVar}
+            ariaLabel="Synth sample layer gain"
+            onChange={(gain) =>
+              updateTrackSynthPatch(track.id, {
+                sampleLayer: {
+                  enabled: patch.sampleLayer?.enabled ?? false,
+                  sampleId:
+                    patch.sampleLayer?.sampleId ?? 'public-bowed-cymbal',
+                  gain,
+                },
+              })
+            }
+            onEditStart={beginEditHistory}
+            onEditEnd={endEditHistory}
+          />
+          <FaceplateKnob
+            label="Tune"
+            value={patch.sampleLayer?.tuneSemitones ?? 0}
+            min={-24}
+            max={24}
+            step={1}
+            defaultValue={0}
+            format={formatSignedSemitones}
+            bipolar
+            size={44}
+            disabled={!patch.sampleLayer?.enabled}
+            accentVar={accentVar}
+            ariaLabel="Synth sample layer tuning"
+            onChange={(tuneSemitones) =>
+              updateTrackSynthPatch(track.id, {
+                sampleLayer: {
+                  enabled: patch.sampleLayer?.enabled ?? false,
+                  sampleId:
+                    patch.sampleLayer?.sampleId ?? 'public-bowed-cymbal',
+                  tuneSemitones: Math.round(tuneSemitones),
+                },
+              })
+            }
+            onEditStart={beginEditHistory}
+            onEditEnd={endEditHistory}
+          />
+          <FaceplateKnob
+            label="Pan"
+            value={patch.sampleLayer?.pan ?? 0}
+            min={-1}
+            max={1}
+            step={0.01}
+            defaultValue={0}
+            format={formatPan}
+            bipolar
+            size={44}
+            disabled={!patch.sampleLayer?.enabled}
+            accentVar={accentVar}
+            ariaLabel="Synth sample layer pan"
+            onChange={(pan) =>
+              updateTrackSynthPatch(track.id, {
+                sampleLayer: {
+                  enabled: patch.sampleLayer?.enabled ?? false,
+                  sampleId:
+                    patch.sampleLayer?.sampleId ?? 'public-bowed-cymbal',
+                  pan,
+                },
+              })
+            }
+            onEditStart={beginEditHistory}
+            onEditEnd={endEditHistory}
+          />
         </div>
       </FaceplateSection>
 

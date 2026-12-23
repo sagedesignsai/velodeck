@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { IconUpload } from '@tabler/icons-react';
 import { registerSampleBuffer } from '@velodeck/audio-engine';
-import type { SampleAsset } from '@velodeck/shared';
+import type { SampleAsset, SoundEngineId } from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
 import {
   Dialog,
@@ -28,6 +28,7 @@ interface SampleUploadDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUploaded: (preset: SoundCatalogPreset, asset: SampleAsset) => void;
+  engineId?: SoundEngineId;
 }
 
 async function decodeFile(file: File): Promise<AudioBuffer> {
@@ -43,6 +44,7 @@ export function SampleUploadDialog({
   open,
   onOpenChange,
   onUploaded,
+  engineId = 'piano_keys',
 }: SampleUploadDialogProps) {
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
@@ -131,7 +133,7 @@ export function SampleUploadDialog({
       }
 
       registerSampleBuffer(data.sample.id, buffer);
-      const preset = samplerPresetFromAsset(data.sample);
+      const preset = samplerPresetFromAsset(data.sample, engineId);
       reset();
       onOpenChange(false);
       onUploaded(preset, data.sample);

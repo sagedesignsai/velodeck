@@ -167,6 +167,63 @@ export const SOUND_SAMPLE_PACKS: SoundSamplePackDefinition[] = [
     engineId: 'plucks',
     assetIds: ['pluck-marimba-c4', 'pluck-kalimba-c4', 'pluck-nylon-c4'],
   },
+  {
+    id: 'pack-public-chamber-flute',
+    name: 'Chamber Flute',
+    description: 'Five-zone sustained flute recorded by Versilian Studios.',
+    engineId: 'synth',
+    assetIds: [
+      'public-flute-c4',
+      'public-flute-e4',
+      'public-flute-a4',
+      'public-flute-c5',
+      'public-flute-e5',
+    ],
+  },
+  {
+    id: 'pack-public-chamber-harp',
+    name: 'Chamber Harp',
+    description: 'Nine-zone orchestral harp from VSCO 2 Community Edition.',
+    engineId: 'plucks',
+    assetIds: [
+      'public-harp-a2',
+      'public-harp-c3',
+      'public-harp-e3',
+      'public-harp-d4',
+      'public-harp-f4',
+      'public-harp-a4',
+      'public-harp-c5',
+      'public-harp-e5',
+      'public-harp-a6',
+    ],
+  },
+  {
+    id: 'pack-public-synth-textures',
+    name: 'Bowed & Shimmer Textures',
+    description: 'CC0 bowed cymbal and bell tree recordings for sample-backed pads.',
+    engineId: 'synth',
+    assetIds: ['public-bowed-cymbal', 'public-bell-tree'],
+  },
+  {
+    id: 'pack-public-chamber-percussion',
+    name: 'Chamber Percussion',
+    description: 'Acoustic kick, snare, claves, congas, log drums and metal percussion.',
+    engineId: 'drums_percussion',
+    assetIds: [
+      'perc-acoustic-kick',
+      'perc-acoustic-snare',
+      'perc-acoustic-claves',
+      'perc-acoustic-conga',
+      'perc-acoustic-quinto',
+      'perc-acoustic-tumba',
+      'perc-acoustic-cowbell',
+      'perc-acoustic-tambourine',
+      'perc-acoustic-shaker',
+      'perc-acoustic-logdrum-hi',
+      'perc-acoustic-logdrum-lo',
+      'perc-acoustic-crash',
+    ],
+  },
 ];
 
 const MACROS = {
@@ -359,6 +416,50 @@ function singleZone(
     ...options,
   };
 }
+
+function mappedZones(
+  layout: ReadonlyArray<{
+    sampleId: string;
+    rootNote: number;
+    low: number;
+    high: number;
+    gain?: number;
+    pan?: number;
+  }>,
+): SamplerZone[] {
+  return layout.map((entry) => ({
+    id: `${entry.sampleId}-zone`,
+    sampleId: entry.sampleId,
+    rootNote: entry.rootNote,
+    keyTrack: true,
+    keyRange: { low: entry.low, high: entry.high },
+    velocityRange: { low: 1, high: 127 },
+    gain: entry.gain ?? 1,
+    pan: entry.pan ?? 0,
+    tuneSemitones: 0,
+    startSec: 0,
+  }));
+}
+
+const CHAMBER_FLUTE_ZONES = mappedZones([
+  { sampleId: 'public-flute-c4', rootNote: 60, low: 0, high: 62, pan: -0.08 },
+  { sampleId: 'public-flute-e4', rootNote: 64, low: 63, high: 66, pan: -0.03 },
+  { sampleId: 'public-flute-a4', rootNote: 69, low: 67, high: 70, pan: 0.02 },
+  { sampleId: 'public-flute-c5', rootNote: 72, low: 71, high: 74, pan: 0.06 },
+  { sampleId: 'public-flute-e5', rootNote: 76, low: 75, high: 127, pan: 0.09 },
+]);
+
+const CHAMBER_HARP_ZONES = mappedZones([
+  { sampleId: 'public-harp-a2', rootNote: 45, low: 0, high: 46, pan: -0.12 },
+  { sampleId: 'public-harp-c3', rootNote: 48, low: 47, high: 50, pan: -0.08 },
+  { sampleId: 'public-harp-e3', rootNote: 52, low: 51, high: 57, pan: -0.04 },
+  { sampleId: 'public-harp-d4', rootNote: 62, low: 58, high: 63, pan: 0 },
+  { sampleId: 'public-harp-f4', rootNote: 65, low: 64, high: 67, pan: 0.03 },
+  { sampleId: 'public-harp-a4', rootNote: 69, low: 68, high: 70, pan: 0.06 },
+  { sampleId: 'public-harp-c5', rootNote: 72, low: 71, high: 74, pan: 0.08 },
+  { sampleId: 'public-harp-e5', rootNote: 76, low: 75, high: 81, pan: 0.1 },
+  { sampleId: 'public-harp-a6', rootNote: 93, low: 82, high: 127, pan: 0.12 },
+]);
 
 const pianoPresets: SoundEnginePreset[] = [
   (() => {
@@ -724,6 +825,28 @@ const plucksPresets: SoundEnginePreset[] = [
       synthPatch: stampPatch(patch, 'plucks', id),
     };
   })(),
+  (() => {
+    const id = 'plucks-chamber-harp';
+    const patch = keysPatch('Chamber Harp', 'plucks', id, {
+      zones: structuredClone(CHAMBER_HARP_ZONES),
+      filter: { cutoffHz: 15000, resonance: 0.4 },
+      envelope: { attackMs: 2, decayMs: 1500, sustain: 0.18, releaseMs: 520 },
+      fx: [{ type: 'reverb', decaySec: 1.5, mix: 0.15 }],
+      macros: { cutoff: 0.82, punch: 0.5, decay: 0.62, drive: 0.04, space: 0.24 },
+    });
+    return {
+      id,
+      engineId: 'plucks',
+      name: 'Chamber Harp',
+      description: 'Nine-zone acoustic concert harp for sparkling melodies and rolled chords.',
+      tags: ['sample-backed', 'harp', 'acoustic', 'orchestral', 'pluck'],
+      role: 'melody',
+      previewNote: 69,
+      source: 'VSCO 2 CE · CC0 1.0',
+      sampleIds: CHAMBER_HARP_ZONES.map((zone) => zone.sampleId),
+      samplerPatch: patch,
+    };
+  })(),
 ];
 
 const synthPresets: SoundEnginePreset[] = [];
@@ -866,6 +989,226 @@ for (const starter of VIBE_STARTERS) {
   });
 })();
 
+(() => {
+  const id = 'synth-chamber-flute';
+  const patch = keysPatch('Chamber Flute', 'synth', id, {
+    zones: structuredClone(CHAMBER_FLUTE_ZONES),
+    filter: { cutoffHz: 11000, resonance: 0.5 },
+    envelope: { attackMs: 24, decayMs: 900, sustain: 0.78, releaseMs: 420 },
+    fx: [{ type: 'reverb', decaySec: 1.7, mix: 0.2 }],
+    macros: { cutoff: 0.76, punch: 0.42, decay: 0.58, drive: 0.04, space: 0.3 },
+  });
+  synthPresets.push({
+    id,
+    engineId: 'synth',
+    name: 'Chamber Flute',
+    description: 'Five-zone sustained acoustic flute layered with the synth engine controls.',
+    tags: ['sample-backed', 'flute', 'acoustic', 'melody', 'chamber'],
+    role: 'melody',
+    previewNote: 69,
+    source: 'VSCO 2 CE · CC0 1.0',
+    sampleIds: CHAMBER_FLUTE_ZONES.map((zone) => zone.sampleId),
+    samplerPatch: patch,
+  });
+})();
+
+(() => {
+  const id = 'synth-bowed-cymbal';
+  const patch = keysPatch('Bowed Cymbal Drift', 'synth', id, {
+    zones: [
+      singleZone('public-bowed-cymbal', 60, {
+        pan: -0.12,
+        loop: { enabled: true, startSec: 1.5, endSec: 12, crossfadeMs: 180 },
+      }),
+    ],
+    filter: { cutoffHz: 4200, resonance: 0.9 },
+    envelope: { attackMs: 360, decayMs: 1800, sustain: 0.76, releaseMs: 1200 },
+    fx: [{ type: 'reverb', decaySec: 2.4, mix: 0.3 }],
+    macros: { cutoff: 0.58, punch: 0.2, decay: 0.72, drive: 0.06, space: 0.46 },
+  });
+  synthPresets.push({
+    id,
+    engineId: 'synth',
+    name: 'Bowed Cymbal Drift',
+    description: 'Looped bowed-metal texture for eerie atmospheric pads and transitions.',
+    tags: ['sample-backed', 'texture', 'ambient', 'pad', 'metallic'],
+    role: 'chords',
+    previewNote: 60,
+    source: 'VSCO 2 CE · CC0 1.0',
+    sampleIds: ['public-bowed-cymbal'],
+    samplerPatch: patch,
+  });
+})();
+
+(() => {
+  const id = 'synth-bell-tree';
+  const patch = keysPatch('Bell Tree Shimmer', 'synth', id, {
+    zones: [singleZone('public-bell-tree', 72, { pan: 0.08 })],
+    filter: { cutoffHz: 15000, resonance: 0.45 },
+    envelope: { attackMs: 4, decayMs: 1100, sustain: 0.16, releaseMs: 650 },
+    fx: [
+      { type: 'delay', timeMs: 280, feedback: 0.2, mix: 0.14 },
+      { type: 'reverb', decaySec: 1.8, mix: 0.22 },
+    ],
+    macros: { cutoff: 0.84, punch: 0.52, decay: 0.6, drive: 0.03, space: 0.32 },
+  });
+  synthPresets.push({
+    id,
+    engineId: 'synth',
+    name: 'Bell Tree Shimmer',
+    description: 'Pitched bell-tree cascade for crystalline accents and melodic sparkle.',
+    tags: ['sample-backed', 'bell', 'shimmer', 'melody', 'texture'],
+    role: 'melody',
+    previewNote: 72,
+    source: 'VSCO 2 CE · CC0 1.0',
+    sampleIds: ['public-bell-tree'],
+    samplerPatch: patch,
+  });
+})();
+
+(() => {
+  const id = 'synth-bowed-brass-horizon';
+  const patch = normalizeSynthPatch({
+    patchName: 'Bowed Brass Horizon',
+    engine: 'fm_subtractive',
+    oscillators: [
+      {
+        mode: 'analog',
+        waveform: 'sawtooth',
+        detuneCents: -6,
+        octaveOffset: 0,
+        gain: 0.48,
+        pan: -0.12,
+        unisonVoices: 3,
+        unisonSpread: 0.38,
+      },
+      {
+        mode: 'wavetable',
+        waveform: 'sine',
+        wavetableId: 'warm-saw',
+        wtPosition: 0.46,
+        detuneCents: 5,
+        octaveOffset: 0,
+        gain: 0.24,
+        pan: 0.12,
+      },
+    ],
+    sub: { enabled: true, waveform: 'sine', octave: -1, gain: 0.14 },
+    noise: { enabled: false, gain: 0.04, color: 0.4 },
+    sampleLayer: {
+      enabled: true,
+      sampleId: 'public-bowed-cymbal',
+      rootNote: 60,
+      keyTrack: true,
+      gain: 0.3,
+      pan: -0.08,
+      startSec: 0.4,
+      loop: false,
+    },
+    filters: [
+      { enabled: true, type: 'lowpass', cutoffHz: 3100, resonance: 1.1, keyTrack: 0.22, drive: 0.08 },
+      { enabled: false, type: 'highpass', cutoffHz: 160, resonance: 0.7 },
+    ],
+    filterRouting: 'serial',
+    envelope: { attackMs: 210, decayMs: 1300, sustain: 0.72, releaseMs: 850 },
+    modEnvelope: { attackMs: 600, decayMs: 1500, sustain: 0.4, releaseMs: 900, amount: 0.32, destination: 'filter1' },
+    lfos: [
+      { waveform: 'sine', rateHz: 0.18, amount: 0.35, retrigger: false, phase: 0 },
+      { waveform: 'triangle', rateHz: 0.07, amount: 0.2, retrigger: false, phase: 0.25 },
+    ],
+    modMatrix: [
+      { source: 'lfo1', destination: 'filter1Cutoff', amount: 0.24 },
+      { source: 'velocity', destination: 'filter1Cutoff', amount: 0.18 },
+    ],
+    voice: { mode: 'poly', maxVoices: 8, glideMs: 0, pitchBendRange: 2 },
+    fx: [{ type: 'reverb', decaySec: 2.2, mix: 0.28 }],
+    macros: { cutoff: 0.64, punch: 0.26, decay: 0.68, drive: 0.1, space: 0.42 },
+  });
+  synthPresets.push({
+    id,
+    engineId: 'synth',
+    name: 'Bowed Brass Horizon',
+    description: 'Analog saw and wavetable brass layered with a played-back bowed cymbal sample.',
+    tags: ['hybrid', 'sample-layer', 'sample-backed', 'pad', 'brass'],
+    role: 'chords',
+    previewNote: 60,
+    source: 'VeloDeck + VSCO 2 CE · CC0 1.0',
+    sampleIds: ['public-bowed-cymbal'],
+    synthPatch: stampPatch(patch, 'synth', id),
+  });
+})();
+
+(() => {
+  const id = 'synth-glass-bell-hybrid';
+  const patch = normalizeSynthPatch({
+    patchName: 'Glass Bell Hybrid',
+    engine: 'fm_subtractive',
+    oscillators: [
+      {
+        mode: 'fm',
+        waveform: 'sine',
+        fm: { ratio: 2.01, index: 2.4, feedback: 0.12 },
+        detuneCents: -3,
+        octaveOffset: 0,
+        gain: 0.56,
+        pan: -0.08,
+      },
+      {
+        mode: 'analog',
+        waveform: 'triangle',
+        detuneCents: 7,
+        octaveOffset: 1,
+        gain: 0.2,
+        pan: 0.14,
+      },
+    ],
+    sub: { enabled: false, waveform: 'sine', octave: -1, gain: 0.16 },
+    noise: { enabled: false, gain: 0.03, color: 0.65 },
+    sampleLayer: {
+      enabled: true,
+      sampleId: 'public-bell-tree',
+      rootNote: 72,
+      keyTrack: true,
+      gain: 0.24,
+      pan: 0.1,
+      startSec: 0,
+    },
+    filters: [
+      { enabled: true, type: 'lowpass', cutoffHz: 6200, resonance: 1.3, keyTrack: 0.28, drive: 0.04 },
+      { enabled: false, type: 'highpass', cutoffHz: 180, resonance: 0.7 },
+    ],
+    filterRouting: 'serial',
+    envelope: { attackMs: 3, decayMs: 420, sustain: 0.18, releaseMs: 520 },
+    modEnvelope: { attackMs: 2, decayMs: 260, sustain: 0.12, releaseMs: 240, amount: 0.46, destination: 'filter1' },
+    lfos: [
+      { waveform: 'sine', rateHz: 3.8, amount: 0.22, retrigger: true, phase: 0.15 },
+      { waveform: 'triangle', rateHz: 0.24, amount: 0.16, retrigger: true, phase: 0 },
+    ],
+    modMatrix: [
+      { source: 'lfo1', destination: 'osc1FmIndex', amount: 0.14 },
+      { source: 'velocity', destination: 'filter1Cutoff', amount: 0.24 },
+    ],
+    voice: { mode: 'poly', maxVoices: 8, glideMs: 0, pitchBendRange: 2 },
+    fx: [
+      { type: 'delay', timeMs: 270, feedback: 0.22, mix: 0.14 },
+      { type: 'reverb', decaySec: 1.5, mix: 0.18 },
+    ],
+    macros: { cutoff: 0.72, punch: 0.56, decay: 0.4, drive: 0.06, space: 0.3 },
+  });
+  synthPresets.push({
+    id,
+    engineId: 'synth',
+    name: 'Glass Bell Hybrid',
+    description: 'FM glass bell with a pitched bell-tree sample layer for crystalline melodic plucks.',
+    tags: ['hybrid', 'sample-layer', 'sample-backed', 'bell', 'melody'],
+    role: 'melody',
+    previewNote: 72,
+    source: 'VeloDeck + VSCO 2 CE · CC0 1.0',
+    sampleIds: ['public-bell-tree'],
+    synthPatch: stampPatch(patch, 'synth', id),
+  });
+})();
+
 export const SOUND_ENGINES: SoundEngineDefinition[] = [
   {
     id: 'piano_keys',
@@ -912,9 +1255,9 @@ export const SOUND_ENGINES: SoundEngineDefinition[] = [
     id: 'synth',
     name: 'Synth',
     shortName: 'Synth',
-    tagline: 'Subtractive basses, leads, pads and keys',
+    tagline: 'Oscillators, hybrid textures and sampled sources',
     description:
-      'Analog, FM and wavetable oscillators with dual filters, LFOs, mod matrix and voice modes.',
+      'Analog, FM and wavetable oscillators with dual filters, LFOs and mod matrix, plus curated sample-backed presets.',
     core: 'synth',
     compatibleRoles: ['bass', 'chords', 'melody', 'fx'],
     icon: 'synth',
@@ -1215,6 +1558,12 @@ export function getSamplerPatchSampleIds(patch: SamplerPatch | undefined): strin
   return [...ids];
 }
 
+/** Sample ids referenced by a synth sample layer. */
+export function getSynthPatchSampleIds(patch: SynthPatch | undefined): string[] {
+  if (!patch?.sampleLayer?.enabled) return [];
+  return [patch.sampleLayer.sampleId];
+}
+
 /** Sample ids referenced by sample-backed drum pads. */
 export function getDrumKitSampleIds(kit: DrumKitPatch | undefined): string[] {
   if (!kit) return [];
@@ -1225,13 +1574,15 @@ export function getDrumKitSampleIds(kit: DrumKitPatch | undefined): string[] {
   return [...ids];
 }
 
-/** All sample assets needed to play a track (sampler zones + drum pads). */
+/** All sample assets needed to play a track (sampler zones + drum pads + synth sample layer). */
 export function getTrackSampleIds(track: {
+  synthPatch?: SynthPatch;
   samplerPatch?: SamplerPatch;
   drumKit?: DrumKitPatch;
 }): string[] {
   return [
     ...new Set([
+      ...getSynthPatchSampleIds(track.synthPatch),
       ...getSamplerPatchSampleIds(track.samplerPatch),
       ...getDrumKitSampleIds(track.drumKit),
     ]),

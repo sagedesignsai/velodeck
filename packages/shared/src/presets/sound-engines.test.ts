@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILT_IN_SAMPLES,
   DRUM_PACK_PRESETS,
   SOUND_ENGINES,
+  SOUND_SAMPLE_PACKS,
   getDrumKitSampleIds,
+  getSamplerPatchSampleIds,
   getSoundEnginePreset,
+  getSynthPatchSampleIds,
+  getTrackSampleIds,
   normalizeTrackSound,
   resolveSamplerZones,
   resolveTrackSound,
@@ -89,14 +94,15 @@ describe('sound engine catalog', () => {
   });
 
 
-  it('ships five complete hybrid drum packs and preloads their sample pads', () => {
-    expect(DRUM_PACK_PRESETS).toHaveLength(5);
+  it('ships six complete hybrid drum packs and preloads their sample pads', () => {
+    expect(DRUM_PACK_PRESETS).toHaveLength(6);
     expect(DRUM_PACK_PRESETS.map((pack) => pack.drumKit.packName)).toEqual([
       'Trap',
       'Afro',
       'Amapiano',
       'House',
       'Boom Bap',
+      'Chamber Acoustic',
     ]);
     for (const pack of DRUM_PACK_PRESETS) {
       expect(pack.engineId).toBe('drums_percussion');
@@ -107,6 +113,46 @@ describe('sound engine catalog', () => {
       expect(pack.sampleIds.length).toBeGreaterThan(0);
       expect(new Set(getDrumKitSampleIds(pack.drumKit))).toEqual(new Set(pack.sampleIds));
       expect(getSoundEnginePreset(pack.id)?.drumKit?.pads).toHaveLength(16);
+    }
+  });
+
+  it('ships CC0 public sample-backed presets with resolvable assets', () => {
+    const builtInIds = new Set(BUILT_IN_SAMPLES.map((sample) => sample.asset.id));
+    const harp = getSoundEnginePreset('plucks-chamber-harp');
+    expect(harp?.engineId).toBe('plucks');
+    expect(harp?.samplerPatch?.zones).toHaveLength(9);
+    expect(harp?.tags).toContain('sample-backed');
+
+    for (const id of [
+      'synth-chamber-flute',
+      'synth-bowed-cymbal',
+      'synth-bell-tree',
+    ]) {
+      const preset = getSoundEnginePreset(id);
+      expect(preset?.engineId).toBe('synth');
+      expect(preset?.samplerPatch).toBeDefined();
+      expect(preset?.synthPatch).toBeUndefined();
+      expect(preset?.tags).toContain('sample-backed');
+      const sampleIds = getSamplerPatchSampleIds(preset?.samplerPatch);
+      expect(sampleIds.length).toBeGreaterThan(0);
+      for (const sampleId of sampleIds) {
+        expect(builtInIds.has(sampleId)).toBe(true);
+      }
+    }
+
+    for (const pack of SOUND_SAMPLE_PACKS) {
+      for (const assetId of pack.assetIds) {
+        expect(builtInIds.has(assetId)).toBe(true);
+      }
+    }
+
+    const publicSamples = BUILT_IN_SAMPLES.filter(({ asset }) =>
+      asset.id.startsWith('public-') || asset.id.startsWith('perc-acoustic-'),
+    );
+    expect(publicSamples.length).toBeGreaterThanOrEqual(27);
+    for (const { asset } of publicSamples) {
+      expect(asset.attribution.license).toBe('CC0-1.0');
+      expect(asset.attribution.sourceUrl).toContain('VSCO-2-CE');
     }
   });
 
@@ -191,6 +237,41 @@ describe('sound engine catalog', () => {
       engineId: 'plucks',
       presetId: 'plucks-kalimba-drops',
       presetName: 'Kalimba Drops',
+      isCustom: false,
+    });
+  });
+
+  it('ships hybrid synth presets with a preloadable sample layer', () => {
+    for (const id of ['synth-bowed-brass-horizon', 'synth-glass-bell-hybrid']) {
+      const preset = getSoundEnginePreset(id);
+      expect(preset?.engineId).toBe('synth');
+      expect(preset?.synthPatch?.sampleLayer?.enabled).toBe(true);
+      const sampleIds = getSynthPatchSampleIds(preset?.synthPatch);
+      expect(sampleIds).toEqual([preset?.synthPatch?.sampleLayer?.sampleId]);
+      expect(preset?.sampleIds).toEqual(sampleIds);
+    }
+
+    const hybrid = getSoundEnginePreset('synth-bowed-brass-horizon')!;
+    const track = normalizeTrackSound({
+      id: 'track',
+      role: 'chords',
+      synthPatch: structuredClone(hybrid.synthPatch!),
+    });
+    expect(getTrackSampleIds(track)).toContain('public-bowed-cymbal');
+  });
+
+  it('preserves synth identity for sampler-backed synth presets', () => {
+    const preset = getSoundEnginePreset('synth-bowed-cymbal')!;
+    const track = normalizeTrackSound({
+      id: 'track',
+      role: 'chords',
+      samplerPatch: structuredClone(preset.samplerPatch!),
+    });
+
+    expect(resolveTrackSound(track)).toMatchObject({
+      engineId: 'synth',
+      presetId: 'synth-bowed-cymbal',
+      presetName: 'Bowed Cymbal Drift',
       isCustom: false,
     });
   });

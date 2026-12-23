@@ -1,6 +1,10 @@
 'use client';
 
-import { resolveSamplerZones, type SandboxTrackPreset } from '@velodeck/shared';
+import {
+  resolveSamplerZones,
+  type SandboxTrackPreset,
+  type SoundEngineId,
+} from '@velodeck/shared';
 import { FaceplateSection } from '@velodeck/studio-stage';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { FaceplateHeader } from './FaceplateHeader';
@@ -12,12 +16,14 @@ interface KeysFaceplateProps {
   track: SandboxTrackPreset;
   accentVar: string;
   themeKey?: string;
+  engineId?: SoundEngineId;
 }
 
 export function KeysFaceplate({
   track,
   accentVar,
   themeKey,
+  engineId = 'piano_keys',
 }: KeysFaceplateProps) {
   const updateTrackSamplerPatch = useStudioStore(
     (state) => state.updateTrackSamplerPatch,
@@ -29,6 +35,7 @@ export function KeysFaceplate({
   if (!patch) return null;
   const zones = resolveSamplerZones(patch);
   const sourceCount = new Set(zones.map((zone) => zone.sampleId)).size;
+  const faceplateLabel = engineId === 'piano_keys' ? 'Keys Sampler' : 'Sample Instrument';
 
   return (
     <div
@@ -36,7 +43,7 @@ export function KeysFaceplate({
       style={{ ['--rack-accent' as string]: `var(${accentVar})` }}
     >
       <FaceplateHeader
-        label="Keys Sampler"
+        label={faceplateLabel}
         title={`${patch.patchName} · ${zones.length}-zone map`}
         signal={['ZONES', 'KEYS', 'FILTER', 'AMP', 'FX']}
         accentVar={accentVar}
@@ -68,7 +75,7 @@ export function KeysFaceplate({
         themeKey={themeKey}
         kicker="Tone"
         title="Instrument Filter"
-        ariaLabel="Keys filter response curve. Drag to adjust cutoff and resonance."
+        ariaLabel={`${faceplateLabel} filter response curve. Drag to adjust cutoff and resonance.`}
         onFilterChange={(next) => updateTrackSamplerPatch(track.id, { filter: next })}
         onEditStart={() => beginEditHistory()}
         onEditEnd={() => endEditHistory()}
@@ -81,7 +88,7 @@ export function KeysFaceplate({
         themeKey={themeKey}
         kicker="Shape"
         title="Amp Envelope"
-        ariaLabel="Keys amplitude envelope curve. Drag the handles to adjust attack, decay, sustain, and release."
+        ariaLabel={`${faceplateLabel} amplitude envelope curve. Drag the handles to adjust attack, decay, sustain, and release.`}
         onEnvelopeChange={(next) => updateTrackSamplerPatch(track.id, { envelope: next })}
         onEditStart={() => beginEditHistory()}
         onEditEnd={() => endEditHistory()}
@@ -90,7 +97,7 @@ export function KeysFaceplate({
       <MacroPanel
         trackId={track.id}
         macros={patch.macros}
-        engineId="piano_keys"
+        engineId={engineId}
         accentVar={accentVar}
         kicker="Output"
         title="Macros"

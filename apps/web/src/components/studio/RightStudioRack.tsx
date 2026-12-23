@@ -91,15 +91,27 @@ function renderEngineFaceplate(
     }
   }
 
-  if (engineId === 'synth' && track.synthPatch) {
-    return (
-      <SynthFaceplate
-        track={track}
-        accentVar={accentVar}
-        themeKey={themeKey}
-        engineId="synth"
-      />
-    );
+  if (engineId === 'synth') {
+    if (track.synthPatch) {
+      return (
+        <SynthFaceplate
+          track={track}
+          accentVar={accentVar}
+          themeKey={themeKey}
+          engineId="synth"
+        />
+      );
+    }
+    if (track.samplerPatch) {
+      return (
+        <KeysFaceplate
+          track={track}
+          accentVar={accentVar}
+          themeKey={themeKey}
+          engineId="synth"
+        />
+      );
+    }
   }
 
   if (engineId === 'plucks') {

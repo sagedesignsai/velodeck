@@ -46,6 +46,17 @@ export const SampleLoopSchema = z.object({
 });
 export type SampleLoop = z.infer<typeof SampleLoopSchema>;
 
+export const SamplerGranularSchema = z.object({
+  enabled: z.boolean().default(false),
+  grainSizeMs: z.number().min(10).max(500).default(120),
+  densityHz: z.number().min(1).max(80).default(18),
+  /** Normalized scan position within the usable sample range. */
+  position: z.number().min(0).max(1).default(0.35),
+  positionJitter: z.number().min(0).max(1).default(0.15),
+  pitchSpreadSemitones: z.number().min(0).max(24).default(2),
+});
+export type SamplerGranular = z.infer<typeof SamplerGranularSchema>;
+
 export const SamplerKeyRangeSchema = z
   .object({
     low: z.number().int().min(0).max(127),
@@ -80,6 +91,8 @@ export const SamplerZoneSchema = z.object({
   gain: z.number().min(0).max(2).optional(),
   pan: z.number().min(-1).max(1).optional(),
   tuneSemitones: z.number().min(-48).max(48).optional(),
+  reverse: z.boolean().optional(),
+  granular: SamplerGranularSchema.optional(),
   startSec: z.number().min(0).max(120).optional(),
   endSec: z.number().min(0.01).max(120).optional(),
   loop: SampleLoopSchema.optional(),
@@ -97,6 +110,8 @@ export interface ResolvedSamplerZone {
   gain: number;
   pan: number;
   tuneSemitones: number;
+  reverse?: boolean;
+  granular?: SamplerGranular;
   startSec: number;
   endSec?: number;
   loop?: SampleLoop;
@@ -147,6 +162,8 @@ export function resolveSamplerZones(patch: SamplerPatch): ResolvedSamplerZone[] 
         gain: zone.gain ?? patch.gain,
         pan: zone.pan ?? patch.pan ?? 0,
         tuneSemitones: zone.tuneSemitones ?? 0,
+        ...(zone.reverse ? { reverse: true } : {}),
+        ...(zone.granular ? { granular: zone.granular } : {}),
         startSec: zone.startSec ?? patch.startSec,
         ...(zone.endSec !== undefined
           ? { endSec: zone.endSec }
@@ -172,6 +189,7 @@ export function resolveSamplerZones(patch: SamplerPatch): ResolvedSamplerZone[] 
       pan: patch.pan ?? 0,
       tuneSemitones: 0,
       startSec: patch.startSec,
+      // Legacy single-sample patches have no per-zone reverse setting.
       ...(patch.endSec !== undefined ? { endSec: patch.endSec } : {}),
       ...(patch.loop ? { loop: patch.loop } : {}),
     },

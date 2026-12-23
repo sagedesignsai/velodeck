@@ -4,29 +4,19 @@ import {
   resolveEffectivePatch,
   scheduleAmpEnvelope,
 } from './compiler';
+import {
+  getReversedSampleBuffer,
+  getSampleBuffer,
+  registerSampleBuffer,
+} from './sample-buffer-store';
 
-/**
- * Decoded sample buffers keyed by sample asset id.
- * Web code registers a buffer once after decode; live playback and offline
- * export then both read from the same registry.
- */
-const sampleBuffers = new Map<string, AudioBuffer>();
-
-export function registerSampleBuffer(sampleId: string, buffer: AudioBuffer): void {
-  sampleBuffers.set(sampleId, buffer);
-}
-
-export function getSampleBuffer(sampleId: string): AudioBuffer | undefined {
-  return sampleBuffers.get(sampleId);
-}
-
-export function unregisterSampleBuffer(sampleId: string): void {
-  sampleBuffers.delete(sampleId);
-}
-
-export function clearSampleBuffers(): void {
-  sampleBuffers.clear();
-}
+export {
+  clearSampleBuffers,
+  getReversedSampleBuffer,
+  getSampleBuffer,
+  registerSampleBuffer,
+  unregisterSampleBuffer,
+} from './sample-buffer-store';
 
 /**
  * Reduces an audio buffer to normalized peak values for waveform drawing.
@@ -78,13 +68,32 @@ export async function loadSampleBuffer(
   ctx: BaseAudioContext,
   sampleId: string,
   url: string,
+  init?: RequestInit,
 ): Promise<AudioBuffer> {
-  const response = await fetch(url);
+  const response = init ? await fetch(url, init) : await fetch(url);
   if (!response.ok) {
     throw new Error(`Could not load sample "${sampleId}" (${response.status}).`);
   }
   const data = await response.arrayBuffer();
   return decodeSampleBuffer(ctx, sampleId, data);
+}
+
+function deterministicGrainRandom(
+  sampleId: string,
+  midiNote: number,
+  index: number,
+  salt: number,
+): number {
+  let seed = 0x9e3779b9 ^ Math.imul(midiNote + 1, 0x85ebca6b);
+  for (let i = 0; i < sampleId.length; i++) {
+    seed = Math.imul(seed ^ sampleId.charCodeAt(i), 0x01000193);
+  }
+  seed = Math.imul(seed ^ Math.imul(index + 1, 0xc2b2ae35), 0x27d4eb2d);
+  seed = Math.imul(seed ^ salt, 0x165667b1);
+  seed ^= seed >>> 15;
+  seed = Math.imul(seed, 0x2c1b3c6d);
+  seed ^= seed >>> 12;
+  return ((seed >>> 0) / 0xffffffff) * 2 - 1;
 }
 
 /**
@@ -103,8 +112,11 @@ export function triggerSamplerNote(
 ): boolean {
   const zone = selectSamplerZone(patch, midiNote, velocity);
   if (!zone) return false;
-  const buffer = sampleBuffers.get(zone.sampleId);
-  if (!buffer) return false;
+  const decodedBuffer = getSampleBuffer(zone.sampleId);
+  if (!decodedBuffer) return false;
+  const buffer = zone.reverse
+    ? getReversedSampleBuffer(ctx, decodedBuffer)
+    : decodedBuffer;
 
   const resolved = resolveEffectivePatch(patch);
   const velGain = Math.max(0.05, Math.min(1, velocity / 127));
@@ -170,6 +182,61 @@ export function triggerSamplerNote(
   }
 
   const loop = zone.loop;
+  const granular = zone.granular;
+  if (granular?.enabled) {
+    const grainSec = Math.max(0.01, Math.min(0.5, granular.grainSizeMs / 1000));
+    const stepSec = 1 / Math.max(1, Math.min(80, granular.densityHz));
+    const maxStopTime = Math.max(startTime + 0.01, stopTime);
+    const maxGrains = 512;
+    const grainStartLimit = Math.max(0, bufferDuration - grainSec * 0.25);
+    for (let index = 0; index < maxGrains; index++) {
+      const grainStart = startTime + index * stepSec;
+      if (grainStart >= maxStopTime) break;
+      const available = maxStopTime - grainStart;
+      const duration = Math.min(grainSec, Math.max(0.01, available));
+      const positionOffset =
+        deterministicGrainRandom(zone.sampleId, midiNote, index, 1) *
+        granular.positionJitter;
+      const normalizedPosition = Math.max(
+        0,
+        Math.min(1, granular.position + positionOffset),
+      );
+      const maxOffset = Math.max(0, grainStartLimit);
+      const offset = Math.min(
+        maxOffset,
+        normalizedPosition * Math.max(0, maxOffset),
+      );
+      const pitchOffset =
+        deterministicGrainRandom(zone.sampleId, midiNote, index, 2) *
+        granular.pitchSpreadSemitones;
+      const grainRate = Math.max(
+        0.05,
+        Math.min(
+          8,
+          rate * Math.pow(2, pitchOffset / 12),
+        ),
+      );
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.playbackRate.setValueAtTime(grainRate, grainStart);
+      const grainGain = ctx.createGain();
+      grainGain.gain.setValueAtTime(0.0001, grainStart);
+      grainGain.gain.linearRampToValueAtTime(
+        1,
+        grainStart + Math.max(0.005, duration * 0.5),
+      );
+      grainGain.gain.linearRampToValueAtTime(
+        0.0001,
+        grainStart + duration,
+      );
+      source.connect(grainGain);
+      grainGain.connect(filter);
+      source.start(grainStart, offset);
+      source.stop(grainStart + duration + 0.01);
+    }
+    return true;
+  }
+
   let loopStart = 0;
   let loopEnd = 0;
   let loopValid = false;

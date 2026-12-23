@@ -111,6 +111,27 @@ export const SynthNoiseConfigSchema = z.object({
 });
 export type SynthNoiseConfig = z.infer<typeof SynthNoiseConfigSchema>;
 
+/**
+ * Optional recorded-sample voice played alongside oscillators for a hybrid
+ * synth preset. This is deliberately a single lightweight layer; full sample
+ * mapping stays in the sampler engine.
+ */
+export const SynthSampleLayerSchema = z.object({
+  enabled: z.boolean().default(false),
+  sampleId: z.string().min(1).max(128).default('public-bowed-cymbal'),
+  rootNote: z.number().int().min(0).max(127).default(60),
+  keyTrack: z.boolean().default(true),
+  gain: z.number().min(0).max(1).default(0.35),
+  pan: z.number().min(-1).max(1).default(0),
+  tuneSemitones: z.number().min(-24).max(24).default(0),
+  startSec: z.number().min(0).max(120).default(0),
+  endSec: z.number().min(0.01).max(120).optional(),
+  loop: z.boolean().default(false),
+  loopStartSec: z.number().min(0).max(120).default(0),
+  loopEndSec: z.number().min(0.01).max(120).optional(),
+});
+export type SynthSampleLayer = z.infer<typeof SynthSampleLayerSchema>;
+
 export const SynthLfoWaveformSchema = z.enum([
   'sine',
   'triangle',
@@ -350,6 +371,7 @@ const CanonicalSynthPatchSchema = z.object({
     gain: 0.12,
     color: 0.5,
   }),
+  sampleLayer: SynthSampleLayerSchema.optional(),
   filters: z.array(SynthFilterConfigSchema).min(1).max(2),
   filterRouting: z.enum(['serial', 'parallel']).default('serial'),
   envelope: EnvelopeConfigSchema,

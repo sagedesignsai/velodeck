@@ -3,9 +3,11 @@ import {
   BUILT_IN_SAMPLES,
   getDrumKitSampleIds,
   getSamplerPatchSampleIds,
+  getSynthPatchSampleIds,
   getTrackSampleIds,
   type DrumKitPatch,
   type SamplerPatch,
+  type SynthPatch,
 } from '@velodeck/shared';
 
 export interface SampleWaveformData {
@@ -22,6 +24,12 @@ export interface SamplePreloadResult {
   loadedIds: string[];
   missing: SampleLoadFailure[];
   ok: boolean;
+}
+
+export interface SampleLoadProgress {
+  loaded: number;
+  total: number;
+  currentSampleId?: string;
 }
 
 const WAVEFORM_BUCKETS = 180;
@@ -83,6 +91,16 @@ function getSampleUrl(sampleId: string): string {
   return builtIn?.url ?? `/api/samples/${encodeURIComponent(sampleId)}/audio`;
 }
 
+function getSampleFetchHeaders(url: string): HeadersInit | undefined {
+  if (!url.startsWith('/api/') || typeof window === 'undefined') return undefined;
+  try {
+    const token = window.localStorage.getItem('velodeck_bearer_token');
+    return token ? { Authorization: `Bearer ${token}` } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function getSampleLoadError(sampleId: string): string | undefined {
   return loadErrors.get(sampleId);
 }
@@ -119,7 +137,14 @@ export function loadSampleBufferById(sampleId: string): Promise<AudioBuffer | nu
     return Promise.resolve(null);
   }
 
-  const request = loadSampleBuffer(context, sampleId, getSampleUrl(sampleId))
+  const sampleUrl = getSampleUrl(sampleId);
+  const headers = getSampleFetchHeaders(sampleUrl);
+  const request = loadSampleBuffer(
+    context,
+    sampleId,
+    sampleUrl,
+    headers ? { headers } : undefined,
+  )
     .then((buffer) => {
       loadErrors.delete(sampleId);
       return buffer;
@@ -139,9 +164,21 @@ export function loadSampleBufferById(sampleId: string): Promise<AudioBuffer | nu
   return request;
 }
 
-async function preloadSampleIds(sampleIds: Iterable<string>): Promise<SamplePreloadResult> {
+async function preloadSampleIds(
+  sampleIds: Iterable<string>,
+  onProgress?: (progress: SampleLoadProgress) => void,
+): Promise<SamplePreloadResult> {
   const ids = [...new Set(sampleIds)];
-  await Promise.all(ids.map((id) => loadSampleBufferById(id)));
+  const total = ids.length;
+  let completed = 0;
+  onProgress?.({ loaded: 0, total });
+  await Promise.all(
+    ids.map(async (id) => {
+      await loadSampleBufferById(id);
+      completed += 1;
+      onProgress?.({ loaded: completed, total, currentSampleId: id });
+    }),
+  );
   const loadedIds: string[] = [];
   const missing: SampleLoadFailure[] = [];
   for (const id of ids) {
@@ -161,42 +198,59 @@ async function preloadSampleIds(sampleIds: Iterable<string>): Promise<SamplePrel
 
 export function ensureSamplerPatchLoaded(
   patch: SamplerPatch | undefined,
+  onProgress?: (progress: SampleLoadProgress) => void,
 ): Promise<SamplePreloadResult> {
   if (!patch) return Promise.resolve({ loadedIds: [], missing: [], ok: true });
-  return preloadSampleIds(getSamplerPatchSampleIds(patch));
+  return preloadSampleIds(getSamplerPatchSampleIds(patch), onProgress);
 }
 
 export function ensureDrumKitLoaded(
   kit: DrumKitPatch | undefined,
+  onProgress?: (progress: SampleLoadProgress) => void,
 ): Promise<SamplePreloadResult> {
   if (!kit) return Promise.resolve({ loadedIds: [], missing: [], ok: true });
-  return preloadSampleIds(getDrumKitSampleIds(kit));
+  return preloadSampleIds(getDrumKitSampleIds(kit), onProgress);
 }
 
-export function ensureSoundPatchLoaded(sound: {
-  samplerPatch?: SamplerPatch;
-  drumKit?: DrumKitPatch;
-}): Promise<SamplePreloadResult> {
+export function ensureSoundPatchLoaded(
+  sound: {
+    synthPatch?: SynthPatch;
+    samplerPatch?: SamplerPatch;
+    drumKit?: DrumKitPatch;
+  },
+  onProgress?: (progress: SampleLoadProgress) => void,
+): Promise<SamplePreloadResult> {
   return preloadSampleIds(
     [
+      ...getSynthPatchSampleIds(sound.synthPatch),
       ...getSamplerPatchSampleIds(sound.samplerPatch),
       ...getDrumKitSampleIds(sound.drumKit),
     ],
+    onProgress,
   );
 }
 
 export function preloadTrackSamples(
-  tracks: readonly { samplerPatch?: SamplerPatch; drumKit?: DrumKitPatch }[],
+  tracks: readonly {
+    synthPatch?: SynthPatch;
+    samplerPatch?: SamplerPatch;
+    drumKit?: DrumKitPatch;
+  }[],
+  onProgress?: (progress: SampleLoadProgress) => void,
 ): Promise<SamplePreloadResult> {
   const ids: string[] = [];
   for (const track of tracks) {
     ids.push(...getTrackSampleIds(track));
   }
-  return preloadSampleIds(ids);
+  return preloadSampleIds(ids, onProgress);
 }
 
 export function getMissingTrackSampleIds(
-  tracks: readonly { samplerPatch?: SamplerPatch; drumKit?: DrumKitPatch }[],
+  tracks: readonly {
+    synthPatch?: SynthPatch;
+    samplerPatch?: SamplerPatch;
+    drumKit?: DrumKitPatch;
+  }[],
 ): string[] {
   const missing = new Set<string>();
   for (const track of tracks) {

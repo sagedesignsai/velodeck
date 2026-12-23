@@ -11,6 +11,7 @@ import {
   type SynthPatch,
   type SynthVoiceConfig,
 } from '@velodeck/shared';
+import { getSampleBuffer } from './sample-buffer-store';
 
 export function midiToFrequency(midiNote: number): number {
   return 440 * Math.pow(2, (midiNote - 69) / 12);
@@ -839,6 +840,75 @@ export function triggerSynthNote(
     noise.start(startTime);
     noise.stop(stopTime);
     scheduledSources.push(noise);
+  }
+
+  // Optional recorded-sample layer for hybrid synth presets.
+  const sampleLayer = patch.sampleLayer;
+  if (sampleLayer?.enabled && sampleLayer.gain > 0.001) {
+    const sampleBuffer = getSampleBuffer(sampleLayer.sampleId);
+    if (sampleBuffer && sampleBuffer.duration > 0) {
+      const layerSource = ctx.createBufferSource();
+      layerSource.buffer = sampleBuffer;
+      const layerRate = Math.pow(
+        2,
+        (tuneSemitones +
+          sampleLayer.tuneSemitones +
+          (sampleLayer.keyTrack ? midiNote - sampleLayer.rootNote : 0)) /
+          12,
+      );
+      layerSource.playbackRate.setValueAtTime(
+        Math.max(0.05, Math.min(8, layerRate)),
+        startTime,
+      );
+      const offsetSec = Math.min(
+        sampleLayer.startSec,
+        Math.max(0, sampleBuffer.duration - 0.005),
+      );
+      if (sampleLayer.loop) {
+        const loopStart = Math.max(
+          0,
+          Math.min(sampleLayer.loopStartSec, sampleBuffer.duration - 0.005),
+        );
+        const requestedEnd =
+          sampleLayer.loopEndSec ?? sampleLayer.endSec ?? sampleBuffer.duration;
+        const loopEnd = Math.min(sampleBuffer.duration, requestedEnd);
+        if (loopEnd > loopStart + 0.005) {
+          layerSource.loop = true;
+          layerSource.loopStart = loopStart;
+          layerSource.loopEnd = loopEnd;
+        }
+      }
+      const layerGain = ctx.createGain();
+      layerGain.gain.setValueAtTime(
+        Math.max(0.0001, Math.min(1, sampleLayer.gain)),
+        startTime,
+      );
+      layerSource.connect(layerGain);
+      let layerTail: AudioNode = layerGain;
+      if (
+        Math.abs(sampleLayer.pan) > 0.001 &&
+        typeof ctx.createStereoPanner === 'function'
+      ) {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(
+          Math.max(-1, Math.min(1, sampleLayer.pan)),
+          startTime,
+        );
+        layerGain.connect(panner);
+        layerTail = panner;
+      }
+      layerTail.connect(preFilterBus);
+      const effectiveStop =
+        sampleLayer.endSec !== undefined && !layerSource.loop
+          ? Math.min(
+              stopTime,
+              startTime + (sampleLayer.endSec - offsetSec) / Math.max(0.05, layerRate),
+            )
+          : stopTime;
+      layerSource.start(startTime, offsetSec);
+      layerSource.stop(Math.max(startTime + 0.01, effectiveStop));
+      scheduledSources.push(layerSource);
+    }
   }
 
   const cutoffMultiplier = 0.25 + patch.macros.cutoff * 2.5;
