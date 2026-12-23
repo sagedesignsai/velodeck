@@ -60,7 +60,7 @@ export interface ArrangeStageProps {
 
 const RULER_HEIGHT = 32;
 const TRACK_ROW_HEIGHT = 64;
-const CLIP_INSET_Y = 8;
+const CLIP_INSET_Y = 0;
 const SNAP = 0.25;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
@@ -127,12 +127,32 @@ export function ArrangeStage(props: ArrangeStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const horizontalScrollRef = useRef<HTMLDivElement | null>(null);
+  const horizontalScrollThumbRef = useRef<HTMLDivElement | null>(null);
+  const horizontalScrollDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollX: number;
+  } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
 
   const sceneRef = useRef<ArrangeScene | null>(null);
   const dimsRef = useRef<StageSize>({ width: 1, height: 1 });
   const viewRef = useRef({ zoom: 1, scrollX: 0, scrollY: 0 });
+  const touchPointsRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{
+    pointerIds: number[];
+    startDistance: number;
+    startZoom: number;
+    anchorBeat: number;
+  } | null>(null);
+  const rulerSwipeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollX: number;
+    dragging: boolean;
+  } | null>(null);
   const paletteRef = useRef<StagePalette | null>(null);
   const trackColorsRef = useRef<Map<string, number>>(new Map());
   const playheadBeatRef = useRef(0);
@@ -304,6 +324,28 @@ export function ArrangeStage(props: ArrangeStageProps) {
 
     const layout = getLayout();
     const view = viewRef.current;
+    const horizontalScroll = horizontalScrollRef.current;
+    const horizontalScrollThumb = horizontalScrollThumbRef.current;
+    if (horizontalScroll && horizontalScrollThumb) {
+      const hasHorizontalOverflow = layout.maxScrollX > 0;
+      horizontalScroll.style.display = hasHorizontalOverflow ? 'block' : 'none';
+      if (hostRef.current) {
+        hostRef.current.style.bottom = hasHorizontalOverflow ? '12px' : '0';
+      }
+      const visibleRatio = layout.width / (layout.width + layout.maxScrollX);
+      const thumbWidth = Math.max(12, visibleRatio * 100);
+      horizontalScrollThumb.style.width = `${thumbWidth}%`;
+      horizontalScrollThumb.style.left = `${
+        (view.scrollX / layout.maxScrollX) * (100 - thumbWidth) || 0
+      }%`;
+      horizontalScroll.setAttribute(
+        'aria-valuenow',
+        String(Math.round((view.scrollX / layout.maxScrollX) * 100) || 0),
+      );
+      if (!hasHorizontalOverflow) {
+        horizontalScrollThumb.style.width = '100%';
+      }
+    }
     const propsNow = propsRef.current;
     const palette = scene.palette;
     const tracks = propsNow.tracks;
@@ -349,6 +391,11 @@ export function ArrangeStage(props: ArrangeStageProps) {
     // Lane grid + clips
     scene.lanesGfx.clear();
     scene.lanesGfx.rect(0, rulerH, width, lanesViewH).fill(palette.bg);
+    const tracksBottom = clamp(
+      rulerH + tracks.length * rowH - scrollY,
+      rulerH,
+      height,
+    );
 
     const stepWidth = pxPerBeat / 4;
     const totalSteps = Math.round(totalBeats * 4);
@@ -360,15 +407,16 @@ export function ArrangeStage(props: ArrangeStageProps) {
       if (x < -1 || x > width + 1) continue;
       const isBar = step % 16 === 0;
       const isBeat = step % 4 === 0;
-      if (!isBeat && view.zoom < 2) continue;
+      if (!isBar && view.zoom < 1.5) continue;
+      if (!isBeat && view.zoom < 2.5) continue;
 
       scene.lanesGfx
         .moveTo(x, rulerH)
-        .lineTo(x, height)
+        .lineTo(x, tracksBottom)
         .stroke({
           width: isBar ? 1 : 0.75,
           color: palette.border,
-          alpha: isBar ? 0.45 : isBeat ? 0.22 : 0.07,
+          alpha: isBar ? 0.34 : isBeat ? 0.14 : 0.05,
         });
 
       if (isBar) {
@@ -458,8 +506,8 @@ export function ArrangeStage(props: ArrangeStageProps) {
           isDraftClip && interaction.mode === 'trim-start'
             ? clip.sourceStartBeat + clipStartBeat - clip.startBeat
             : clip.sourceStartBeat;
-        const clipX = clipStartBeat * pxPerBeat - scrollX + 2;
-        const clipW = Math.max(8, clipLengthBeats * pxPerBeat - 4);
+        const clipX = clipStartBeat * pxPerBeat - scrollX + 1;
+        const clipW = Math.max(8, clipLengthBeats * pxPerBeat - 2);
         const clipVisible = clipX + clipW > 0 && clipX < width;
         const clipSelected = clip.id === propsNow.selectedClipId;
         const label = getOrCreateClipLabel(scene, clip.id);
@@ -470,17 +518,17 @@ export function ArrangeStage(props: ArrangeStageProps) {
         }
 
         scene.lanesGfx
-          .roundRect(clipX, clipY, clipW, clipH, 7)
+          .rect(clipX, clipY, clipW, clipH)
           .fill({
             color: accent,
-            alpha: muted ? 0.07 : clipSelected ? 0.22 : 0.13,
+            alpha: muted ? 0.06 : clipSelected ? 0.2 : 0.1,
           });
         scene.lanesGfx
-          .roundRect(clipX, clipY, clipW, clipH, 7)
+          .rect(clipX, clipY, clipW, clipH)
           .stroke({
-            width: clipSelected ? 1.5 : 1,
+            width: clipSelected ? 1.5 : 0.85,
             color: muted ? palette.muted : clipSelected ? palette.fg : color,
-            alpha: muted ? 0.35 : clipSelected ? 0.95 : 0.55,
+            alpha: muted ? 0.3 : clipSelected ? 0.95 : 0.42,
           });
 
         const sourceEndBeat = sourceStartBeat + clipLengthBeats;
@@ -499,7 +547,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
           const span = Math.max(1, maxPitch - minPitch);
           const noteTop = clipY + 19;
           const noteH = Math.max(4, clipH - 24);
-          const noteAlpha = muted ? 0.35 : clipSelected ? 0.95 : 0.72;
+          const noteAlpha = muted ? 0.22 : clipSelected ? 0.8 : 0.38;
           for (const note of clipNotes) {
             const absoluteBeat =
               clipStartBeat + note.startBeat - sourceStartBeat;
@@ -520,9 +568,13 @@ export function ArrangeStage(props: ArrangeStageProps) {
           }
         }
 
-        label.text = track.clips.length > 1
-          ? `${track.name} · ${track.clips.indexOf(clip) + 1}`
-          : track.name;
+        const clipNumber = track.clips.indexOf(clip) + 1;
+        const showLabel = track.clips.length > 1 && clipW >= 40;
+        if (!showLabel) {
+          label.visible = false;
+          continue;
+        }
+        label.text = `${clipNumber}`;
         label.style.fill = muted ? palette.muted : color;
         label.alpha = muted ? 0.75 : 1;
         label.x = clipX + 8;
@@ -542,11 +594,11 @@ export function ArrangeStage(props: ArrangeStageProps) {
     scene.playheadGfx.clear();
     scene.playheadGfx
       .moveTo(0, 0)
-      .lineTo(0, height)
+      .lineTo(0, tracksBottom)
       .stroke({ width: 5, color: palette.primary, alpha: 0.1 });
     scene.playheadGfx
       .moveTo(0, 0)
-      .lineTo(0, height)
+      .lineTo(0, tracksBottom)
       .stroke({ width: 1.25, color: palette.fg, alpha: 0.9 });
     scene.playheadGfx
       .moveTo(-4, 0)
@@ -588,8 +640,8 @@ export function ArrangeStage(props: ArrangeStageProps) {
     if (y < clipY || y > clipY + clipH) return null;
 
     for (const clip of track.clips) {
-      const clipX = clip.startBeat * layout.pxPerBeat - viewRef.current.scrollX + 2;
-      const clipW = Math.max(8, clip.lengthBeats * layout.pxPerBeat - 4);
+      const clipX = clip.startBeat * layout.pxPerBeat - viewRef.current.scrollX + 1;
+      const clipW = Math.max(8, clip.lengthBeats * layout.pxPerBeat - 2);
       if (x < clipX || x > clipX + clipW) continue;
       const handleWidth = Math.min(12, Math.max(6, clipW * 0.18));
       const edge =
@@ -633,6 +685,40 @@ export function ArrangeStage(props: ArrangeStageProps) {
     canvas.focus({ preventScroll: true });
     const { x, y } = getPoint(event);
     const layout = getLayout();
+
+    if (event.pointerType === 'touch') {
+      touchPointsRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (touchPointsRef.current.size === 2) {
+        const [first, second] = [...touchPointsRef.current.values()];
+        if (!first || !second) return;
+        const centerX =
+          (first.x + second.x) / 2 - canvas.getBoundingClientRect().left;
+        const center = clamp(centerX, 0, layout.width);
+        const distance = Math.max(
+          1,
+          Math.hypot(first.x - second.x, first.y - second.y),
+        );
+        pinchRef.current = {
+          pointerIds: [...touchPointsRef.current.keys()],
+          startDistance: distance,
+          startZoom: viewRef.current.zoom,
+          anchorBeat: (viewRef.current.scrollX + center) / layout.pxPerBeat,
+        };
+        interactionRef.current = null;
+        canvas.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        scheduleRedraw();
+        return;
+      }
+      if (y <= layout.rulerH) {
+        rulerSwipeRef.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startScrollX: viewRef.current.scrollX,
+          dragging: false,
+        };
+      }
+    }
 
     if (y <= layout.rulerH) {
       interactionRef.current = {
@@ -682,6 +768,57 @@ export function ArrangeStage(props: ArrangeStageProps) {
 
   function handlePointerMove(event: PointerEvent): void {
     if (!sceneRef.current) return;
+    if (event.pointerType === 'touch' && touchPointsRef.current.has(event.pointerId)) {
+      touchPointsRef.current.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+      const pinch = pinchRef.current;
+      if (pinch?.pointerIds.includes(event.pointerId)) {
+        const first = touchPointsRef.current.get(pinch.pointerIds[0]!);
+        const second = touchPointsRef.current.get(pinch.pointerIds[1]!);
+        const canvas = canvasRef.current;
+        if (!first || !second || !canvas) return;
+        const layout = getLayout();
+        const centerX =
+          (first.x + second.x) / 2 - canvas.getBoundingClientRect().left;
+        const center = clamp(centerX, 0, layout.width);
+        const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
+        const nextZoom = clamp(
+          pinch.startZoom * (distance / pinch.startDistance),
+          MIN_ZOOM,
+          MAX_ZOOM,
+        );
+        viewRef.current.zoom = nextZoom;
+        viewRef.current.scrollX = clamp(
+          pinch.anchorBeat * layout.basePxPerBeat * nextZoom - center,
+          0,
+          Math.max(0, layout.totalBeats * layout.basePxPerBeat * nextZoom - layout.width),
+        );
+        event.preventDefault();
+        scheduleRedraw();
+        return;
+      }
+      const swipe = rulerSwipeRef.current;
+      if (swipe?.pointerId === event.pointerId) {
+        const deltaX = event.clientX - swipe.startX;
+        if (!swipe.dragging && Math.abs(deltaX) >= 8) {
+          swipe.dragging = true;
+          interactionRef.current = null;
+        }
+        if (swipe.dragging) {
+          const layout = getLayout();
+          viewRef.current.scrollX = clamp(
+            swipe.startScrollX - deltaX,
+            0,
+            layout.maxScrollX,
+          );
+          event.preventDefault();
+          scheduleRedraw();
+          return;
+        }
+      }
+    }
     const { x, y } = getPoint(event);
     const layout = getLayout();
     const interaction = interactionRef.current;
@@ -723,6 +860,28 @@ export function ArrangeStage(props: ArrangeStageProps) {
 
   function handlePointerUp(event: PointerEvent): void {
     const canvas = canvasRef.current;
+    if (event.pointerType === 'touch') {
+      touchPointsRef.current.delete(event.pointerId);
+      if (pinchRef.current?.pointerIds.includes(event.pointerId)) {
+        pinchRef.current = null;
+        rulerSwipeRef.current = null;
+        if (canvas?.hasPointerCapture(event.pointerId)) {
+          canvas.releasePointerCapture(event.pointerId);
+        }
+        scheduleRedraw();
+        return;
+      }
+      if (rulerSwipeRef.current?.pointerId === event.pointerId) {
+        rulerSwipeRef.current = null;
+        if (interactionRef.current?.mode === 'seek') {
+          interactionRef.current = null;
+          if (canvas?.hasPointerCapture(event.pointerId)) {
+            canvas.releasePointerCapture(event.pointerId);
+          }
+          return;
+        }
+      }
+    }
     const interaction = interactionRef.current;
     if (!canvas || !interaction) return;
     if (canvas.hasPointerCapture(event.pointerId)) {
@@ -750,6 +909,11 @@ export function ArrangeStage(props: ArrangeStageProps) {
 
   function handlePointerCancel(event: PointerEvent): void {
     const canvas = canvasRef.current;
+    if (event.pointerType === 'touch') {
+      touchPointsRef.current.delete(event.pointerId);
+      pinchRef.current = null;
+      rulerSwipeRef.current = null;
+    }
     if (canvas?.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
     }
@@ -810,6 +974,92 @@ export function ArrangeStage(props: ArrangeStageProps) {
     } else if (layout.maxScrollX > 0) {
       view.scrollX = clamp(view.scrollX + event.deltaY, 0, layout.maxScrollX);
     }
+    scheduleRedraw();
+  }
+
+  function handleHorizontalScrollPointerDown(
+    event: React.PointerEvent<HTMLDivElement>,
+  ): void {
+    const track = horizontalScrollRef.current;
+    const thumb = horizontalScrollThumbRef.current;
+    const layout = getLayout();
+    if (!track || !thumb || layout.maxScrollX <= 0) return;
+    const trackRect = track.getBoundingClientRect();
+    const thumbRect = thumb.getBoundingClientRect();
+    const isThumb = event.target === thumb;
+    if (!isThumb) {
+      const thumbTravel = Math.max(1, trackRect.width - thumbRect.width);
+      const nextScrollX = clamp(
+        ((event.clientX - trackRect.left - thumbRect.width / 2) / thumbTravel) *
+          layout.maxScrollX,
+        0,
+        layout.maxScrollX,
+      );
+      viewRef.current.scrollX = nextScrollX;
+      scheduleRedraw();
+      horizontalScrollDragRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startScrollX: nextScrollX,
+      };
+    } else {
+      horizontalScrollDragRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startScrollX: viewRef.current.scrollX,
+      };
+    }
+    track.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function handleHorizontalScrollPointerMove(
+    event: React.PointerEvent<HTMLDivElement>,
+  ): void {
+    const drag = horizontalScrollDragRef.current;
+    const track = horizontalScrollRef.current;
+    const thumb = horizontalScrollThumbRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !track || !thumb) return;
+    const layout = getLayout();
+    const travel = Math.max(1, track.clientWidth - thumb.clientWidth);
+    viewRef.current.scrollX = clamp(
+      drag.startScrollX +
+        ((event.clientX - drag.startX) / travel) * layout.maxScrollX,
+      0,
+      layout.maxScrollX,
+    );
+    scheduleRedraw();
+  }
+
+  function handleHorizontalScrollPointerUp(
+    event: React.PointerEvent<HTMLDivElement>,
+  ): void {
+    if (horizontalScrollDragRef.current?.pointerId !== event.pointerId) return;
+    horizontalScrollDragRef.current = null;
+    const track = horizontalScrollRef.current;
+    if (track?.hasPointerCapture(event.pointerId)) {
+      track.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function handleHorizontalScrollKeyDown(
+    event: React.KeyboardEvent<HTMLDivElement>,
+  ): void {
+    const layout = getLayout();
+    if (layout.maxScrollX <= 0) return;
+    const step = layout.width * 0.1;
+    const key = event.key;
+    if (key === 'ArrowLeft') viewRef.current.scrollX -= step;
+    else if (key === 'ArrowRight') viewRef.current.scrollX += step;
+    else if (key === 'Home') viewRef.current.scrollX = 0;
+    else if (key === 'End') viewRef.current.scrollX = layout.maxScrollX;
+    else return;
+    event.preventDefault();
+    viewRef.current.scrollX = clamp(
+      viewRef.current.scrollX,
+      0,
+      layout.maxScrollX,
+    );
     scheduleRedraw();
   }
 
@@ -1128,6 +1378,8 @@ export function ArrangeStage(props: ArrangeStageProps) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const previousTouchAction = canvas.style.touchAction;
+    canvas.style.touchAction = 'pan-y';
     const onPointerDown = (event: PointerEvent) => handlePointerDown(event);
     const onPointerMove = (event: PointerEvent) => handlePointerMove(event);
     const onPointerUp = (event: PointerEvent) => handlePointerUp(event);
@@ -1148,6 +1400,7 @@ export function ArrangeStage(props: ArrangeStageProps) {
     canvas.addEventListener('contextmenu', onContextMenu);
     canvas.addEventListener('keydown', onKeyDown);
     return () => {
+      canvas.style.touchAction = previousTouchAction;
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
@@ -1176,6 +1429,49 @@ export function ArrangeStage(props: ArrangeStageProps) {
       }}
     >
       <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
+      <div
+        ref={horizontalScrollRef}
+        role="scrollbar"
+        aria-label="Arrangement horizontal scrollbar"
+        aria-orientation="horizontal"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={0}
+        tabIndex={0}
+        onPointerDown={handleHorizontalScrollPointerDown}
+        onPointerMove={handleHorizontalScrollPointerMove}
+        onPointerUp={handleHorizontalScrollPointerUp}
+        onPointerCancel={handleHorizontalScrollPointerUp}
+        onKeyDown={handleHorizontalScrollKeyDown}
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 12,
+          cursor: 'pointer',
+          touchAction: 'none',
+          zIndex: 2,
+        }}
+      >
+        <div
+          ref={horizontalScrollThumbRef}
+          onPointerEnter={(event) => {
+            event.currentTarget.style.backgroundColor = 'var(--studio-muted)';
+          }}
+          onPointerLeave={(event) => {
+            event.currentTarget.style.backgroundColor = 'var(--studio-border)';
+          }}
+          style={{
+            position: 'absolute',
+            top: 4,
+            bottom: 4,
+            borderRadius: 999,
+            backgroundColor: 'var(--studio-border)',
+            transition: 'background-color 120ms ease',
+          }}
+        />
+      </div>
       <StageAmbience />
       {failed && <StageFallback />}
     </div>

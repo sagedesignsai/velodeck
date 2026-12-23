@@ -1333,14 +1333,20 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     selectTrack: (selectedTrackId) =>
-      set((state) => ({
-        selectedTrackId,
-        selectedClipId:
-          state.selectedTrackId === selectedTrackId
-            ? state.selectedClipId
-            : get().tracks.find((track) => track.id === selectedTrackId)
-                ?.arrangementClips?.[0]?.id ?? null,
-      })),
+      set((state) => {
+        const selectedTrack = get().tracks.find(
+          (track) => track.id === selectedTrackId,
+        );
+        return {
+          selectedTrackId,
+          selectedClipId:
+            state.selectedTrackId === selectedTrackId
+              ? state.selectedClipId
+              : selectedTrack?.arrangementClips?.[0]?.id ?? null,
+          isInKeyMode:
+            state.isInKeyMode && selectedTrack?.role !== 'drums',
+        };
+      }),
 
     toggleMute: (trackId) => {
       recordEdit();

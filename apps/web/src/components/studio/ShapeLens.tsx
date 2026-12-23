@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { PianoRollCanvas } from './PianoRollCanvas';
 import { DrumPadWorkspace } from './DrumPadWorkspace';
@@ -12,9 +13,14 @@ export function ShapeLens({ onAskAiEditBars }: ShapeLensProps) {
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const isInKeyMode = useStudioStore((s) => s.isInKeyMode);
+  const setInKeyMode = useStudioStore((s) => s.setInKeyMode);
 
   const activeTrack = tracks.find((track) => track.id === selectedTrackId) ?? tracks[0];
-  const showDrumPads = !isInKeyMode && activeTrack?.role === 'drums';
+  const showDrumPads = activeTrack?.role === 'drums';
+
+  useEffect(() => {
+    if (isInKeyMode && showDrumPads) setInKeyMode(false);
+  }, [isInKeyMode, setInKeyMode, showDrumPads]);
 
   return (
     <section

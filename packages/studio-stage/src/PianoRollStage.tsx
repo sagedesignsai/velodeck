@@ -167,12 +167,26 @@ export function PianoRollStage(props: PianoRollStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const horizontalScrollRef = useRef<HTMLDivElement | null>(null);
+  const horizontalScrollThumbRef = useRef<HTMLDivElement | null>(null);
+  const horizontalScrollDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollX: number;
+  } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
 
   const sceneRef = useRef<PianoScene | null>(null);
   const dimsRef = useRef<StageSize>({ width: 1, height: 1 });
   const viewRef = useRef({ zoom: 1, scrollX: 0, scrollY: 0 });
+  const touchPointsRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{
+    pointerIds: number[];
+    startDistance: number;
+    startZoom: number;
+    anchorBeat: number;
+  } | null>(null);
   const paletteRef = useRef<StagePalette | null>(null);
   const draftRef = useRef<StageNote[] | null>(null);
   const selectedRef = useRef<number | null>(null);
@@ -362,6 +376,28 @@ export function PianoRollStage(props: PianoRollStageProps) {
 
     const layout = getLayout();
     const view = viewRef.current;
+    const horizontalScroll = horizontalScrollRef.current;
+    const horizontalScrollThumb = horizontalScrollThumbRef.current;
+    if (horizontalScroll && horizontalScrollThumb) {
+      const hasHorizontalOverflow = layout.maxScrollX > 0;
+      horizontalScroll.style.display = hasHorizontalOverflow ? 'block' : 'none';
+      if (hostRef.current) {
+        hostRef.current.style.bottom = hasHorizontalOverflow ? '12px' : '0';
+      }
+      const visibleRatio = layout.gridW / (layout.gridW + layout.maxScrollX);
+      const thumbWidth = Math.max(12, visibleRatio * 100);
+      horizontalScrollThumb.style.width = `${thumbWidth}%`;
+      horizontalScrollThumb.style.left = `${
+        (view.scrollX / layout.maxScrollX) * (100 - thumbWidth) || 0
+      }%`;
+      horizontalScroll.setAttribute(
+        'aria-valuenow',
+        String(Math.round((view.scrollX / layout.maxScrollX) * 100) || 0),
+      );
+      if (!hasHorizontalOverflow) {
+        horizontalScrollThumb.style.width = '100%';
+      }
+    }
     const props = propsRef.current;
     const palette = scene.palette;
     const notes = draftRef.current ?? props.notes;
@@ -735,6 +771,36 @@ export function PianoRollStage(props: PianoRollStageProps) {
     const props = propsRef.current;
     const notes = draftRef.current ?? props.notes;
 
+    if (event.pointerType === 'touch') {
+      touchPointsRef.current.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+      if (touchPointsRef.current.size === 2) {
+        const [first, second] = [...touchPointsRef.current.values()];
+        if (!first || !second) return;
+        const centerX =
+          (first.x + second.x) / 2 - canvas.getBoundingClientRect().left;
+        const center = clamp(centerX, layout.keysW, layout.width);
+        pinchRef.current = {
+          pointerIds: [...touchPointsRef.current.keys()],
+          startDistance: Math.max(
+            1,
+            Math.hypot(first.x - second.x, first.y - second.y),
+          ),
+          startZoom: viewRef.current.zoom,
+          anchorBeat:
+            (viewRef.current.scrollX + center - layout.keysW) / layout.pxPerBeat,
+        };
+        interactionRef.current = null;
+        draftRef.current = null;
+        canvas.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        scheduleRedraw();
+        return;
+      }
+    }
+
     // Piano key column: audition
     if (x < layout.keysW) {
       if (y >= 0 && y < layout.gridH) {
@@ -863,6 +929,42 @@ export function PianoRollStage(props: PianoRollStageProps) {
   function handlePointerMove(event: PointerEvent): void {
     const scene = sceneRef.current;
     if (!scene) return;
+    if (event.pointerType === 'touch' && touchPointsRef.current.has(event.pointerId)) {
+      touchPointsRef.current.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+      const pinch = pinchRef.current;
+      if (pinch?.pointerIds.includes(event.pointerId)) {
+        const first = touchPointsRef.current.get(pinch.pointerIds[0]!);
+        const second = touchPointsRef.current.get(pinch.pointerIds[1]!);
+        const canvas = canvasRef.current;
+        if (!first || !second || !canvas) return;
+        const layout = getLayout();
+        const centerX =
+          (first.x + second.x) / 2 - canvas.getBoundingClientRect().left;
+        const center = clamp(centerX, layout.keysW, layout.width);
+        const distance = Math.max(
+          1,
+          Math.hypot(first.x - second.x, first.y - second.y),
+        );
+        const nextZoom = clamp(
+          pinch.startZoom * (distance / pinch.startDistance),
+          MIN_ZOOM,
+          MAX_ZOOM,
+        );
+        viewRef.current.zoom = nextZoom;
+        const nextPxPerBeat = layout.basePxPerBeat * nextZoom;
+        viewRef.current.scrollX = clamp(
+          pinch.anchorBeat * nextPxPerBeat - (center - layout.keysW),
+          0,
+          Math.max(0, layout.totalBeats * nextPxPerBeat - layout.gridW),
+        );
+        event.preventDefault();
+        scheduleRedraw();
+        return;
+      }
+    }
     const { x, y } = getPoint(event);
     const layout = getLayout();
     const interaction = interactionRef.current;
@@ -941,6 +1043,17 @@ export function PianoRollStage(props: PianoRollStageProps) {
 
   function handlePointerUp(event: PointerEvent): void {
     const canvas = canvasRef.current;
+    if (event.pointerType === 'touch') {
+      touchPointsRef.current.delete(event.pointerId);
+      if (pinchRef.current?.pointerIds.includes(event.pointerId)) {
+        pinchRef.current = null;
+        if (canvas?.hasPointerCapture(event.pointerId)) {
+          canvas.releasePointerCapture(event.pointerId);
+        }
+        scheduleRedraw();
+        return;
+      }
+    }
     const interaction = interactionRef.current;
     if (!canvas || !interaction) return;
 
@@ -987,6 +1100,10 @@ export function PianoRollStage(props: PianoRollStageProps) {
 
   function handlePointerCancel(event: PointerEvent): void {
     const canvas = canvasRef.current;
+    if (event.pointerType === 'touch') {
+      touchPointsRef.current.delete(event.pointerId);
+      pinchRef.current = null;
+    }
     const interaction = interactionRef.current;
     if (canvas?.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
@@ -1037,6 +1154,92 @@ export function PianoRollStage(props: PianoRollStageProps) {
     } else {
       view.scrollY = clamp(view.scrollY + event.deltaY, 0, layout.maxScrollY);
     }
+    scheduleRedraw();
+  }
+
+  function handleHorizontalScrollPointerDown(
+    event: React.PointerEvent<HTMLDivElement>,
+  ): void {
+    const track = horizontalScrollRef.current;
+    const thumb = horizontalScrollThumbRef.current;
+    const layout = getLayout();
+    if (!track || !thumb || layout.maxScrollX <= 0) return;
+    const trackRect = track.getBoundingClientRect();
+    const thumbRect = thumb.getBoundingClientRect();
+    const isThumb = event.target === thumb;
+    if (!isThumb) {
+      const thumbTravel = Math.max(1, trackRect.width - thumbRect.width);
+      const nextScrollX = clamp(
+        ((event.clientX - trackRect.left - thumbRect.width / 2) / thumbTravel) *
+          layout.maxScrollX,
+        0,
+        layout.maxScrollX,
+      );
+      viewRef.current.scrollX = nextScrollX;
+      scheduleRedraw();
+      horizontalScrollDragRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startScrollX: nextScrollX,
+      };
+    } else {
+      horizontalScrollDragRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startScrollX: viewRef.current.scrollX,
+      };
+    }
+    track.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function handleHorizontalScrollPointerMove(
+    event: React.PointerEvent<HTMLDivElement>,
+  ): void {
+    const drag = horizontalScrollDragRef.current;
+    const track = horizontalScrollRef.current;
+    const thumb = horizontalScrollThumbRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !track || !thumb) return;
+    const layout = getLayout();
+    const travel = Math.max(1, track.clientWidth - thumb.clientWidth);
+    viewRef.current.scrollX = clamp(
+      drag.startScrollX +
+        ((event.clientX - drag.startX) / travel) * layout.maxScrollX,
+      0,
+      layout.maxScrollX,
+    );
+    scheduleRedraw();
+  }
+
+  function handleHorizontalScrollPointerUp(
+    event: React.PointerEvent<HTMLDivElement>,
+  ): void {
+    if (horizontalScrollDragRef.current?.pointerId !== event.pointerId) return;
+    horizontalScrollDragRef.current = null;
+    const track = horizontalScrollRef.current;
+    if (track?.hasPointerCapture(event.pointerId)) {
+      track.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function handleHorizontalScrollKeyDown(
+    event: React.KeyboardEvent<HTMLDivElement>,
+  ): void {
+    const layout = getLayout();
+    if (layout.maxScrollX <= 0) return;
+    const step = layout.gridW * 0.1;
+    const key = event.key;
+    if (key === 'ArrowLeft') viewRef.current.scrollX -= step;
+    else if (key === 'ArrowRight') viewRef.current.scrollX += step;
+    else if (key === 'Home') viewRef.current.scrollX = 0;
+    else if (key === 'End') viewRef.current.scrollX = layout.maxScrollX;
+    else return;
+    event.preventDefault();
+    viewRef.current.scrollX = clamp(
+      viewRef.current.scrollX,
+      0,
+      layout.maxScrollX,
+    );
     scheduleRedraw();
   }
 
@@ -1325,6 +1528,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const previousTouchAction = canvas.style.touchAction;
+    canvas.style.touchAction = 'pan-y';
     const onPointerDown = (event: PointerEvent) => handlePointerDown(event);
     const onPointerMove = (event: PointerEvent) => handlePointerMove(event);
     const onPointerUp = (event: PointerEvent) => handlePointerUp(event);
@@ -1343,6 +1548,7 @@ export function PianoRollStage(props: PianoRollStageProps) {
     canvas.addEventListener('contextmenu', onContextMenu);
     canvas.addEventListener('keydown', onKeyDown);
     return () => {
+      canvas.style.touchAction = previousTouchAction;
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
@@ -1373,6 +1579,49 @@ export function PianoRollStage(props: PianoRollStageProps) {
         ref={hostRef}
         style={{ position: 'absolute', inset: 0 }}
       />
+      <div
+        ref={horizontalScrollRef}
+        role="scrollbar"
+        aria-label="Piano roll horizontal scrollbar"
+        aria-orientation="horizontal"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={0}
+        tabIndex={0}
+        onPointerDown={handleHorizontalScrollPointerDown}
+        onPointerMove={handleHorizontalScrollPointerMove}
+        onPointerUp={handleHorizontalScrollPointerUp}
+        onPointerCancel={handleHorizontalScrollPointerUp}
+        onKeyDown={handleHorizontalScrollKeyDown}
+        style={{
+          position: 'absolute',
+          left: PIANO_KEY_WIDTH,
+          right: 0,
+          bottom: 0,
+          height: 12,
+          cursor: 'pointer',
+          touchAction: 'none',
+          zIndex: 2,
+        }}
+      >
+        <div
+          ref={horizontalScrollThumbRef}
+          onPointerEnter={(event) => {
+            event.currentTarget.style.backgroundColor = 'var(--studio-muted)';
+          }}
+          onPointerLeave={(event) => {
+            event.currentTarget.style.backgroundColor = 'var(--studio-border)';
+          }}
+          style={{
+            position: 'absolute',
+            top: 4,
+            bottom: 4,
+            borderRadius: 999,
+            backgroundColor: 'var(--studio-border)',
+            transition: 'background-color 120ms ease',
+          }}
+        />
+      </div>
       <StageAmbience />
       {failed && <StageFallback />}
     </div>
