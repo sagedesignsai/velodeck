@@ -78,6 +78,9 @@ const TOTAL_ROWS = MAX_MIDI - MIN_MIDI + 1;
 const TOTAL_ROWS_HEIGHT = TOTAL_ROWS * ROW_HEIGHT;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
+/** Match the arrangement timeline: hide finer subdivisions when zoomed out. */
+const BEAT_GRID_MIN_ZOOM = 1.5;
+const STEP_GRID_MIN_ZOOM = 2.5;
 
 const DRUM_LABELS: Record<number, string> = {
   36: 'Kick',
@@ -494,7 +497,9 @@ export function PianoRollStage(props: PianoRollStageProps) {
       }
     }
 
-    // Vertical beat / bar grid
+    // Vertical beat / bar grid (progressive detail by zoom, like ArrangeStage)
+    const showBeatGrid = view.zoom >= BEAT_GRID_MIN_ZOOM;
+    const showStepGrid = view.zoom >= STEP_GRID_MIN_ZOOM;
     const totalSteps = Math.round(totalBeats * 4);
     for (let step = 0; step <= totalSteps; step++) {
       const beat = step / 4;
@@ -502,6 +507,8 @@ export function PianoRollStage(props: PianoRollStageProps) {
       if (x < keysW - 1 || x > width + 1) continue;
       const isBar = step % 16 === 0;
       const isBeat = step % 4 === 0;
+      if (!isBar && !showBeatGrid) continue;
+      if (!isBeat && !showStepGrid) continue;
       scene.gridGfx
         .moveTo(x, 0)
         .lineTo(x, gridH)
