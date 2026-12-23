@@ -12,6 +12,7 @@ import { ProjectContextSchema } from '@velodeck/shared';
 import { StudioSnapshotSchema } from '@velodeck/shared';
 import {
   getProviderIdFromModelId,
+  isChatCapableModelId,
   isModelProviderConfigured,
   type ProviderModelId,
 } from '@velodeck/ai-services';
@@ -130,7 +131,10 @@ export async function POST(req: Request) {
   } = parsed.data;
   let selectedModelId: ProviderModelId | undefined;
   if (requestedModelId) {
-    if (!getProviderIdFromModelId(requestedModelId)) {
+    if (
+      !getProviderIdFromModelId(requestedModelId) ||
+      !isChatCapableModelId(requestedModelId)
+    ) {
       return Response.json(
         {
           error: 'The selected AI model is not supported.',

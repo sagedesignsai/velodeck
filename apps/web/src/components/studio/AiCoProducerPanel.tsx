@@ -143,6 +143,8 @@ interface AiModelOption {
   id: string;
   value: string;
   label: string;
+  capabilities?: string[];
+  chatCapable?: boolean;
 }
 
 interface AiProviderOption {
@@ -150,6 +152,11 @@ interface AiProviderOption {
   label: string;
   configured: boolean;
   models: AiModelOption[];
+  tools?: Array<{ id: string; label: string; description: string }>;
+}
+
+function isChatCapableModel(model: AiModelOption): boolean {
+  return model.chatCapable !== false;
 }
 
 interface AiModelCatalogResponse {
@@ -619,7 +626,9 @@ export function AiCoProducerPanel({
         const nextProviders = Array.isArray(data.providers) ? data.providers : [];
         const available = new Set(
           nextProviders.flatMap((provider) =>
-            provider.models.map((model) => model.value),
+            provider.models
+              .filter(isChatCapableModel)
+              .map((model) => model.value),
           ),
         );
         let stored: string | null = null;
@@ -630,8 +639,8 @@ export function AiCoProducerPanel({
         }
         const fallback =
           data.defaultModelId ??
-          nextProviders.find((provider) => provider.configured)?.models[0]
-            ?.value ??
+          nextProviders.find((provider) => provider.configured)?.models
+            .find(isChatCapableModel)?.value ??
           '';
         const next = stored && available.has(stored) ? stored : fallback;
         setProviders(nextProviders);
@@ -901,7 +910,7 @@ export function AiCoProducerPanel({
 
   function handleProviderChange(providerId: string) {
     const provider = providers.find((item) => item.id === providerId);
-    const firstModel = provider?.models[0];
+    const firstModel = provider?.models.find(isChatCapableModel);
     if (firstModel) saveModelSelection(firstModel.value);
   }
 
@@ -1193,16 +1202,18 @@ export function AiCoProducerPanel({
           </SelectTrigger>
           <SelectContent className="border border-studio-border bg-studio-card text-studio-fg">
             <SelectGroup>
-              {(selectedProvider?.models ?? []).map((model) => (
-                <SelectItem
-                  key={model.value}
-                  value={model.value}
-                  className="text-xs"
-                  title={model.value}
-                >
-                  {model.label}
-                </SelectItem>
-              ))}
+              {(selectedProvider?.models ?? [])
+                .filter(isChatCapableModel)
+                .map((model) => (
+                  <SelectItem
+                    key={model.value}
+                    value={model.value}
+                    className="text-xs"
+                    title={model.value}
+                  >
+                    {model.label}
+                  </SelectItem>
+                ))}
             </SelectGroup>
           </SelectContent>
         </Select>

@@ -212,6 +212,13 @@ export const usageLedger = pgTable('usage_ledger', {
   periodMonth: text('period_month').notNull(), // YYYY-MM
   aiMessagesUsed: integer('ai_messages_used').notNull().default(0),
   midiExportsUsed: integer('midi_exports_used').notNull().default(0),
+  imageCount: integer('image_count').notNull().default(0),
+  videoSeconds: integer('video_seconds').notNull().default(0),
+  audioSeconds: integer('audio_seconds').notNull().default(0),
+  audioCharacters: integer('audio_characters').notNull().default(0),
+  toolCalls: integer('tool_calls').notNull().default(0),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
@@ -227,4 +234,30 @@ export const sampleAssets = pgTable('sample_assets', {
   sampleRate: integer('sample_rate'),
   attribution: jsonb('attribution').$type<SampleAttribution>().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const mediaGenerationJobs = pgTable('media_generation_jobs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  projectId: uuid('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  provider: text('provider').notNull().default('alibaba'),
+  model: text('model').notNull(),
+  providerTaskId: text('provider_task_id').notNull().unique(),
+  prompt: text('prompt').notNull(),
+  status: text('status')
+    .$type<'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELED' | 'UNKNOWN'>()
+    .notNull()
+    .default('PENDING'),
+  durationSeconds: integer('duration_seconds'),
+  resolution: text('resolution'),
+  ratio: text('ratio'),
+  outputR2Key: text('output_r2_key'),
+  providerRequestId: text('provider_request_id'),
+  errorCode: text('error_code'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

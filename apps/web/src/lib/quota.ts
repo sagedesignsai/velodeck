@@ -16,6 +16,13 @@ export interface UsageSummary {
   periodMonth: string;
   aiMessagesUsed: number;
   midiExportsUsed: number;
+  imageCount: number;
+  videoSeconds: number;
+  audioSeconds: number;
+  audioCharacters: number;
+  toolCalls: number;
+  inputTokens: number;
+  outputTokens: number;
 }
 
 export interface UsageSnapshot extends UsageSummary {
@@ -39,6 +46,13 @@ export async function getUsageSnapshot(
     periodMonth,
     aiMessagesUsed: samePeriod && existing ? existing.aiMessagesUsed : 0,
     midiExportsUsed: samePeriod && existing ? existing.midiExportsUsed : 0,
+    imageCount: samePeriod && existing ? existing.imageCount : 0,
+    videoSeconds: samePeriod && existing ? existing.videoSeconds : 0,
+    audioSeconds: samePeriod && existing ? existing.audioSeconds : 0,
+    audioCharacters: samePeriod && existing ? existing.audioCharacters : 0,
+    toolCalls: samePeriod && existing ? existing.toolCalls : 0,
+    inputTokens: samePeriod && existing ? existing.inputTokens : 0,
+    outputTokens: samePeriod && existing ? existing.outputTokens : 0,
     limits: TIER_LIMITS[tier],
   };
 }
@@ -59,6 +73,13 @@ export async function getOrInitUsage(db: VeloDeckDb, userId: string) {
         periodMonth: period,
         aiMessagesUsed: 0,
         midiExportsUsed: 0,
+        imageCount: 0,
+        videoSeconds: 0,
+        audioSeconds: 0,
+        audioCharacters: 0,
+        toolCalls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
       })
       .returning();
     return created!;
@@ -71,6 +92,13 @@ export async function getOrInitUsage(db: VeloDeckDb, userId: string) {
         periodMonth: period,
         aiMessagesUsed: 0,
         midiExportsUsed: 0,
+        imageCount: 0,
+        videoSeconds: 0,
+        audioSeconds: 0,
+        audioCharacters: 0,
+        toolCalls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
         updatedAt: new Date(),
       })
       .where(eq(usageLedger.userId, userId))
@@ -111,6 +139,37 @@ export async function incrementAiUsage(db: VeloDeckDb, userId: string) {
     .update(usageLedger)
     .set({
       aiMessagesUsed: usage.aiMessagesUsed + 1,
+      updatedAt: new Date(),
+    })
+    .where(eq(usageLedger.userId, userId));
+}
+
+export interface MediaUsageDelta {
+  imageCount?: number;
+  videoSeconds?: number;
+  audioSeconds?: number;
+  audioCharacters?: number;
+  toolCalls?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export async function incrementMediaUsage(
+  db: VeloDeckDb,
+  userId: string,
+  delta: MediaUsageDelta,
+) {
+  const usage = await getOrInitUsage(db, userId);
+  await db
+    .update(usageLedger)
+    .set({
+      imageCount: usage.imageCount + (delta.imageCount ?? 0),
+      videoSeconds: usage.videoSeconds + (delta.videoSeconds ?? 0),
+      audioSeconds: usage.audioSeconds + (delta.audioSeconds ?? 0),
+      audioCharacters: usage.audioCharacters + (delta.audioCharacters ?? 0),
+      toolCalls: usage.toolCalls + (delta.toolCalls ?? 0),
+      inputTokens: usage.inputTokens + (delta.inputTokens ?? 0),
+      outputTokens: usage.outputTokens + (delta.outputTokens ?? 0),
       updatedAt: new Date(),
     })
     .where(eq(usageLedger.userId, userId));

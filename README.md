@@ -45,9 +45,16 @@ cp .env.example apps/web/.env.local
 pnpm dev
 ```
 
-The server-side AI agent defaults to Alibaba Token Plan (`deepseek-v4.1-flash-1214`) when
-`ALIBABA_TOKEN_PLAN_API_KEY` is set. Other configured providers remain available in the
-Co-Producer model selector. It generates MIDI natively,
+The server-side AI agent defaults to Alibaba (`deepseek-v4.1-flash-1214`) when the
+configured Alibaba provider is available. Local development can use Token Plan via
+`ALIBABA_TOKEN_PLAN_API_KEY` (auto-detected in development, or set
+`ALIBABA_PROVIDER_MODE=token-plan`); production must use
+`ALIBABA_PROVIDER_MODE=model-studio` with `ALIBABA_API_KEY` and a Model Studio
+endpoint. Token Plan mode, `sk-sp-` keys, and Token Plan hosts fail closed in
+production. Alibaba's Token Plan policy prohibits custom application-backend use;
+obtain Alibaba's written approval before routing VeloDeck server-side calls through
+Token Plan, including local testing. Other configured providers remain available in
+the Co-Producer model selector. It generates MIDI natively,
 and exposes optional DAW research (Tavily, Exa, Firecrawl, Serper), ElevenLabs sound effects,
 and Cartesia speech tools. Optional integrations are enabled by their API keys; MIDI
 generation itself does not require an external service. The co-producer also inspects

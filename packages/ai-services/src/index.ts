@@ -1,3 +1,5 @@
+export * from './alibaba/config';
+export * from './alibaba/http';
 export * from './registry';
 export * from './services/elevenlabs';
 export * from './services/deepgram';

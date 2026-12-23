@@ -12,16 +12,41 @@ export async function GET(req: Request) {
         periodMonth: currentPeriodMonth(),
         aiMessagesUsed: 0,
         midiExportsUsed: 0,
+        imageCount: 0,
+        videoSeconds: 0,
+        audioSeconds: 0,
+        audioCharacters: 0,
+        toolCalls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
       });
     }
 
-    const { tier, periodMonth, aiMessagesUsed, midiExportsUsed } =
-      await getUsageSnapshot(getDb(), session.user.id);
+    const {
+      tier,
+      periodMonth,
+      aiMessagesUsed,
+      midiExportsUsed,
+      imageCount,
+      videoSeconds,
+      audioSeconds,
+      audioCharacters,
+      toolCalls,
+      inputTokens,
+      outputTokens,
+    } = await getUsageSnapshot(getDb(), session.user.id);
     return Response.json({
       tier,
       periodMonth,
       aiMessagesUsed,
       midiExportsUsed,
+      imageCount,
+      videoSeconds,
+      audioSeconds,
+      audioCharacters,
+      toolCalls,
+      inputTokens,
+      outputTokens,
     });
   } catch {
     return Response.json(

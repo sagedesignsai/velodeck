@@ -28,6 +28,7 @@ import {
 import type { VeloDeckDb } from '@/db';
 import { midiArtifacts } from '@/db/schema';
 import { getPresignedDownloadUrl, uploadBufferToR2 } from './r2';
+import { incrementMediaUsage } from './quota';
 import { randomUUID } from 'node:crypto';
 import {
   listMemoryFiles,
@@ -268,10 +269,22 @@ export function createProducerAgent(options: {
   });
   const speechTools = createSpeechTools({
     ...(canPersistAudio && {
-      onPersistAudio: async (fileName, bytes, contentType) => {
+      onPersistAudio: async (fileName, bytes, contentType, usage) => {
         const key = `projects/${toolsContext.projectId}/voice/${fileName}`;
         await uploadBufferToR2(key, bytes, contentType);
         const url = await getPresignedDownloadUrl(key);
+        if (!toolsContext.isGuest && toolsContext.db) {
+          await incrementMediaUsage(
+            toolsContext.db,
+            toolsContext.userId,
+            {
+              audioCharacters: usage?.audioCharacters,
+              toolCalls: 1,
+              inputTokens: usage?.inputTokens,
+              outputTokens: usage?.outputTokens,
+            },
+          );
+        }
         return { key, url };
       },
     }),
