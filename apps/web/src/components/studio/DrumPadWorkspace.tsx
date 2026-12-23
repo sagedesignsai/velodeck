@@ -8,7 +8,7 @@ import {
 } from '@velodeck/shared';
 import type { PadPatternHit } from '@velodeck/studio-stage';
 import { useStudioStore } from '@/stores/use-studio-store';
-import { DrumArrangementStrip } from './DrumArrangementStrip';
+import { DrumLaneSequencer } from './DrumLaneSequencer';
 import { DrumNoteInspector } from './DrumNoteInspector';
 import { DrumPadRack } from './DrumPadRack';
 import {
@@ -41,10 +41,6 @@ export function DrumPadWorkspace() {
   const padLayout = useMemo(
     () => buildShapePadLayout(activeTrack?.drumKit),
     [activeTrack?.drumKit],
-  );
-  const padMidis = useMemo(
-    () => padLayout.map((pad) => pad.midi),
-    [padLayout],
   );
   const selectedMidi = resolveSelectedDrumPadMidi(
     activeTrack?.drumKit,
@@ -139,13 +135,13 @@ export function DrumPadWorkspace() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-studio-bg">
-      <DrumArrangementStrip
+      <DrumLaneSequencer
+        pads={padLayout}
         notes={activeNotes}
         totalBeats={totalBeats}
         selectedIndex={selectedNoteIndex}
+        selectedPadMidi={selectedMidi}
         accentVar={TRACK_COLOR_MAP[activeTrack.role].cssVar}
-        padLabels={padLabels}
-        padMidis={padMidis}
         onSelectIndex={setSelectedNoteIndex}
       />
       <div className="min-h-0 flex-1">
