@@ -85,7 +85,6 @@ export type BarSliceEdit = z.infer<typeof BarSliceEditSchema>;
 
 export const ProjectContextSchema = z.object({
   id: z.string().min(1),
-  targetDaw: TargetDawSchema,
   bpm: z.number().int().min(40).max(240),
   musicalKey: z.string().min(1).max(8),
   scale: z.string().min(1).max(32),

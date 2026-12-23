@@ -117,9 +117,9 @@ export function PianoRollToolbar({
     <div
       role="toolbar"
       aria-label="Piano roll tools"
-      className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-studio-border bg-studio-card px-3 py-1"
+      className="flex min-h-10 shrink-0 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-studio-border bg-studio-card px-2 py-1 sm:flex-wrap sm:overflow-visible sm:px-3"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div className="flex min-w-max items-center gap-1.5 sm:min-w-0 sm:flex-wrap">
         {!isInKeyMode && (
           <>
             <Button

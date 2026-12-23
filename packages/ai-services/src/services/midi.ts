@@ -362,6 +362,8 @@ export function createMidiTools(
     onGenerateStems?: (
       stems: GeneratedMidiStem[],
     ) => Promise<MidiPersistenceResult>;
+    /** Hide the legacy parameter-lock tool when the host has no target DAW. */
+    includeParameterLock?: boolean;
   },
 ) {
   const { targetDaw, bpm, musicalKey, scale } = context;
@@ -379,21 +381,25 @@ export function createMidiTools(
   };
 
   return {
-    lock_project_parameters: tool({
-      description: 'Validate and return the active project musical settings and canonical DAW mapping before creating MIDI.',
-      inputSchema: z.object({
-        structure: z.array(z.object({ section: z.string(), bars: z.number().int().min(1).max(64) })).optional(),
-      }),
-      execute: async ({ structure = [{ section: 'chorus', bars: 4 }] }) => ({
-        targetDaw,
-        dawLabel: mapping.label,
-        bpm,
-        key: musicalKey,
-        scale,
-        structure,
-        dawConfig: mapping,
-      }),
-    }),
+    ...(options?.includeParameterLock === false
+      ? {}
+      : {
+          lock_project_parameters: tool({
+            description: 'Validate and return the active project musical settings and canonical DAW mapping before creating MIDI.',
+            inputSchema: z.object({
+              structure: z.array(z.object({ section: z.string(), bars: z.number().int().min(1).max(64) })).optional(),
+            }),
+            execute: async ({ structure = [{ section: 'chorus', bars: 4 }] }) => ({
+              targetDaw,
+              dawLabel: mapping.label,
+              bpm,
+              key: musicalKey,
+              scale,
+              structure,
+              dawConfig: mapping,
+            }),
+          }),
+        }),
 
     compose_original_beat: tool({
       description:

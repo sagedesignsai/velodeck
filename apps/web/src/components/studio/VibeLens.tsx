@@ -2,14 +2,13 @@
 
 import {
   ArrowRight,
-  CheckCircle2,
   Clock3,
   LayoutGrid,
   Layers3,
   Pencil,
   Sparkles,
 } from 'lucide-react';
-import { VIBE_STARTERS, dawMappings } from '@velodeck/shared';
+import { VIBE_STARTERS } from '@velodeck/shared';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
 import { Input } from '@velodeck/ui/components/input';
@@ -68,10 +67,8 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
   const title = useStudioStore((s) => s.title);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
-  const targetDaw = useStudioStore((s) => s.targetDaw);
   const loopBars = useStudioStore((s) => s.loopBars);
   const tracks = useStudioStore((s) => s.tracks);
-  const guideSteps = useStudioStore((s) => s.guideSteps);
   const checkpoints = useStudioStore((s) => s.checkpoints);
   const setTitle = useStudioStore((s) => s.setTitle);
   const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
@@ -80,9 +77,6 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
   const setScale = useStudioStore((s) => s.setScale);
   const setLoopBars = useStudioStore((s) => s.setLoopBars);
 
-  const completedSteps = guideSteps.filter((step) => step.completed).length;
-  const guideProgress =
-    guideSteps.length > 0 ? Math.round((completedSteps / guideSteps.length) * 100) : 0;
   const keyOptions = (STUDIO_MUSICAL_KEYS as readonly string[]).includes(musicalKey)
     ? [...STUDIO_MUSICAL_KEYS]
     : [musicalKey, ...STUDIO_MUSICAL_KEYS];
@@ -144,9 +138,6 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
               <div className="mt-4 flex flex-wrap gap-2">
                 <Badge variant="secondary" className="font-mono text-[11px]">
                   4/4
-                </Badge>
-                <Badge variant="secondary" className="text-[11px]">
-                  {dawMappings[targetDaw].label}
                 </Badge>
                 <Badge variant="secondary" className="text-[11px]">
                   {tracks.length} stems
@@ -313,24 +304,6 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
               )}
             </div>
 
-            <div className="border-t border-studio-border pt-3">
-              <div className="flex items-center justify-between text-[11px] text-studio-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="size-3.5 text-primary" />
-                  DAW guide
-                </span>
-                <span className="font-mono">
-                  {completedSteps}/{guideSteps.length}
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-studio-elevated">
-                <div
-                  className="h-full rounded-full bg-primary transition-[width]"
-                  style={{ width: `${guideProgress}%` }}
-                />
-              </div>
-            </div>
-
             <div className="flex items-center justify-between border-t border-studio-border pt-3 text-[11px] text-studio-muted">
               <span className="inline-flex items-center gap-1.5">
                 <Clock3 className="size-3.5" />
@@ -345,7 +318,7 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
               className="mt-auto w-full gap-1.5 border-studio-border bg-studio-elevated text-xs"
               onClick={() => onSelectLens('deliver')}
             >
-              Prepare stems in Deliver
+              Open Export
               <ArrowRight className="size-3.5" />
             </Button>
           </aside>
@@ -361,7 +334,7 @@ export function VibeLens({ onOpenAi, onSelectLens, onApplyStarter }: VibeLensPro
                 Vibe starters
               </h2>
               <p className="mt-1 text-xs text-studio-muted">
-                Four-bar starting points with MIDI, sound patches, and DAW guide steps.
+                Four-bar starting points with MIDI, sound patches, and a ready musical idea.
               </p>
             </div>
             <span className="font-mono text-[11px] text-studio-muted">

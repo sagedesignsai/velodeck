@@ -22,10 +22,10 @@ export function LandingNav() {
             Soundstage
           </a>
           <a href="#daw-mapping" className="transition-colors hover:text-studio-fg">
-            DAW Flight-Deck
+            DAW Handoff
           </a>
           <Link href="/projects" className="transition-colors hover:text-studio-fg">
-            Vibe Starters
+            Sessions
           </Link>
           <Link href="/pricing" className="transition-colors hover:text-studio-fg">
             Pricing

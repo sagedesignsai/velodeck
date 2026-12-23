@@ -1,10 +1,46 @@
 import { eq } from 'drizzle-orm';
-import { TIER_LIMITS, type SubscriptionTier } from '@velodeck/shared';
+import {
+  TIER_LIMITS,
+  type SubscriptionTier,
+  type TierLimits,
+} from '@velodeck/shared';
 import type { VeloDeckDb } from '@/db';
 import { usageLedger } from '@/db/schema';
 
-function currentPeriodMonth(): string {
+export function currentPeriodMonth(): string {
   return new Date().toISOString().slice(0, 7);
+}
+
+export interface UsageSummary {
+  tier: SubscriptionTier;
+  periodMonth: string;
+  aiMessagesUsed: number;
+  midiExportsUsed: number;
+}
+
+export interface UsageSnapshot extends UsageSummary {
+  limits: TierLimits;
+}
+
+/** Read-only usage totals for display. It does not write or reset rows. */
+export async function getUsageSnapshot(
+  db: VeloDeckDb,
+  userId: string,
+): Promise<UsageSnapshot> {
+  const periodMonth = currentPeriodMonth();
+  const [existing] = await db
+    .select()
+    .from(usageLedger)
+    .where(eq(usageLedger.userId, userId));
+  const tier = (existing?.tier ?? 'free') as SubscriptionTier;
+  const samePeriod = existing !== undefined && existing.periodMonth === periodMonth;
+  return {
+    tier,
+    periodMonth,
+    aiMessagesUsed: samePeriod && existing ? existing.aiMessagesUsed : 0,
+    midiExportsUsed: samePeriod && existing ? existing.midiExportsUsed : 0,
+    limits: TIER_LIMITS[tier],
+  };
 }
 
 export async function getOrInitUsage(db: VeloDeckDb, userId: string) {

@@ -1,9 +1,9 @@
 # VeloDeck — Brand Identity & Design System
 
-> **Tagline:** *From vibe to DAW-ready MIDI in one flight.*
+> **Tagline:** *From first idea to finished track in one flight.*
 
 ## 1. Name Rationale
-**VeloDeck** combines **MIDI Velocity** (musical feel, dynamics, and speed from idea to arrangement) with **Flight-Deck** (the step-by-step co-producer checklist that guides beginners inside FL Studio, FL Studio Mobile, and GarageBand).
+**VeloDeck** combines **MIDI Velocity** (musical feel, dynamics, and speed from idea to arrangement) with **Flight-Deck** (the optional handoff guide for finishing a track in another app). VeloDeck is a browser music studio first; DAW support is an export option.
 
 - **Package Scope:** `@velodeck/*`
 - **Desktop URL Scheme (Tauri Deep Link):** `velodeck://auth/callback`

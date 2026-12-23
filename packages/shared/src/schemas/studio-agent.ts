@@ -67,7 +67,6 @@ export const StudioSnapshotSchema = z.object({
   project: z.object({
     id: z.string(),
     title: z.string(),
-    targetDaw: TargetDawSchema,
     bpm: z.number().int().min(40).max(240),
     musicalKey: z.string(),
     scale: z.string(),
@@ -294,7 +293,6 @@ export const StudioCommandSchema = z.union([
     scale: StudioScaleSchema.optional(),
     loopBars: StudioLoopBarsSchema.optional(),
     title: z.string().min(1).max(80).optional(),
-    targetDaw: TargetDawSchema.optional(),
   }),
   z
     .object({
@@ -325,6 +323,8 @@ export const StudioCommandSchema = z.union([
     action: z.literal('export_stem'),
     trackId: z.string().min(1),
     format: z.enum(['midi', 'wav']),
+    /** Optional destination profile for MIDI export only. */
+    exportProfile: TargetDawSchema.optional(),
   }),
 ]).superRefine((command, ctx) => {
   if (command.action === 'edit_bar_range') {
@@ -362,7 +362,6 @@ export const StudioCommandSchema = z.union([
       command.scale,
       command.loopBars,
       command.title,
-      command.targetDaw,
     ].some((value) => value !== undefined);
     if (!hasSetting) {
       ctx.addIssue({
@@ -511,7 +510,6 @@ export function studioCommandRequiresApproval(command: {
   scale?: unknown;
   loopBars?: unknown;
   title?: unknown;
-  targetDaw?: unknown;
   barStart?: unknown;
   barEnd?: unknown;
   notes?: unknown;
@@ -524,7 +522,6 @@ export function studioCommandRequiresApproval(command: {
       command.scale,
       command.loopBars,
       command.title,
-      command.targetDaw,
     ].filter((value) => value !== undefined).length > 1;
   }
   if (command.action === 'edit_bar_range') {
@@ -713,7 +710,6 @@ export function describeStudioCommand(command: StudioCommand): string {
         command.scale !== undefined ? `${command.scale} scale` : undefined,
         command.loopBars !== undefined ? `${command.loopBars}-bar loop` : undefined,
         command.title !== undefined ? `title "${command.title}"` : undefined,
-        command.targetDaw !== undefined ? `target ${command.targetDaw}` : undefined,
       ]
         .filter(Boolean)
         .join(', ')}`;
@@ -726,7 +722,9 @@ export function describeStudioCommand(command: StudioCommand): string {
     case 'save_project':
       return 'Save the project';
     case 'export_stem':
-      return `Export a ${command.format.toUpperCase()} stem`;
+      return `Export a ${command.format.toUpperCase()} stem${
+        command.exportProfile ? ` for ${command.exportProfile}` : ''
+      }`;
   }
 }
 

@@ -5,7 +5,6 @@ import { resolveAgentProjectContext } from './project-context';
 function requestedContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
   return {
     id: 'proj-client',
-    targetDaw: 'fl_desktop',
     bpm: 113,
     musicalKey: 'A',
     scale: 'minor',
@@ -20,7 +19,6 @@ function snapshotProject(
   const base: StudioSnapshot['project'] = {
     id: 'proj-db',
     title: 'Defaults',
-    targetDaw: 'fl_desktop',
     bpm: 120,
     musicalKey: 'C',
     scale: 'major',
@@ -45,7 +43,6 @@ describe('resolveAgentProjectContext', () => {
       requested: requestedContext({ id: 'proj-client', bpm: 100 }),
       stored: {
         id: 'proj-db',
-        targetDaw: 'garageband',
         bpm: 120,
         musicalKey: 'C',
         scale: 'major',
@@ -54,7 +51,6 @@ describe('resolveAgentProjectContext', () => {
     });
     expect(resolved).toEqual({
       id: 'proj-db',
-      targetDaw: 'garageband',
       bpm: 120,
       musicalKey: 'C',
       scale: 'major',
@@ -67,7 +63,6 @@ describe('resolveAgentProjectContext', () => {
       requested: requestedContext({ id: 'proj-db' }),
       stored: {
         id: 'proj-db',
-        targetDaw: 'fl_desktop',
         bpm: 120,
         musicalKey: 'C',
         scale: 'major',
@@ -75,21 +70,14 @@ describe('resolveAgentProjectContext', () => {
       snapshot: snapshotProject({
         id: 'proj-db',
         title: 'Live edits',
-        targetDaw: 'fl_mobile',
         bpm: 128,
         musicalKey: 'F#',
         scale: 'dorian',
         loopBars: 8,
-        isPlaying: false,
-        currentBeat: 0,
         isDirty: true,
-        isSandbox: false,
-        selectedTrackId: 'trk-1',
-        selectedClipId: null,
       }),
     });
     expect(resolved.bpm).toBe(128);
-    expect(resolved.targetDaw).toBe('fl_mobile');
     expect(resolved.musicalKey).toBe('F#');
     expect(resolved.scale).toBe('dorian');
     expect(resolved.id).toBe('proj-db');
@@ -100,7 +88,6 @@ describe('resolveAgentProjectContext', () => {
       requested: requestedContext({ id: 'proj-db' }),
       stored: {
         id: 'proj-db',
-        targetDaw: 'fl_desktop',
         bpm: 120,
         musicalKey: 'C',
         scale: 'major',
@@ -108,21 +95,13 @@ describe('resolveAgentProjectContext', () => {
       snapshot: snapshotProject({
         id: 'proj-other',
         title: 'Other',
-        targetDaw: 'garageband',
         bpm: 90,
         musicalKey: 'G',
         scale: 'blues',
-        loopBars: 4,
-        isPlaying: false,
-        currentBeat: 0,
-        isDirty: false,
-        isSandbox: false,
-        selectedTrackId: 'trk-1',
-        selectedClipId: null,
       }),
     });
     expect(resolved.bpm).toBe(120);
-    expect(resolved.targetDaw).toBe('fl_desktop');
+    expect(resolved.musicalKey).toBe('C');
   });
 
   it('applies live guest sandbox settings when no stored project exists', () => {
@@ -132,23 +111,18 @@ describe('resolveAgentProjectContext', () => {
       snapshot: snapshotProject({
         id: 'sandbox-1',
         title: 'Guest jam',
-        targetDaw: 'garageband',
         bpm: 104,
         musicalKey: 'E',
         scale: 'pentatonic_minor',
-        loopBars: 4,
         isPlaying: true,
         currentBeat: 2,
         isDirty: true,
         isSandbox: true,
-        selectedTrackId: 'trk-1',
-        selectedClipId: null,
       }),
     });
     expect(resolved.bpm).toBe(104);
     expect(resolved.musicalKey).toBe('E');
     expect(resolved.scale).toBe('pentatonic_minor');
-    expect(resolved.targetDaw).toBe('garageband');
     expect(resolved.id).toBe('sandbox-1');
   });
 
@@ -157,7 +131,6 @@ describe('resolveAgentProjectContext', () => {
       requested: requestedContext({ id: 'proj-db' }),
       stored: {
         id: 'proj-db',
-        targetDaw: 'fl_desktop',
         bpm: 120,
         musicalKey: 'C',
         scale: 'major',
@@ -165,20 +138,12 @@ describe('resolveAgentProjectContext', () => {
       snapshot: snapshotProject({
         id: 'proj-db',
         title: 'Odd edits',
-        targetDaw: 'not-a-daw' as StudioSnapshot['project']['targetDaw'],
         bpm: 999,
         musicalKey: 'H#',
         scale: 'lydian+',
-        loopBars: 4,
-        isPlaying: false,
-        currentBeat: 0,
         isDirty: true,
-        isSandbox: false,
-        selectedTrackId: 'trk-1',
-        selectedClipId: null,
       }),
     });
-    expect(resolved.targetDaw).toBe('fl_desktop');
     expect(resolved.bpm).toBe(120);
     expect(resolved.musicalKey).toBe('C');
     expect(resolved.scale).toBe('major');

@@ -24,9 +24,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'VeloDeck — Agentic AI MIDI Studio & DAW Co-Producer',
+  title: 'VeloDeck — AI Browser Music Studio',
   description:
-    'From vibe to DAW-ready MIDI in one flight. Built for FL Studio, FL Studio Mobile, and GarageBand.',
+    'Make, arrange, and shape tracks in your browser. Export MIDI or WAV, with optional DAW handoff help.',
   icons: {
     icon: '/icon.svg',
     apple: '/icon.svg',

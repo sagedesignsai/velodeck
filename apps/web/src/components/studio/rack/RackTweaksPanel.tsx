@@ -84,29 +84,46 @@ export function RackTweaksPanel({
     },
   ];
 
+  const macrosAreDefault = (Object.keys(MACRO_DEFAULTS) as Array<keyof SynthMacros>).every(
+    (key) => Math.abs(macros[key] - MACRO_DEFAULTS[key]) < 0.005,
+  );
+
+  function resetMacros() {
+    beginEditHistory();
+    updateTrackMacros(trackId, { ...MACRO_DEFAULTS });
+    endEditHistory();
+  }
+
   return (
-    <section aria-label="Tweaks and macros" className="flex flex-col gap-2">
-      <div>
-        <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
-          {getSoundEngine(engineId ?? 'synth')?.shortName ?? 'Sound'} macros
-        </h3>
-        <p className="mt-1 text-[11px] leading-relaxed text-studio-muted">
-          Macro controls scale the engine, envelope, and space around the base sound.
-        </p>
+    <section
+      aria-label="Track macros"
+      className="flex flex-col border-b border-studio-border bg-studio-elevated/60 px-2 pb-1 pt-1.5"
+    >
+      <div className="flex items-center justify-between px-1">
+        <span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-studio-muted">
+          Macros
+        </span>
+        <button
+          type="button"
+          onClick={resetMacros}
+          disabled={macrosAreDefault}
+          title="Reset all macros"
+          className="min-h-8 rounded px-2 py-0.5 text-[9px] font-medium uppercase tracking-wide text-studio-muted transition-colors hover:text-studio-fg disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:min-h-0 lg:px-1"
+        >
+          Reset
+        </button>
       </div>
-      <div className="rounded-md border border-studio-border bg-studio-elevated p-2">
-        <RackKnobBank
-          knobs={knobs}
-          columns={3}
-          accentVar={accentVar}
-          themeKey={themeKey}
-          onChange={(id, value) =>
-            updateTrackMacros(trackId, { [id]: value } as Partial<SynthMacros>)
-          }
-          onEditStart={() => beginEditHistory()}
-          onEditEnd={() => endEditHistory()}
-        />
-      </div>
+      <RackKnobBank
+        knobs={knobs}
+        columns={5}
+        accentVar={accentVar}
+        themeKey={themeKey}
+        onChange={(id, value) =>
+          updateTrackMacros(trackId, { [id]: value } as Partial<SynthMacros>)
+        }
+        onEditStart={() => beginEditHistory()}
+        onEditEnd={() => endEditHistory()}
+      />
     </section>
   );
 }

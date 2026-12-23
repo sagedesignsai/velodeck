@@ -4,9 +4,9 @@
 
 # VeloDeck
 
-> **From vibe to DAW-ready MIDI in one flight.**
+> **From first idea to finished track in one flight.**
 
-**VeloDeck** is a cross-platform (Web, PWA, Tauri Desktop/Mobile) agentic AI MIDI studio and DAW co-producer tailored to beginners using **FL Studio**, **FL Studio Mobile**, and **GarageBand**.
+**VeloDeck** is a cross-platform (Web, PWA, Tauri Desktop/Mobile) AI-assisted browser music studio for making, arranging, and shaping tracks. Export MIDI or WAV when you are ready, with optional DAW handoff guides.
 
 ## Monorepo Topology
 
@@ -45,8 +45,10 @@ cp .env.example apps/web/.env.local
 pnpm dev
 ```
 
-The server-side AI agent uses the configured model provider, generates MIDI natively,
-and exposes DAW research (Tavily, Exa, Firecrawl, Serper), ElevenLabs sound effects,
+The server-side AI agent defaults to Alibaba Token Plan (`deepseek-v4.1-flash-1214`) when
+`ALIBABA_TOKEN_PLAN_API_KEY` is set. Other configured providers remain available in the
+Co-Producer model selector. It generates MIDI natively,
+and exposes optional DAW research (Tavily, Exa, Firecrawl, Serper), ElevenLabs sound effects,
 and Cartesia speech tools. Optional integrations are enabled by their API keys; MIDI
 generation itself does not require an external service. The co-producer also inspects
 live Studio state and applies typed browser commands (mixer, sound, arrangement,
@@ -64,8 +66,8 @@ appending `?stage=legacy` to `/studio/<id>` or `/sandbox` (`?stage=pixi` forces
 the Pixi stage). WebGL-unavailable environments fall back to legacy automatically.
 The audio engine, scheduler, and exporters remain unchanged and are shared by both renderers.
 The studio lens bar switches between **Vibe** (direction and starters), **Arrange**
-(timeline), **Shape** (piano roll and drum pads), and **Deliver** (stem exports, DAW
-guide, and checkpoints). Arrange and Shape share the selected-track inspector. Vibe
+(timeline), **Shape** (piano roll and drum pads), and **Export** (MIDI/WAV downloads,
+checkpoints, and optional DAW handoff). Arrange and Shape share the selected-track inspector. Vibe
 also edits the session title, tempo, key, scale, and playback loop length; those
 changes flow into the transport, piano roll scale lock, scheduler, and AI context.
 Tempo, key, scale, and loop length are saved with authenticated projects.

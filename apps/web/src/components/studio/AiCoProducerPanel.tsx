@@ -26,7 +26,6 @@ import type {
   StudioAudioReviewResult,
   StudioCommand,
   StudioCommandResult,
-  StudioGuideStep,
   StyleEvidence,
   SynthPatch,
   TrackRole,
@@ -36,6 +35,7 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  Cpu,
   Music2,
   Plus,
   RefreshCw,
@@ -77,6 +77,14 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@velodeck/ui/components/popover';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@velodeck/ui/components/select';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { getAuthHeaders } from '@/lib/auth-client';
 import type { ProducerUITools } from '@/lib/agent';
@@ -121,7 +129,7 @@ const MAX_DOCK_WIDTH = 620;
 const QUICK_PROMPTS = [
   'Add a warm bassline that locks with the kick',
   'Make the groove feel more human and swung',
-  'Write a DAW guide for my target DAW',
+  'Balance the kick and bass so they sit together',
 ] as const;
 
 interface ChatSessionSummary {
@@ -130,6 +138,26 @@ interface ChatSessionSummary {
   updatedAt: string | Date;
   activeStreamId?: string | null;
 }
+
+interface AiModelOption {
+  id: string;
+  value: string;
+  label: string;
+}
+
+interface AiProviderOption {
+  id: string;
+  label: string;
+  configured: boolean;
+  models: AiModelOption[];
+}
+
+interface AiModelCatalogResponse {
+  defaultModelId?: string;
+  providers?: AiProviderOption[];
+}
+
+const SELECTED_MODEL_STORAGE_KEY = 'velodeck-ai-model-id';
 
 function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
   const tokenPattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|https?:\/\/[^\s)]+)/g;
@@ -313,6 +341,9 @@ export function AiCoProducerPanel({
   const [dockWidth, setDockWidth] = useState(420);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [providers, setProviders] = useState<AiProviderOption[]>([]);
+  const [selectedModelId, setSelectedModelId] = useState('');
+  const [modelsLoading, setModelsLoading] = useState(false);
   const [pendingTracks, setPendingTracks] = useState<SandboxTrackPreset[]>([]);
   const [pendingStyle, setPendingStyle] = useState<{
     profile: ActiveStyleProfile;
@@ -338,7 +369,6 @@ export function AiCoProducerPanel({
   } | null>(null);
 
   const projectId = useStudioStore((s) => s.projectId);
-  const targetDaw = useStudioStore((s) => s.targetDaw);
   const bpm = useStudioStore((s) => s.bpm);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
@@ -346,11 +376,12 @@ export function AiCoProducerPanel({
   const activeStyleProfile = useStudioStore((s) => s.activeStyleProfile);
   const restoreCheckpoint = useStudioStore((s) => s.restoreCheckpoint);
   const setTracks = useStudioStore((s) => s.setTracks);
-  const setGuideSteps = useStudioStore((s) => s.setGuideSteps);
   const tracks = useStudioStore((s) => s.tracks);
   const appliedToolIdsRef = useRef<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const loadedSessionIdRef = useRef<string | null>(null);
+  const modelsRequestedRef = useRef(false);
+  const selectedModelIdRef = useRef('');
   const localMessageTimesRef = useRef(new Map<string, number>());
   const commandReceiptsRef = useRef(
     new Map<string, { input: unknown; result: StudioCommandResult }>(),
@@ -375,7 +406,6 @@ export function AiCoProducerPanel({
       body: {
         projectContext: {
           id: projectId,
-          targetDaw,
           bpm,
           musicalKey,
           scale,
@@ -390,6 +420,7 @@ export function AiCoProducerPanel({
           messages: chatMessages,
           trigger,
           messageId,
+          modelId: selectedModelIdRef.current || undefined,
           studioSnapshot: createStudioSnapshot(useStudioStore.getState()),
         },
       }),
@@ -575,6 +606,46 @@ export function AiCoProducerPanel({
     setPendingStyle(null);
   }, [sessionId]);
 
+  useEffect(() => {
+    if (!open || modelsRequestedRef.current) return;
+    modelsRequestedRef.current = true;
+    setModelsLoading(true);
+    void fetch('/api/ai/models', { headers: getAuthHeaders() })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Model list unavailable');
+        return (await response.json()) as AiModelCatalogResponse;
+      })
+      .then((data) => {
+        const nextProviders = Array.isArray(data.providers) ? data.providers : [];
+        const available = new Set(
+          nextProviders.flatMap((provider) =>
+            provider.models.map((model) => model.value),
+          ),
+        );
+        let stored: string | null = null;
+        try {
+          stored = localStorage.getItem(SELECTED_MODEL_STORAGE_KEY);
+        } catch {
+          stored = null;
+        }
+        const fallback =
+          data.defaultModelId ??
+          nextProviders.find((provider) => provider.configured)?.models[0]
+            ?.value ??
+          '';
+        const next = stored && available.has(stored) ? stored : fallback;
+        setProviders(nextProviders);
+        setSelectedModelId(next);
+        selectedModelIdRef.current = next;
+      })
+      .catch(() => {
+        modelsRequestedRef.current = false;
+      })
+      .finally(() => {
+        setModelsLoading(false);
+      });
+  }, [open]);
+
   // Sync live tool outputs into the Zustand store
   useEffect(() => {
     for (const msg of messages) {
@@ -648,13 +719,10 @@ export function AiCoProducerPanel({
               if (generatedStyle) setPendingStyle(generatedStyle);
             }
           }
-        } else if (partType === 'tool-save_studio_guide' && Array.isArray(output.steps)) {
-          appliedToolIdsRef.current.add(toolCallId);
-          setGuideSteps(output.steps as StudioGuideStep[]);
         }
       }
     }
-  }, [messages, pendingTracks.length, setGuideSteps, setTracks]);
+  }, [messages, pendingTracks.length, setTracks]);
 
   function resolvePendingApproval(approved: boolean) {
     const pending = pendingApproval;
@@ -748,6 +816,22 @@ export function AiCoProducerPanel({
           ? 'Needs attention'
           : 'Ready';
   const errorDetails = getChatErrorDetails(error);
+  const selectedProvider =
+    providers.find((provider) => selectedModelId.startsWith(`${provider.id}:`)) ??
+    null;
+  const selectedProviderId = selectedProvider?.id ?? '';
+  const selectedModelLabel =
+    selectedProvider?.models.find((model) => model.value === selectedModelId)?.label ??
+    (selectedModelId
+      ? selectedModelId.slice(selectedModelId.indexOf(':') + 1)
+      : modelsLoading
+        ? 'Loading models…'
+        : 'Default model');
+  const selectedProviderLabel =
+    selectedProvider?.label ?? (modelsLoading ? 'Loading…' : 'Default provider');
+  const hasConfiguredProvider = providers.some((provider) => provider.configured);
+  const modelSelectionDisabled =
+    isLoading || modelsLoading || providers.length === 0 || !hasConfiguredProvider;
   const toolSteps = messages.flatMap((message) =>
     message.parts
       .filter((part) => part.type.startsWith('tool-'))
@@ -795,10 +879,34 @@ export function AiCoProducerPanel({
     return () => window.removeEventListener('keydown', handleEscape);
   }, [open, onClose]);
 
+  useEffect(() => {
+    selectedModelIdRef.current = selectedModelId;
+  }, [selectedModelId]);
+
   function updateDockWidth(next: number) {
     const clamped = Math.max(MIN_DOCK_WIDTH, Math.min(MAX_DOCK_WIDTH, next));
     setDockWidth(clamped);
     localStorage.setItem('velodeck-ai-dock-width', String(clamped));
+  }
+
+  function saveModelSelection(next: string) {
+    setSelectedModelId(next);
+    selectedModelIdRef.current = next;
+    try {
+      localStorage.setItem(SELECTED_MODEL_STORAGE_KEY, next);
+    } catch {
+      // The selection still applies for this session if storage is unavailable.
+    }
+  }
+
+  function handleProviderChange(providerId: string) {
+    const provider = providers.find((item) => item.id === providerId);
+    const firstModel = provider?.models[0];
+    if (firstModel) saveModelSelection(firstModel.value);
+  }
+
+  function handleModelChange(modelValue: string) {
+    saveModelSelection(modelValue);
   }
 
   function resizeDock(event: ReactPointerEvent<HTMLDivElement>) {
@@ -922,7 +1030,7 @@ export function AiCoProducerPanel({
             Co-Producer
           </span>
           <span className="hidden truncate text-[10px] text-studio-muted sm:inline">
-            {targetDaw.replaceAll('_', ' ')} · {bpm} BPM · {musicalKey} {scale}
+            {bpm} BPM · {musicalKey} {scale}
           </span>
           <span
             className={`ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] ${
@@ -1032,6 +1140,72 @@ export function AiCoProducerPanel({
             <X className="size-3.5" />
           </Button>
         </div>
+      </div>
+
+      <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-studio-border/70 px-3 py-1.5">
+        <Cpu className="size-3.5 shrink-0 text-studio-muted" aria-hidden="true" />
+        <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+          Model
+        </span>
+        <Select
+          value={selectedProviderId}
+          onValueChange={(value) => {
+            if (typeof value === 'string') handleProviderChange(value);
+          }}
+          disabled={modelSelectionDisabled}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="AI provider"
+            className="h-7 min-w-0 flex-1 border-studio-border bg-studio-bg px-2 text-[10px] text-studio-fg"
+          >
+            <SelectValue>{selectedProviderLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent className="border border-studio-border bg-studio-card text-studio-fg">
+            <SelectGroup>
+              {providers.map((provider) => (
+                <SelectItem
+                  key={provider.id}
+                  value={provider.id}
+                  disabled={!provider.configured}
+                  className="text-xs"
+                >
+                  {provider.label}
+                  {provider.configured ? '' : ' (not configured)'}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <Select
+          value={selectedModelId}
+          onValueChange={(value) => {
+            if (typeof value === 'string') handleModelChange(value);
+          }}
+          disabled={modelSelectionDisabled || !selectedProvider}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="AI model"
+            className="h-7 min-w-0 flex-[1.2] border-studio-border bg-studio-bg px-2 text-[10px] text-studio-fg"
+          >
+            <SelectValue>{selectedModelLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent className="border border-studio-border bg-studio-card text-studio-fg">
+            <SelectGroup>
+              {(selectedProvider?.models ?? []).map((model) => (
+                <SelectItem
+                  key={model.value}
+                  value={model.value}
+                  className="text-xs"
+                  title={model.value}
+                >
+                  {model.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
       </div>
 
       <button

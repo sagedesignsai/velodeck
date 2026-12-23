@@ -44,7 +44,7 @@ function TrackRoleIcon({ role }: { role: TrackRole }) {
   }
 }
 
-export function TrackMixerRail() {
+export function TrackMixerRail({ className }: { className?: string } = {}) {
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const addTrack = useStudioStore((s) => s.addTrack);
@@ -71,7 +71,10 @@ export function TrackMixerRail() {
   return (
     <aside
       aria-label="Track mixer"
-      className="flex w-[188px] shrink-0 flex-col border-r border-studio-border bg-studio-card select-none sm:w-[210px]"
+      className={cn(
+        'flex w-[188px] shrink-0 flex-col border-r border-studio-border bg-studio-card select-none sm:w-[210px]',
+        className,
+      )}
     >
       <div className="flex h-7 items-center justify-between border-b border-studio-border px-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
         <span>Tracks</span>

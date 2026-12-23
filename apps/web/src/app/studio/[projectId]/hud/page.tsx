@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { GripVertical, Send, Play, Square } from 'lucide-react';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
-import { Checkbox } from '@velodeck/ui/components/checkbox';
 import { Input } from '@velodeck/ui/components/input';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { TRACK_COLOR_MAP } from '@/components/studio/track-colors';
@@ -15,9 +14,7 @@ export default function CompanionHudPage() {
   const bpm = useStudioStore((s) => s.bpm);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const tracks = useStudioStore((s) => s.tracks);
-  const guideSteps = useStudioStore((s) => s.guideSteps);
   const togglePlay = useStudioStore((s) => s.togglePlay);
-  const toggleGuideStep = useStudioStore((s) => s.toggleGuideStep);
 
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[360px] flex-col border-x border-studio-border bg-studio-bg text-studio-fg">
@@ -44,7 +41,7 @@ export default function CompanionHudPage() {
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-3">
         <section className="flex flex-col gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-            Drag-Out Stems
+            Tracks
           </span>
           <div className="flex flex-col gap-1.5">
             {tracks.map((trk) => {
@@ -67,31 +64,6 @@ export default function CompanionHudPage() {
                 </div>
               );
             })}
-          </div>
-        </section>
-
-        <section className="flex flex-col gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-            DAW Flight-Deck
-          </span>
-          <div className="flex flex-col gap-1.5">
-            {guideSteps.map((step) => (
-              <label
-                key={step.id}
-                className="flex cursor-pointer items-start gap-2 rounded-md border border-studio-border bg-studio-card p-2 text-xs"
-              >
-                <Checkbox
-                  checked={step.completed}
-                  onCheckedChange={() => toggleGuideStep(step.id)}
-                />
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-semibold">{step.stockPlugin}</span>
-                  <span className="text-[11px] text-studio-muted">
-                    {step.placementInstruction}
-                  </span>
-                </div>
-              </label>
-            ))}
           </div>
         </section>
       </div>

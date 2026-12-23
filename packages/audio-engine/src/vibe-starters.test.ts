@@ -7,7 +7,7 @@ const SCALE_PITCH_CLASSES: Record<string, number[]> = {
 };
 
 describe('Vibe starter arrangements', () => {
-  it('provides a distinct four-stem arrangement and DAW guide for every starter', () => {
+  it('provides a distinct four-track arrangement for every starter', () => {
     expect(new Set(VIBE_STARTERS.map((starter) => starter.id)).size).toBe(VIBE_STARTERS.length);
 
     for (const starter of VIBE_STARTERS) {
@@ -18,13 +18,6 @@ describe('Vibe starter arrangements', () => {
         'drums',
         'melody',
       ]);
-      expect(starter.guideSteps.map((step) => step.trackRole).sort()).toEqual([
-        'bass',
-        'chords',
-        'drums',
-        'melody',
-      ]);
-
       for (const track of starter.tracks) {
         expect(track.bars).toBe(4);
         expect(track.notes.length).toBeGreaterThan(0);

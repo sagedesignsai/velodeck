@@ -19,12 +19,12 @@ const DAW_TABS: { id: TargetDaw; badge: string; noteFormat: string }[] = [
   {
     id: 'fl_mobile',
     badge: 'Format 1 · MiniSynth & Drum Sequencer',
-    noteFormat: 'Pairs GM/C5 patterns with exact MiniSynth, DirectWave, and GMS stock preset paths.',
+    noteFormat: 'Pairs GM/C5 patterns with suggested MiniSynth, DirectWave, and GMS stock instruments.',
   },
   {
     id: 'garageband',
     badge: 'Format 1 · GM Drum Kit + Alchemy',
-    noteFormat: 'Maps drums to GM standard (36/38/42/46) and routes synths to Alchemy & Steinway Grand.',
+    noteFormat: 'Maps drums to GM standard (36/38/42/46) and suggests Alchemy & Steinway Grand.',
   },
 ];
 
@@ -62,10 +62,10 @@ export function DawTranslationShowcase() {
       <div className="mx-auto max-w-6xl px-6">
         <div className="daw-reveal max-w-2xl">
           <h2 className="font-display text-3xl font-bold tracking-tight text-studio-fg sm:text-4xl">
-            One musical idea, translated for your exact DAW.
+            Finish in VeloDeck. Hand off to a DAW when you want.
           </h2>
           <p className="mt-3 text-base text-studio-muted">
-            Generic MIDI packs drop drums on wrong keys and leave beginners guessing which plugin to load. VeloDeck remaps note layouts and writes a stock-plugin Flight-Deck for your setup.
+            VeloDeck keeps your session in the browser. When you export MIDI, choose an optional destination to apply drum channel, note format, and suggested starting instruments.
           </p>
         </div>
 
@@ -94,7 +94,7 @@ export function DawTranslationShowcase() {
                 {currentTab.badge}
               </span>
               <h3 className="mt-4 font-display text-xl font-semibold text-studio-fg">
-                {config.label} Adapter
+                {config.label} export profile
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-studio-muted">
                 {currentTab.noteFormat}
@@ -126,7 +126,7 @@ export function DawTranslationShowcase() {
                     style={{ backgroundColor: `var(${TRACK_COLOR_MAP[item.key].cssVar})` }}
                   />
                   <span className="text-xs font-semibold text-studio-muted">
-                    {item.role} Stock Instrument
+                    {item.role} Suggested Instrument
                   </span>
                 </div>
                 <div className="mt-3 font-display text-sm font-semibold text-studio-fg">

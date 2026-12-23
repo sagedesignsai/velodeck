@@ -2,10 +2,10 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'VeloDeck — Agentic AI MIDI Studio & DAW Co-Producer',
+    name: 'VeloDeck — AI Browser Music Studio',
     short_name: 'VeloDeck',
     description:
-      'From vibe to DAW-ready MIDI in one flight. Built for FL Studio, FL Studio Mobile, and GarageBand.',
+      'Make, arrange, and shape tracks in your browser. Export MIDI or WAV, with optional DAW handoff help.',
     start_url: '/',
     display: 'standalone',
     background_color: '#12151B',

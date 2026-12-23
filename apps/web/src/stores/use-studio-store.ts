@@ -14,7 +14,6 @@ import {
   type ArrangementClip,
   type PreviewNote,
   type SandboxTrackPreset,
-  type StudioGuideStep,
   type TrackRole,
   type TrackScaleOverride,
   type SynthMacros,
@@ -26,7 +25,6 @@ import {
   type FilterConfig,
   type EnvelopeConfig,
   type TrackEffect,
-  type TargetDaw,
   normalizeTrackSound,
   getSamplerPatchSampleIds,
 } from '@velodeck/shared';
@@ -72,13 +70,11 @@ export interface StudioCheckpoint {
 type StudioEditSnapshot = Pick<
   StudioState,
   | 'title'
-  | 'targetDaw'
   | 'bpm'
   | 'musicalKey'
   | 'scale'
   | 'loopBars'
   | 'tracks'
-  | 'guideSteps'
   | 'activeStyleProfile'
 >;
 
@@ -193,13 +189,11 @@ function withArrangementClips(tracks: SandboxTrackPreset[]): SandboxTrackPreset[
 function captureEditSnapshot(state: StudioState): StudioEditSnapshot {
   return structuredClone({
     title: state.title,
-    targetDaw: state.targetDaw,
     bpm: state.bpm,
     musicalKey: state.musicalKey,
     scale: state.scale,
     loopBars: state.loopBars,
     tracks: state.tracks,
-    guideSteps: state.guideSteps,
     activeStyleProfile: state.activeStyleProfile,
   });
 }
@@ -207,7 +201,6 @@ function captureEditSnapshot(state: StudioState): StudioEditSnapshot {
 export interface StudioState {
   projectId: string;
   title: string;
-  targetDaw: TargetDaw;
   bpm: number;
   musicalKey: string;
   scale: string;
@@ -221,7 +214,6 @@ export interface StudioState {
   selectedTrackId: string;
   selectedClipId: string | null;
   tracks: SandboxTrackPreset[];
-  guideSteps: StudioGuideStep[];
   activeStyleProfile: ActiveStyleProfile | null;
   checkpoints: StudioCheckpoint[];
   canUndo: boolean;
@@ -240,13 +232,11 @@ export interface StudioState {
   hydrateProject: (payload: {
     projectId: string;
     title: string;
-    targetDaw: TargetDaw;
     bpm: number;
     loopBars?: number;
     musicalKey: string;
     scale: string;
     tracks: SandboxTrackPreset[];
-    guideSteps: StudioGuideStep[];
     isSandbox?: boolean;
   }) => void;
   applyVibeStarter: (starterId: string) => void;
@@ -254,7 +244,6 @@ export interface StudioState {
   redo: () => void;
   beginEditHistory: () => void;
   endEditHistory: () => void;
-  setGuideSteps: (steps: StudioGuideStep[]) => void;
   setTracks: (tracks: SandboxTrackPreset[]) => void;
   setActiveStyleProfile: (profile: ActiveStyleProfile | null) => void;
   selectClip: (clipId: string | null) => void;
@@ -300,7 +289,6 @@ export interface StudioState {
   commitCapturedNotes: () => number;
   appendNotesToTrack: (trackId: string, notes: PreviewNote[]) => void;
   setLoopBars: (bars: number) => void;
-  setTargetDaw: (daw: TargetDaw) => void;
   setMasterVolume: (vol: number) => void;
   selectTrack: (trackId: string) => void;
   toggleMute: (trackId: string) => void;
@@ -364,7 +352,6 @@ export interface StudioState {
     checkpointLabel?: string,
   ) => void;
   restoreCheckpoint: (checkpointId: string) => void;
-  toggleGuideStep: (stepId: string) => void;
   auditionPad: (trackId: string, midiNote: number, velocity?: number) => void;
   recordPadHit: (
     trackId: string,
@@ -388,6 +375,14 @@ export function subscribePlayhead(listener: (beat: number) => void): () => void 
 
 export function getLiveBeat(): number {
   return liveBeat;
+}
+
+export function getMasterLevels(): { left: number; right: number } {
+  return scheduler.getMasterLevels();
+}
+
+export function getTrackOutputLevel(trackId: string): number {
+  return scheduler.getTrackLevel(trackId);
 }
 
 export const useStudioStore = create<StudioState>((set, get) => {
@@ -487,7 +482,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
   return {
     projectId: DEMO_AMAPIANO_113BPM.id,
     title: DEMO_AMAPIANO_113BPM.title,
-    targetDaw: DEMO_AMAPIANO_113BPM.targetDaw,
     bpm: DEMO_AMAPIANO_113BPM.bpm,
     musicalKey: DEMO_AMAPIANO_113BPM.musicalKey,
     scale: DEMO_AMAPIANO_113BPM.scale,
@@ -501,7 +495,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
     selectedTrackId: initialTracks[0]!.id,
     selectedClipId: initialTracks[0]!.arrangementClips?.[0]?.id ?? null,
     tracks: initialTracks,
-    guideSteps: DEMO_AMAPIANO_113BPM.guideSteps,
     activeStyleProfile: activeStyleProfileFor('amapiano'),
     checkpoints: [],
     canUndo: false,
@@ -544,7 +537,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({
         projectId: payload.projectId,
         title: payload.title,
-        targetDaw: payload.targetDaw,
         bpm: payload.bpm,
         musicalKey: payload.musicalKey,
         scale: payload.scale,
@@ -557,7 +549,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedTrackId: tracks[0]?.id ?? 'trk-drums',
         selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
         tracks,
-        guideSteps: payload.guideSteps,
         activeStyleProfile: null,
         checkpoints: [],
         canUndo: false,
@@ -577,7 +568,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
       recordEdit();
       const previousTracks = get().tracks;
       const tracks = withArrangementClips(structuredClone(starter.tracks));
-      const guideSteps = structuredClone(starter.guideSteps);
       const loopBars = Math.max(4, ...tracks.map((track) => track.bars || 4));
       const checkpoint: StudioCheckpoint = {
         id: crypto.randomUUID(),
@@ -595,7 +585,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
       set((state) => ({
         title: starter.title,
-        targetDaw: starter.targetDaw,
         bpm: starter.bpm,
         musicalKey: starter.musicalKey,
         scale: starter.scale,
@@ -611,7 +600,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedTrackId: tracks[0]?.id ?? 'trk-drums',
         selectedClipId: tracks[0]?.arrangementClips?.[0]?.id ?? null,
         tracks,
-        guideSteps,
         activeStyleProfile: activeStyleProfileFor(starter.styleProfileId),
         checkpoints: [...state.checkpoints, checkpoint],
         isDirty: true,
@@ -647,10 +635,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }
     },
 
-    setGuideSteps: (guideSteps) => {
-      recordEdit();
-      set({ guideSteps, isDirty: true });
-    },
     setTracks: (tracks) => {
       recordEdit();
       const nextTracks = withArrangementClips(tracks);
@@ -1321,12 +1305,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
     },
 
-    setTargetDaw: (targetDaw) => {
-      if (get().targetDaw === targetDaw) return;
-      recordEdit();
-      set({ targetDaw, isDirty: true });
-    },
-
     setMasterVolume: (masterVolume) => {
       scheduler.setMasterVolume(masterVolume);
       set({ masterVolume });
@@ -1772,17 +1750,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const restored = structuredClone(found.tracks);
       scheduler.setTracks(restored);
       set({ tracks: restored, isDirty: true });
-    },
-
-    toggleGuideStep: (stepId) => {
-      if (!get().guideSteps.some((step) => step.id === stepId)) return;
-      recordEdit();
-      set((s) => ({
-        guideSteps: s.guideSteps.map((st) =>
-          st.id === stepId ? { ...st, completed: !st.completed } : st,
-        ),
-        isDirty: s.isSandbox ? true : s.isDirty,
-      }));
     },
 
     auditionPad: (trackId, midiNote, velocity = 108) => {

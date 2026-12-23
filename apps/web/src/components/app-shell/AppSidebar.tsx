@@ -81,7 +81,7 @@ export function AppSidebar() {
               <SidebarMenuButton
                 tooltip="New project"
                 render={<Link href="/projects?new=1" />}
-                className="h-9 gap-2 rounded-md bg-[#b7ef6b] px-2.5 text-[13px] font-semibold text-[#11160f] hover:bg-[#c7f88a] hover:text-[#11160f] active:bg-[#c7f88a] active:text-[#11160f]"
+                className="h-9 gap-2 rounded-md bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
               >
                 <IconPlus className="size-4" stroke={2} />
                 <span className="group-data-[collapsible=icon]:hidden">

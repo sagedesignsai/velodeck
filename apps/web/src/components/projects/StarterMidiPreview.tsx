@@ -3,10 +3,10 @@ import type { VibeStarter } from '@velodeck/shared';
 const TRACK_ORDER = ['drums', 'bass', 'chords', 'melody'] as const;
 
 const TRACK_COLORS: Record<(typeof TRACK_ORDER)[number], string> = {
-  drums: '#b7ef6b',
-  bass: '#f5ad64',
-  chords: '#9e9aff',
-  melody: '#70d9c0',
+  drums: 'var(--track-drums)',
+  bass: 'var(--track-bass)',
+  chords: 'var(--track-chords)',
+  melody: 'var(--track-melody)',
 };
 
 const TRACK_LABELS: Record<(typeof TRACK_ORDER)[number], string> = {

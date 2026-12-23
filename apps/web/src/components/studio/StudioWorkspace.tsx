@@ -4,21 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { UIMessage } from 'ai';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type {
-  DrumKitPatch,
-  PreviewNote,
-  SamplerPatch,
-  SandboxTrackPreset,
-  StudioGuideStep,
-  SynthPatch,
-  TargetDaw,
-  TrackRole,
-} from '@velodeck/shared';
-import {
-  ArrangementClipSchema,
-  TrackEffectSchema,
-  TrackScaleOverrideSchema,
-} from '@velodeck/shared';
+import type { SandboxTrackPreset, StudioSessionState } from '@velodeck/shared';
 import { useAuth } from '@/hooks/use-auth';
 import { getAuthHeaders } from '@/lib/auth-client';
 import {
@@ -38,8 +24,9 @@ import {
 } from '@velodeck/ui/components/sheet';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { StudioHeader } from './StudioHeader';
-import { StageLensBar, type StudioLens } from './StageLensBar';
+import type { StudioLens } from './StageLensBar';
 import { TrackMixerRail } from './TrackMixerRail';
+import { MobileTrackStrip } from './MobileTrackStrip';
 import { PlaylistCanvas } from './PlaylistCanvas';
 import { RightStudioRack } from './RightStudioRack';
 import { VibeLens } from './VibeLens';
@@ -98,6 +85,7 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   const [lens, setLens] = useState<StudioLens>('arrange');
   const [aiOpen, setAiOpen] = useState(false);
   const [mobileRackOpen, setMobileRackOpen] = useState(false);
+  const [mobileTracksOpen, setMobileTracksOpen] = useState(false);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [contextChip, setContextChip] = useState<string | null>(null);
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
@@ -152,29 +140,12 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           project: {
             id: string;
             title: string;
-            targetDaw: TargetDaw;
             bpm: number;
             loopBars: number;
             musicalKey: string;
             scale: string;
           };
-          artifacts: Array<{
-            id: string;
-            packId: string;
-            trackRole: TrackRole;
-            bars: number;
-            fileName: string;
-            previewNotes: PreviewNote[];
-            synthPatch?: SynthPatch | DrumKitPatch | SamplerPatch | null;
-            dawMappingMeta?: {
-              trackName?: string;
-              volume?: number;
-              arrangementClips?: unknown;
-              effects?: unknown;
-              scaleOverride?: unknown;
-            };
-          }>;
-          guide: { steps: StudioGuideStep[] } | null;
+          studioState: StudioSessionState;
           chatSession: { id: string; activeStreamId: string | null } | null;
           messages: Array<{
             id: string;
@@ -188,62 +159,16 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           throw new Error('The requested project could not be loaded.');
         }
 
-        // Group by latest packId. An empty artifact list is a valid blank project.
-        const latestPackId = data.artifacts[0]?.packId;
-        const latestArtifacts = latestPackId
-          ? data.artifacts.filter((a) => a.packId === latestPackId)
-          : [];
-
-        const loadedTracks: SandboxTrackPreset[] = latestArtifacts.map((a) => {
-          const isSampler =
-            Boolean(
-              a.synthPatch &&
-                'engine' in a.synthPatch &&
-                a.synthPatch.engine === 'sampler',
-            );
-          const isDrum = a.trackRole === 'drums' && !isSampler;
-          const parsedClips = ArrangementClipSchema.array().safeParse(
-            a.dawMappingMeta?.arrangementClips,
-          );
-          const parsedEffects = TrackEffectSchema.array().safeParse(
-            a.dawMappingMeta?.effects,
-          );
-          const parsedScaleOverride = TrackScaleOverrideSchema.safeParse(
-            a.dawMappingMeta?.scaleOverride,
-          );
-          return {
-            id: a.id,
-            name: a.dawMappingMeta?.trackName ?? a.fileName.replace(/\.mid$/i, ''),
-            role: a.trackRole,
-            fileName: a.fileName,
-            bars: a.bars,
-            volume: a.dawMappingMeta?.volume ?? 0.85,
-            muted: false,
-            solo: false,
-            notes: a.previewNotes ?? [],
-            ...(parsedClips.success ? { arrangementClips: parsedClips.data } : {}),
-            ...(parsedEffects.success ? { effects: parsedEffects.data } : {}),
-            ...(parsedScaleOverride.success
-              ? { scaleOverride: parsedScaleOverride.data }
-              : {}),
-            ...(isDrum
-              ? { drumKit: (a.synthPatch as DrumKitPatch) ?? undefined }
-              : isSampler
-                ? { samplerPatch: (a.synthPatch as SamplerPatch) ?? undefined }
-                : { synthPatch: (a.synthPatch as SynthPatch) ?? undefined }),
-          };
-        });
+        const loadedTracks: SandboxTrackPreset[] = data.studioState?.tracks ?? [];
 
         hydrateProject({
           projectId: data.project.id,
           title: data.project.title,
-          targetDaw: data.project.targetDaw,
           bpm: data.project.bpm,
           loopBars: data.project.loopBars,
           musicalKey: data.project.musicalKey,
           scale: data.project.scale,
           tracks: loadedTracks,
-          guideSteps: data.guide?.steps ?? [],
           isSandbox: false,
         });
         setChatSessionId(data.chatSession?.id ?? `velodeck:${data.project.id}`);
@@ -371,7 +296,6 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           },
           body: JSON.stringify({
             title,
-            targetDaw: state.targetDaw,
             bpm: state.bpm,
             loopBars: state.loopBars,
             musicalKey: state.musicalKey,
@@ -391,7 +315,6 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
         },
         body: JSON.stringify({
           title,
-          targetDaw: state.targetDaw,
           bpm: state.bpm,
           loopBars: state.loopBars,
           musicalKey: state.musicalKey,
@@ -403,6 +326,8 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             fileName: t.fileName,
             bars: t.bars,
             volume: t.volume,
+            muted: t.muted,
+            solo: t.solo,
             notes: t.notes,
             arrangementClips: t.arrangementClips,
             synthPatch: t.synthPatch,
@@ -411,7 +336,6 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
             effects: t.effects,
             scaleOverride: t.scaleOverride,
           })),
-          guideSteps: state.guideSteps,
         }),
       });
 
@@ -551,14 +475,15 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-studio-bg text-studio-fg">
       <StudioHeader
+        activeLens={lens}
+        onSelectLens={handleSelectLens}
         isGuest={isGuest}
         isSaving={isSaving}
         isDirty={isDirty}
         onSaveProject={() => void handleSaveProject()}
         onToggleAi={() => setAiOpen((v) => !v)}
+        onOpenRack={() => setMobileRackOpen(true)}
       />
-
-      <StageLensBar activeLens={lens} onSelectLens={handleSelectLens} />
 
       <div className="flex flex-1 overflow-hidden">
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -571,16 +496,22 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           )}
 
           {lens === 'arrange' && (
-            <div className="flex flex-1 overflow-hidden">
-              <TrackMixerRail />
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+              <div className="hidden md:flex">
+                <TrackMixerRail />
+              </div>
+              <MobileTrackStrip onOpenMixer={() => setMobileTracksOpen(true)} />
               <PlaylistCanvas onOpenTrack={handleOpenTrack} />
             </div>
           )}
 
           {lens === 'shape' && (
-            <div className="flex flex-1 overflow-hidden">
-              <TrackMixerRail />
-              <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+              <div className="hidden md:flex">
+                <TrackMixerRail />
+              </div>
+              <MobileTrackStrip onOpenMixer={() => setMobileTracksOpen(true)} />
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <ShapeLens onAskAiEditBars={handleAskAiEditBars} />
               </div>
             </div>
@@ -629,16 +560,33 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
         onToggleEditor={handleToggleEditor}
         aiOpen={aiOpen}
         onToggleAi={() => setAiOpen((v) => !v)}
-        onToggleMobileRack={() => setMobileRackOpen((v) => !v)}
       />
+
+      <div className="md:hidden">
+        <Sheet open={mobileTracksOpen} onOpenChange={setMobileTracksOpen}>
+          <SheetContent
+            side="left"
+            className="w-[260px] max-w-[85vw] border-studio-border bg-studio-card p-0"
+          >
+            <SheetHeader className="sr-only">
+              <SheetTitle>Tracks</SheetTitle>
+            </SheetHeader>
+            <TrackMixerRail className="h-full w-full border-r-0 sm:w-full" />
+          </SheetContent>
+        </Sheet>
+      </div>
 
       <div className="lg:hidden">
         <Sheet open={mobileRackOpen} onOpenChange={setMobileRackOpen}>
-          <SheetContent side="right" className="w-[320px] border-studio-border bg-studio-card p-0">
+          <SheetContent
+            side="bottom"
+            className="h-[92dvh] max-h-[92dvh] w-full max-w-none rounded-t-xl border-t border-studio-border bg-studio-card p-0"
+          >
             <SheetHeader className="sr-only">
-              <SheetTitle>Studio Rack &amp; DAW Guide</SheetTitle>
+              <SheetTitle>Studio Rack</SheetTitle>
             </SheetHeader>
             <RightStudioRack
+              isSheet
               isGuest={isGuest}
               onAskAiAboutSound={(trackName) => {
                 setMobileRackOpen(false);
@@ -659,8 +607,8 @@ export function StudioWorkspace({ initialProjectId }: StudioWorkspaceProps = {})
           <DialogHeader className="border-studio-border">
             <DialogTitle>Save &amp; Export Your VeloDeck Session</DialogTitle>
             <DialogDescription className="text-studio-muted">
-              Sign in with BetterAuth to save your sandbox beat to Neon Postgres,
-              unlock 15 monthly AI prompts, and export DAW-ready `.mid` &amp; `.wav` stems.
+              Sign in to save your sandbox beat, unlock 15 monthly AI prompts,
+              and export `.mid` &amp; `.wav` stems.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 border-studio-border">

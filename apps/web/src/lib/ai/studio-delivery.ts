@@ -86,7 +86,6 @@ export async function executeStudioDeliveryCommand(
           },
           body: JSON.stringify({
             title,
-            targetDaw: state.targetDaw,
             bpm: state.bpm,
             loopBars: state.loopBars,
             musicalKey: state.musicalKey,
@@ -111,7 +110,6 @@ export async function executeStudioDeliveryCommand(
         },
         body: JSON.stringify({
           title,
-          targetDaw: state.targetDaw,
           bpm: state.bpm,
           loopBars: state.loopBars,
           musicalKey: state.musicalKey,
@@ -123,6 +121,8 @@ export async function executeStudioDeliveryCommand(
             fileName: track.fileName,
             bars: track.bars,
             volume: track.volume,
+            muted: track.muted,
+            solo: track.solo,
             notes: track.notes,
             arrangementClips: track.arrangementClips,
             synthPatch: track.synthPatch,
@@ -131,7 +131,6 @@ export async function executeStudioDeliveryCommand(
             effects: track.effects,
             scaleOverride: track.scaleOverride,
           })),
-          guideSteps: state.guideSteps,
         }),
       });
       if (!saveRes.ok) {
@@ -178,7 +177,8 @@ export async function executeStudioDeliveryCommand(
 
   try {
     if (command.format === 'midi') {
-      const channel = track.role === 'drums' && state.targetDaw !== 'fl_desktop' ? 9 : 0;
+      const exportProfile = command.exportProfile ?? 'general_midi';
+      const channel = track.role === 'drums' && exportProfile !== 'fl_desktop' ? 9 : 0;
       const midiBlob = encodeMidiFromNotes(
         expandArrangementNotes(track.notes, track.arrangementClips),
         state.bpm,

@@ -4,7 +4,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import {
   BUILT_IN_SAMPLES,
-  getSoundEngine,
   type EnvelopeConfig,
   type FilterConfig,
   type OscillatorConfig,
@@ -37,11 +36,23 @@ import {
   SYNTH_FILTER_DEFAULTS,
 } from './rack-controls';
 
+export type SoundEngineSection = 'source' | 'filter' | 'envelope' | 'all';
+
 interface SoundEnginePanelProps {
   track: SandboxTrackPreset;
   accentVar: string;
   themeKey?: string;
   onBrowse: () => void;
+  section?: SoundEngineSection;
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function rawCutoffForEffective(effectiveCutoff: number, macroCutoff: number): number {
+  const multiplier = 0.25 + macroCutoff * 2.5;
+  return Math.round(clampNumber(effectiveCutoff / multiplier, 40, 18000));
 }
 
 const FILTER_MODES: Array<{ value: FilterConfig['type']; label: string }> = [
@@ -55,18 +66,24 @@ function RackModule({
   meta,
   children,
 }: {
-  title: string;
+  title?: string;
   meta?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-2 rounded-md border border-studio-border bg-studio-elevated p-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
-          {title}
-        </h3>
-        {meta}
-      </div>
+      {(title || meta) && (
+        <div className="flex items-center justify-between gap-2">
+          {title ? (
+            <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+              {title}
+            </h3>
+          ) : (
+            <span />
+          )}
+          {meta}
+        </div>
+      )}
       {children}
     </section>
   );
@@ -77,9 +94,13 @@ export function SoundEnginePanel({
   accentVar,
   themeKey,
   onBrowse,
+  section = 'all',
 }: SoundEnginePanelProps) {
   const [selectedOsc, setSelectedOsc] = useState(0);
   const [selectedPad, setSelectedPad] = useState(0);
+  const showSource = section === 'source' || section === 'all';
+  const showFilter = section === 'filter' || section === 'all';
+  const showEnvelope = section === 'envelope' || section === 'all';
 
   const isPlaying = useStudioStore((state) => state.isPlaying);
   const updateTrackSynthPatch = useStudioStore((state) => state.updateTrackSynthPatch);
@@ -97,7 +118,7 @@ export function SoundEnginePanel({
   } | null>(null);
 
   useEffect(() => {
-    if (!samplerSampleId) {
+    if (!samplerSampleId || !showSource) {
       setWaveform(null);
       return;
     }
@@ -114,7 +135,7 @@ export function SoundEnginePanel({
     return () => {
       cancelled = true;
     };
-  }, [samplerSampleId]);
+  }, [samplerSampleId, showSource]);
 
   const oscillatorCount = track.synthPatch?.oscillators.length ?? 0;
   const padCount = track.drumKit?.pads.length ?? 0;
@@ -267,8 +288,12 @@ export function SoundEnginePanel({
       },
     ];
 
+    const attackScale = Math.max(0.2, 1.5 - patch.macros.punch);
+    const decayScale = 0.35 + patch.macros.decay * 1.4;
+
     return (
       <div className="flex flex-col gap-2.5">
+        {showSource && (
         <RackModule
           title="Oscillators"
           meta={
@@ -357,9 +382,11 @@ export function SoundEnginePanel({
             onEditEnd={() => endEditHistory()}
           />
         </RackModule>
+        )}
 
+        {showFilter && (
         <RackModule
-          title="Filter"
+          title={section === 'filter' ? undefined : 'Filter'}
           meta={
             <div className="grid grid-cols-3 gap-0.5" role="group" aria-label="Filter mode">
               {FILTER_MODES.map((mode) => {
@@ -396,7 +423,17 @@ export function SoundEnginePanel({
             accentVar={accentVar}
             themeKey={themeKey}
             height={72}
-            ariaLabel="Filter response curve"
+            ariaLabel="Filter response curve. Drag to adjust cutoff and resonance."
+            onChange={(next) =>
+              updateTrackSynthPatch(track.id, {
+                filter: {
+                  cutoffHz: rawCutoffForEffective(next.cutoffHz, patch.macros.cutoff),
+                  resonance: next.resonance,
+                } as Partial<FilterConfig>,
+              })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
           />
           <RackKnobBank
             knobs={filterKnobs}
@@ -412,8 +449,10 @@ export function SoundEnginePanel({
             onEditEnd={() => endEditHistory()}
           />
         </RackModule>
+        )}
 
-        <RackModule title="Envelope">
+        {showEnvelope && (
+        <RackModule title={section === 'envelope' ? undefined : 'Envelope'}>
           <RackEnvelopeCurve
             attackMs={resolved.attackSec * 1000}
             decayMs={resolved.decaySec * 1000}
@@ -422,7 +461,25 @@ export function SoundEnginePanel({
             accentVar={accentVar}
             themeKey={themeKey}
             height={68}
-            ariaLabel="Amplitude envelope curve"
+            ariaLabel="Amplitude envelope curve. Drag the handles to adjust attack, decay, sustain, and release."
+            onChange={(next) =>
+              updateTrackSynthPatch(track.id, {
+                envelope: {
+                  attackMs: Math.round(
+                    clampNumber(next.attackMs / attackScale, 1, 4000),
+                  ),
+                  decayMs: Math.round(
+                    clampNumber(next.decayMs / decayScale, 1, 6000),
+                  ),
+                  sustain: next.sustain,
+                  releaseMs: Math.round(
+                    clampNumber(next.releaseMs / decayScale, 5, 8000),
+                  ),
+                } as Partial<EnvelopeConfig>,
+              })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
           />
           <RackKnobBank
             knobs={envelopeKnobs}
@@ -438,6 +495,7 @@ export function SoundEnginePanel({
             onEditEnd={() => endEditHistory()}
           />
         </RackModule>
+        )}
       </div>
     );
   }
@@ -539,27 +597,12 @@ export function SoundEnginePanel({
       },
     ];
 
+    const attackScale = Math.max(0.2, 1.5 - patch.macros.punch);
+    const decayScale = 0.35 + patch.macros.decay * 1.4;
+
     return (
-      <div className="flex flex-col gap-2.5 rounded-lg border border-studio-border bg-gradient-to-b from-studio-elevated via-studio-elevated to-studio-bg p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.28)]">
-        <div className="flex items-center justify-between gap-2 rounded-md border border-studio-border/80 bg-studio-bg/80 px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-block size-1.5 shrink-0 rounded-full shadow-[0_0_8px_var(--primary)]"
-              style={{ backgroundColor: `var(${accentVar})` }}
-            />
-            <span className="truncate text-[10px] font-semibold uppercase tracking-[0.16em] text-studio-fg">
-              {getSoundEngine(patch.soundEngineId ?? 'piano_keys')?.shortName ?? 'Sampler'}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => auditionPad(track.id, 60, 108)}
-            className="shrink-0 rounded border border-studio-border bg-studio-elevated px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-studio-muted transition-colors hover:border-primary/60 hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-          >
-            Audition
-          </button>
-        </div>
+      <div className="flex flex-col gap-2.5">
+        {showSource && (
         <RackModule
           title="Sample"
           meta={
@@ -717,9 +760,11 @@ export function SoundEnginePanel({
             </details>
           )}
         </RackModule>
+        )}
 
+        {showFilter && (
         <RackModule
-          title="Filter"
+          title={section === 'filter' ? undefined : 'Filter'}
           meta={
             <div className="grid grid-cols-3 gap-0.5" role="group" aria-label="Filter mode">
               {FILTER_MODES.map((mode) => {
@@ -756,7 +801,17 @@ export function SoundEnginePanel({
             accentVar={accentVar}
             themeKey={themeKey}
             height={72}
-            ariaLabel="Sampler filter response curve"
+            ariaLabel="Sampler filter response curve. Drag to adjust cutoff and resonance."
+            onChange={(next) =>
+              updateTrackSamplerPatch(track.id, {
+                filter: {
+                  cutoffHz: rawCutoffForEffective(next.cutoffHz, patch.macros.cutoff),
+                  resonance: next.resonance,
+                } as Partial<FilterConfig>,
+              })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
           />
           <RackKnobBank
             knobs={filterKnobs}
@@ -772,8 +827,10 @@ export function SoundEnginePanel({
             onEditEnd={() => endEditHistory()}
           />
         </RackModule>
+        )}
 
-        <RackModule title="Envelope">
+        {showEnvelope && (
+        <RackModule title={section === 'envelope' ? undefined : 'Envelope'}>
           <RackEnvelopeCurve
             attackMs={resolved.attackSec * 1000}
             decayMs={resolved.decaySec * 1000}
@@ -782,7 +839,25 @@ export function SoundEnginePanel({
             accentVar={accentVar}
             themeKey={themeKey}
             height={68}
-            ariaLabel="Sampler amplitude envelope curve"
+            ariaLabel="Sampler amplitude envelope curve. Drag the handles to adjust attack, decay, sustain, and release."
+            onChange={(next) =>
+              updateTrackSamplerPatch(track.id, {
+                envelope: {
+                  attackMs: Math.round(
+                    clampNumber(next.attackMs / attackScale, 1, 4000),
+                  ),
+                  decayMs: Math.round(
+                    clampNumber(next.decayMs / decayScale, 1, 6000),
+                  ),
+                  sustain: next.sustain,
+                  releaseMs: Math.round(
+                    clampNumber(next.releaseMs / decayScale, 5, 8000),
+                  ),
+                } as Partial<EnvelopeConfig>,
+              })
+            }
+            onEditStart={() => beginEditHistory()}
+            onEditEnd={() => endEditHistory()}
           />
           <RackKnobBank
             knobs={envelopeKnobs}
@@ -798,11 +873,13 @@ export function SoundEnginePanel({
             onEditEnd={() => endEditHistory()}
           />
         </RackModule>
+        )}
       </div>
     );
   }
 
   if (track.drumKit) {
+    if (!showSource) return null;
     const kit = track.drumKit;
     const pads = kit.pads;
     const safePadIndex = Math.max(0, Math.min(selectedPad, pads.length - 1));
@@ -917,6 +994,8 @@ export function SoundEnginePanel({
       </div>
     );
   }
+
+  if (!showSource) return null;
 
   return (
     <section className="flex flex-col items-center gap-2 rounded-md border border-dashed border-studio-border px-3 py-6 text-center">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock3,
@@ -17,16 +17,30 @@ import {
   encodeWavFromAudioBuffer,
   renderTrackOffline,
 } from '@velodeck/audio-engine';
-import { dawMappings, type SandboxTrackPreset, type StudioGuideStep } from '@velodeck/shared';
+import {
+  buildHandoffGuideSteps,
+  dawMappings,
+  type SandboxTrackPreset,
+  type StudioGuideStep,
+  type TargetDaw,
+} from '@velodeck/shared';
 import {
   formatMissingSamplesError,
   preloadTrackSamples,
 } from '@/lib/sampler-samples';
+import { getAuthHeaders } from '@/lib/auth-client';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
 import { Checkbox } from '@velodeck/ui/components/checkbox';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@velodeck/ui/components/select';
 import { cn } from '@velodeck/ui/lib/utils';
-import { getAuthHeaders } from '@/lib/auth-client';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { TRACK_COLOR_MAP } from './track-colors';
 
@@ -35,6 +49,13 @@ interface DeliverLensProps {
   onRequestExportUpgrade: () => void;
   onSaveProject: () => void;
 }
+
+const EXPORT_PROFILES: { id: TargetDaw; label: string }[] = [
+  { id: 'general_midi', label: dawMappings.general_midi.label },
+  { id: 'fl_desktop', label: dawMappings.fl_desktop.label },
+  { id: 'fl_mobile', label: dawMappings.fl_mobile.label },
+  { id: 'garageband', label: dawMappings.garageband.label },
+];
 
 function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -52,6 +73,11 @@ export function DeliverLens({
 }: DeliverLensProps) {
   const [renderingTrackId, setRenderingTrackId] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportProfile, setExportProfile] = useState<TargetDaw>('general_midi');
+  const [guideSteps, setGuideSteps] = useState<StudioGuideStep[]>([]);
+  const [guideProfile, setGuideProfile] = useState<TargetDaw | null>(null);
+  const [guideLoading, setGuideLoading] = useState(false);
+  const [guideError, setGuideError] = useState<string | null>(null);
 
   const tracks = useStudioStore((s) => s.tracks);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
@@ -60,28 +86,57 @@ export function DeliverLens({
   const loopBars = useStudioStore((s) => s.loopBars);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
-  const targetDaw = useStudioStore((s) => s.targetDaw);
   const projectId = useStudioStore((s) => s.projectId);
   const isSandbox = useStudioStore((s) => s.isSandbox);
-  const guideSteps = useStudioStore((s) => s.guideSteps);
   const checkpoints = useStudioStore((s) => s.checkpoints);
-  const toggleGuideStep = useStudioStore((s) => s.toggleGuideStep);
   const restoreCheckpoint = useStudioStore((s) => s.restoreCheckpoint);
 
-  const completedSteps = guideSteps.filter((step) => step.completed).length;
+  useEffect(() => {
+    if (isGuest || isSandbox || !projectId) return;
+    let cancelled = false;
+    void fetch(`/api/projects/${projectId}/guide`, {
+      headers: { ...getAuthHeaders() },
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          guide: { profile?: TargetDaw | null; steps?: StudioGuideStep[] } | null;
+        };
+      })
+      .then((data) => {
+        if (cancelled || !data?.guide) return;
+        setGuideSteps(data.guide.steps ?? []);
+        setGuideProfile(data.guide.profile ?? null);
+      })
+      .catch(() => {
+        // A missing guide is normal. The panel stays ready to generate one.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isGuest, isSandbox, projectId]);
+
+  const visibleGuideSteps =
+    guideProfile === null || guideProfile === exportProfile ? guideSteps : [];
+  const completedSteps = visibleGuideSteps.filter((step) => step.completed).length;
   const guideProgress =
-    guideSteps.length > 0 ? Math.round((completedSteps / guideSteps.length) * 100) : 0;
+    visibleGuideSteps.length > 0
+      ? Math.round((completedSteps / visibleGuideSteps.length) * 100)
+      : 0;
+
+  function midiChannel(track: SandboxTrackPreset) {
+    return track.role === 'drums' && exportProfile !== 'fl_desktop' ? 9 : 0;
+  }
 
   function exportMidiForTrack(track: SandboxTrackPreset) {
     if (isGuest) {
       onRequestExportUpgrade();
       return;
     }
-    const channel = track.role === 'drums' && targetDaw !== 'fl_desktop' ? 9 : 0;
     const midiBlob = encodeMidiFromNotes(
       expandArrangementNotes(track.notes, track.arrangementClips),
       bpm,
-      channel,
+      midiChannel(track),
     );
     downloadBlob(midiBlob, track.fileName);
   }
@@ -93,11 +148,10 @@ export function DeliverLens({
       return;
     }
     for (const track of tracks) {
-      const channel = track.role === 'drums' && targetDaw !== 'fl_desktop' ? 9 : 0;
       const midiBlob = encodeMidiFromNotes(
         expandArrangementNotes(track.notes, track.arrangementClips),
         bpm,
-        channel,
+        midiChannel(track),
       );
       downloadBlob(midiBlob, track.fileName);
     }
@@ -124,9 +178,51 @@ export function DeliverLens({
     }
   }
 
+  async function handleGenerateGuide() {
+    if (tracks.length === 0) return;
+    setGuideLoading(true);
+    setGuideError(null);
+    const descriptors = tracks.map((track) => ({
+      id: track.id,
+      name: track.name,
+      role: track.role,
+      fileName: track.fileName,
+      bars: track.bars,
+    }));
+    try {
+      if (!isGuest && !isSandbox) {
+        const res = await fetch(`/api/projects/${projectId}/guide`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAuthHeaders(),
+          },
+          body: JSON.stringify({ profile: exportProfile, tracks: descriptors }),
+        });
+        if (!res.ok) throw new Error('Guide generation failed');
+        const data = (await res.json()) as {
+          guide: { profile: TargetDaw | null; steps: StudioGuideStep[] };
+        };
+        setGuideSteps(data.guide.steps ?? []);
+        setGuideProfile(data.guide.profile ?? exportProfile);
+      } else {
+        setGuideSteps(buildHandoffGuideSteps(exportProfile, descriptors));
+        setGuideProfile(exportProfile);
+      }
+    } catch {
+      setGuideError('The handoff guide could not be generated. Try again.');
+    } finally {
+      setGuideLoading(false);
+    }
+  }
+
   async function handleToggleStep(step: StudioGuideStep) {
     const nextCompleted = !step.completed;
-    toggleGuideStep(step.id);
+    setGuideSteps((current) =>
+      current.map((item) =>
+        item.id === step.id ? { ...item, completed: nextCompleted } : item,
+      ),
+    );
     if (!isSandbox && !isGuest) {
       await fetch(`/api/projects/${projectId}/guide`, {
         method: 'PATCH',
@@ -151,18 +247,19 @@ export function DeliverLens({
                   className="border-primary/30 bg-primary/10 text-primary"
                 >
                   <Package className="size-3" />
-                  Deliver
+                  Export
                 </Badge>
                 <span className="text-[11px] text-studio-muted">
-                  Stems, guide, and handoff
+                  Stems, audio, and optional handoff
                 </span>
               </div>
               <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-studio-fg sm:text-3xl">
-                Ready for your DAW.
+                Take your track with you.
               </h1>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-studio-muted">
-                Export clean MIDI stems and 48 kHz audio, follow the DAW-specific
-                guide, and restore checkpoints before handoff.
+                Save the session, download MIDI or WAV stems, and restore checkpoints.
+                If you will finish in a DAW, choose a destination below and generate help
+                only when you need it.
               </p>
             </div>
 
@@ -185,9 +282,6 @@ export function DeliverLens({
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2">
-            <Badge variant="secondary" className="text-[11px]">
-              {dawMappings[targetDaw].label}
-            </Badge>
             <Badge variant="secondary" className="font-mono text-[11px]">
               {bpm} BPM
             </Badge>
@@ -195,7 +289,7 @@ export function DeliverLens({
               {musicalKey} {scale}
             </Badge>
             <Badge variant="secondary" className="text-[11px]">
-              {tracks.length} stems
+              {tracks.length} tracks
             </Badge>
           </div>
         </section>
@@ -210,10 +304,10 @@ export function DeliverLens({
             <div className="flex items-center justify-between gap-3 border-b border-studio-border px-4 py-3">
               <div>
                 <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">
-                  Stem pack
+                  Tracks
                 </h2>
                 <p className="mt-0.5 text-[11px] text-studio-muted">
-                  Select a stem to keep its sound controls in sync.
+                  MIDI export uses the destination selected in the handoff panel.
                 </p>
               </div>
               <span className="font-mono text-[11px] text-studio-muted">
@@ -304,7 +398,7 @@ export function DeliverLens({
               {tracks.length === 0 && (
                 <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center">
                   <Package className="size-5 text-studio-muted" />
-                  <p className="text-sm font-medium text-studio-fg">No stems yet</p>
+                  <p className="text-sm font-medium text-studio-fg">No tracks yet</p>
                   <p className="max-w-sm text-xs text-studio-muted">
                     Generate a part with the Co-Producer or load a vibe starter, then
                     return here to export.
@@ -315,67 +409,6 @@ export function DeliverLens({
           </section>
 
           <div className="flex flex-col gap-4">
-            <section className="rounded-md border border-studio-border bg-studio-card p-4">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">
-                  DAW guide
-                </h2>
-                <span className="font-mono text-[11px] text-studio-muted">
-                  {completedSteps}/{guideSteps.length} done
-                </span>
-              </div>
-              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-studio-elevated">
-                <div
-                  className="h-full rounded-full bg-primary transition-[width]"
-                  style={{ width: `${guideProgress}%` }}
-                />
-              </div>
-
-              <div className="mt-3 flex flex-col gap-2.5">
-                {guideSteps.map((step) => {
-                  const color = TRACK_COLOR_MAP[step.trackRole];
-                  return (
-                    <div
-                      key={step.id}
-                      className="flex flex-col gap-1.5 rounded-md border border-studio-border bg-studio-elevated/60 p-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Checkbox
-                            checked={step.completed}
-                            onCheckedChange={() => void handleToggleStep(step)}
-                          />
-                          <span className="text-xs font-semibold text-studio-fg">
-                            {step.stockPlugin}
-                          </span>
-                        </div>
-                        <Badge
-                          variant="outline"
-                          className={cn('text-[10px]', color.badgeClass)}
-                        >
-                          {step.trackRole}
-                        </Badge>
-                      </div>
-                      <p className="font-mono text-[11px] text-studio-muted">
-                        {step.presetPath}
-                      </p>
-                      <p className="text-xs leading-5 text-studio-fg/90">
-                        {step.placementInstruction}
-                      </p>
-                      <p className="text-[11px] leading-4 text-primary">
-                        Tip: {step.mixTip}
-                      </p>
-                    </div>
-                  );
-                })}
-                {guideSteps.length === 0 && (
-                  <p className="text-xs text-studio-muted">
-                    Ask the Co-Producer for a DAW guide to populate this checklist.
-                  </p>
-                )}
-              </div>
-            </section>
-
             <section className="rounded-md border border-studio-border bg-studio-card p-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">
@@ -399,7 +432,7 @@ export function DeliverLens({
                           hour: '2-digit',
                           minute: '2-digit',
                         })}{' '}
-                        · {checkpoint.tracks.length} stems
+                        · {checkpoint.tracks.length} tracks
                       </p>
                     </div>
                     <Button
@@ -421,6 +454,134 @@ export function DeliverLens({
                   </div>
                 )}
               </div>
+            </section>
+
+            <section className="rounded-md border border-studio-border bg-studio-card p-4">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                  Take it to a DAW
+                </h2>
+                <Package className="size-4 text-studio-muted" />
+              </div>
+              <p className="mt-2 text-[11px] leading-5 text-studio-muted">
+                Optional. Choose a destination for MIDI formatting and drum channel rules.
+                A handoff guide is generated only when you ask.
+              </p>
+
+              <Select
+                value={exportProfile}
+                onValueChange={(value) => {
+                  if (value) setExportProfile(value as TargetDaw);
+                }}
+              >
+                <SelectTrigger
+                  aria-label="Export destination"
+                  className="mt-3 h-9 w-full border-studio-border bg-studio-bg text-xs"
+                >
+                  <SelectValue>{dawMappings[exportProfile].label}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {EXPORT_PROFILES.map((profile) => (
+                      <SelectItem
+                        key={profile.id}
+                        value={profile.id}
+                        className="text-xs"
+                      >
+                        {profile.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+
+              <p className="mt-2 text-[11px] leading-5 text-studio-muted">
+                {exportProfile === 'fl_desktop'
+                  ? 'Drums stay on channel 1 with C5 note names for FL Studio desktop.'
+                  : exportProfile === 'general_midi'
+                    ? 'General MIDI uses drums on channel 10 and standard GM note names.'
+                    : `Drums export on channel 10 for ${dawMappings[exportProfile].label}.`}
+              </p>
+
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-3 w-full gap-1.5 border-studio-border bg-studio-elevated text-xs"
+                onClick={() => void handleGenerateGuide()}
+                disabled={guideLoading || tracks.length === 0}
+              >
+                <Sparkles className="size-3.5 text-primary" />
+                {guideLoading
+                  ? 'Generating...'
+                  : guideSteps.length > 0 && guideProfile === exportProfile
+                    ? 'Regenerate DAW guide'
+                    : 'Generate DAW guide'}
+              </Button>
+              {guideError && (
+                <p role="alert" className="mt-2 text-[11px] text-destructive">
+                  {guideError}
+                </p>
+              )}
+
+              {visibleGuideSteps.length > 0 ? (
+                <div className="mt-3 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-studio-muted">
+                    <span>
+                      {guideProfile === null ? 'Saved handoff guide' : 'Handoff guide'}
+                    </span>
+                    <span className="font-mono">
+                      {completedSteps}/{visibleGuideSteps.length} done
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-studio-elevated">
+                    <div
+                      className="h-full rounded-full bg-primary transition-[width]"
+                      style={{ width: `${guideProgress}%` }}
+                    />
+                  </div>
+                  {visibleGuideSteps.map((step) => {
+                    const color = TRACK_COLOR_MAP[step.trackRole];
+                    return (
+                      <div
+                        key={step.id}
+                        className="flex flex-col gap-1.5 rounded-md border border-studio-border bg-studio-elevated/60 p-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Checkbox
+                              checked={step.completed}
+                              onCheckedChange={() => void handleToggleStep(step)}
+                            />
+                            <span className="text-xs font-semibold text-studio-fg">
+                              {step.stockPlugin}
+                            </span>
+                          </div>
+                          <Badge
+                            variant="outline"
+                            className={cn('text-[10px]', color.badgeClass)}
+                          >
+                            {step.trackRole}
+                          </Badge>
+                        </div>
+                        <p className="font-mono text-[11px] text-studio-muted">
+                          {step.presetPath}
+                        </p>
+                        <p className="text-xs leading-5 text-studio-fg/90">
+                          {step.placementInstruction}
+                        </p>
+                        <p className="text-[11px] leading-4 text-primary">
+                          Tip: {step.mixTip}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-3 text-[11px] leading-5 text-studio-muted">
+                  No guide yet. Generate one when you want help importing into{' '}
+                  {dawMappings[exportProfile].label}.
+                </p>
+              )}
             </section>
 
             {isGuest && (

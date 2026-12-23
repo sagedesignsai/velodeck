@@ -10,6 +10,11 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { ProjectContextSchema } from '@velodeck/shared';
 import { StudioSnapshotSchema } from '@velodeck/shared';
+import {
+  getProviderIdFromModelId,
+  isModelProviderConfigured,
+  type ProviderModelId,
+} from '@velodeck/ai-services';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
 import { chatSessions, chatStreams, projects } from '@/db/schema';
@@ -40,6 +45,7 @@ const ChatRequestSchema = z.object({
   projectContext: ProjectContextSchema,
   studioSnapshot: StudioSnapshotSchema.optional(),
   guestMessageCount: z.number().int().min(0).optional(),
+  modelId: z.string().trim().min(1).max(160).optional(),
   trigger: z.enum(['submit-message', 'regenerate-message']).optional(),
   messageId: z.string().optional(),
 });
@@ -118,9 +124,36 @@ export async function POST(req: Request) {
     projectContext: requestedProjectContext,
     studioSnapshot,
     guestMessageCount = 0,
+    modelId: requestedModelId,
     trigger = 'submit-message',
     messageId,
   } = parsed.data;
+  let selectedModelId: ProviderModelId | undefined;
+  if (requestedModelId) {
+    if (!getProviderIdFromModelId(requestedModelId)) {
+      return Response.json(
+        {
+          error: 'The selected AI model is not supported.',
+          code: 'invalid_model',
+          retryable: false,
+          requestId,
+        },
+        { status: 400 },
+      );
+    }
+    if (!isModelProviderConfigured(requestedModelId)) {
+      return Response.json(
+        {
+          error: 'The selected AI provider is not configured on this server.',
+          code: 'provider_not_configured',
+          retryable: false,
+          requestId,
+        },
+        { status: 400 },
+      );
+    }
+    selectedModelId = requestedModelId as ProviderModelId;
+  }
   const isGuest = !session;
   const guestTurnsUsed = isGuest
     ? Math.max(guestMessageCount, readGuestTurnCount(req.headers.get('cookie')))
@@ -150,7 +183,6 @@ export async function POST(req: Request) {
       const [ownedProject] = await db
         .select({
           id: projects.id,
-          targetDaw: projects.targetDaw,
           bpm: projects.bpm,
           musicalKey: projects.musicalKey,
           scale: projects.scale,
@@ -354,6 +386,7 @@ export async function POST(req: Request) {
     const agent = createProducerAgent({
       projectContext,
       toolsContext: localToolsCtx,
+      modelId: selectedModelId,
     });
     const modelMessages = await convertToModelMessages(originalMessages);
     streamAbortController = new AbortController();

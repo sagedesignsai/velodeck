@@ -1,20 +1,44 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { TargetDaw } from '@velodeck/shared';
 import { getAuthHeaders } from '@/lib/auth-client';
 import { useAuth } from './use-auth';
 
 export interface ProjectSummary {
   id: string;
   title: string;
-  targetDaw: TargetDaw;
   bpm: number;
   loopBars: number;
   musicalKey: string;
   scale: string;
   timeSignature: string;
   updatedAt: string;
+}
+
+export interface CreateProjectInput {
+  title: string;
+  bpm: number;
+  musicalKey: string;
+  scale: string;
+  starterId?: string;
+}
+
+export interface CreateProjectResult {
+  project: ProjectSummary | null;
+  error: string | null;
+}
+
+const LOAD_ERROR = 'Could not load your sessions. Check your connection and try again.';
+const CREATE_ERROR = 'Could not create the project. Check your connection and try again.';
+const DELETE_ERROR = 'Could not delete the project. Check your connection and try again.';
+
+async function readError(res: Response): Promise<string | null> {
+  try {
+    const data = (await res.json()) as { error?: unknown };
+    return typeof data.error === 'string' && data.error.trim() ? data.error : null;
+  } catch {
+    return null;
+  }
 }
 
 export function useProjects() {
@@ -26,6 +50,7 @@ export function useProjects() {
   const fetchProjects = useCallback(async () => {
     if (!isAuthenticated) {
       setProjects([]);
+      setError(null);
       return;
     }
     setLoading(true);
@@ -35,12 +60,12 @@ export function useProjects() {
         headers: { ...getAuthHeaders() },
       });
       if (!res.ok) {
-        throw new Error('Failed to load projects');
+        throw new Error((await readError(res)) ?? LOAD_ERROR);
       }
       const data = (await res.json()) as { projects: ProjectSummary[] };
       setProjects(data.projects ?? []);
     } catch (err) {
-      setError((err as Error).message);
+      setError(err instanceof Error && err.message ? err.message : LOAD_ERROR);
     } finally {
       setLoading(false);
     }
@@ -52,36 +77,50 @@ export function useProjects() {
     }
   }, [authPending, fetchProjects]);
 
-  async function createProject(input: {
-    title: string;
-    targetDaw: TargetDaw;
-    bpm: number;
-    musicalKey: string;
-    scale: string;
-    starterId?: string;
-  }): Promise<ProjectSummary | null> {
-    const res = await fetch('/api/projects', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
-      body: JSON.stringify(input),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { project: ProjectSummary };
-    setProjects((prev) => [data.project, ...prev]);
-    return data.project;
+  async function createProject(
+    input: CreateProjectInput,
+  ): Promise<CreateProjectResult> {
+    setError(null);
+    try {
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) {
+        const message = (await readError(res)) ?? CREATE_ERROR;
+        setError(message);
+        return { project: null, error: message };
+      }
+      const data = (await res.json()) as { project: ProjectSummary };
+      setProjects((prev) => [data.project, ...prev]);
+      return { project: data.project, error: null };
+    } catch {
+      setError(CREATE_ERROR);
+      return { project: null, error: CREATE_ERROR };
+    }
   }
 
   async function deleteProject(id: string): Promise<boolean> {
-    const res = await fetch(`/api/projects/${id}`, {
-      method: 'DELETE',
-      headers: { ...getAuthHeaders() },
-    });
-    if (!res.ok) return false;
-    setProjects((prev) => prev.filter((p) => p.id !== id));
-    return true;
+    setError(null);
+    try {
+      const res = await fetch(`/api/projects/${id}`, {
+        method: 'DELETE',
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok) {
+        setError((await readError(res)) ?? DELETE_ERROR);
+        return false;
+      }
+      setProjects((prev) => prev.filter((p) => p.id !== id));
+      return true;
+    } catch {
+      setError(DELETE_ERROR);
+      return false;
+    }
   }
 
   return {

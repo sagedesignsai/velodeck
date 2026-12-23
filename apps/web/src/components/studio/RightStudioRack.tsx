@@ -1,84 +1,156 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTheme } from 'next-themes';
-import { ChevronRight, Download, Sparkles, Sliders, ListChecks, FileMusic } from 'lucide-react';
+import { ChevronRight, Download, Play, Sparkles, FileMusic } from 'lucide-react';
 import { IconMusic } from '@tabler/icons-react';
 import {
   expandArrangementNotes,
   encodeMidiFromNotes,
   encodeWavFromAudioBuffer,
   renderTrackOffline,
+  resolveEffectivePatch,
 } from '@velodeck/audio-engine';
 import { resolveTrackSound } from '@velodeck/shared';
-import { getAuthHeaders } from '@/lib/auth-client';
+import { RackOutputScope } from '@velodeck/studio-stage';
 import {
   formatMissingSamplesError,
   preloadTrackSamples,
 } from '@/lib/sampler-samples';
 import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
-import { Checkbox } from '@velodeck/ui/components/checkbox';
-import { ScrollArea } from '@velodeck/ui/components/scroll-area';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@velodeck/ui/components/tabs';
 import { cn } from '@velodeck/ui/lib/utils';
-import { useStudioStore } from '@/stores/use-studio-store';
+import {
+  getTrackOutputLevel,
+  useStudioStore,
+} from '@/stores/use-studio-store';
 import { SoundCatalogDialog } from './SoundCatalogDialog';
 import { RackEffectsPanel } from './rack/RackEffectsPanel';
 import { RackTweaksPanel } from './rack/RackTweaksPanel';
 import { SoundEnginePanel } from './rack/SoundEnginePanel';
+import {
+  formatHz,
+  formatMs,
+  formatPercent,
+  MACRO_DEFAULTS,
+} from './rack/rack-controls';
 import { TRACK_COLOR_MAP } from './track-colors';
 
 interface RightStudioRackProps {
   onAskAiAboutSound: (trackName: string) => void;
   onRequestExportUpgrade: () => void;
   isGuest?: boolean;
+  isSheet?: boolean;
 }
 
-const SOUND_SECTIONS = [
-  { id: 'engine', label: 'Engine' },
-  { id: 'fx', label: 'FX' },
-  { id: 'tweaks', label: 'Tweaks' },
-] as const;
+type RackSlotId = 'source' | 'filter' | 'envelope' | 'effects';
 
-type SoundSection = (typeof SOUND_SECTIONS)[number]['id'];
+function RackSlot({
+  title,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className="border-b border-studio-border last:border-b-0">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-studio-elevated/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+      >
+        <ChevronRight
+          className={cn(
+            'size-3.5 shrink-0 text-studio-muted transition-transform',
+            open && 'rotate-90',
+          )}
+          aria-hidden="true"
+        />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-fg">
+          {title}
+        </span>
+        <span className="ml-auto max-w-[58%] truncate font-mono text-[9px] text-studio-muted">
+          {summary}
+        </span>
+      </button>
+      {open && <div className="px-2.5 pb-3 pt-0.5">{children}</div>}
+    </section>
+  );
+}
 
 export function RightStudioRack({
   onAskAiAboutSound,
   onRequestExportUpgrade,
   isGuest = true,
+  isSheet = false,
 }: RightStudioRackProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [renderingWav, setRenderingWav] = useState(false);
   const [soundDialogOpen, setSoundDialogOpen] = useState(false);
-  const [soundSection, setSoundSection] = useState<SoundSection>('engine');
+  const [openSlots, setOpenSlots] = useState<Record<RackSlotId, boolean>>({
+    source: true,
+    filter: true,
+    envelope: true,
+    effects: true,
+  });
+  const [exportError, setExportError] = useState<string | null>(null);
   const { resolvedTheme } = useTheme();
   const themeKey = resolvedTheme ?? 'dark';
 
   const tracks = useStudioStore((s) => s.tracks);
-  const projectId = useStudioStore((s) => s.projectId);
-  const isSandbox = useStudioStore((s) => s.isSandbox);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const bpm = useStudioStore((s) => s.bpm);
   const loopBars = useStudioStore((s) => s.loopBars);
-  const guideSteps = useStudioStore((s) => s.guideSteps);
-  const targetDaw = useStudioStore((s) => s.targetDaw);
-  const toggleGuideStep = useStudioStore((s) => s.toggleGuideStep);
   const sampleLoadWarning = useStudioStore((s) => s.sampleLoadWarning);
+  const toggleMute = useStudioStore((s) => s.toggleMute);
+  const toggleSolo = useStudioStore((s) => s.toggleSolo);
+  const setTrackVolume = useStudioStore((s) => s.setTrackVolume);
+  const auditionPad = useStudioStore((s) => s.auditionPad);
+  const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
+  const endEditHistory = useStudioStore((s) => s.endEditHistory);
 
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
   const color = activeTrack ? TRACK_COLOR_MAP[activeTrack.role] : TRACK_COLOR_MAP.drums;
-  const macros = activeTrack?.synthPatch?.macros ??
+  const macros =
+    activeTrack?.synthPatch?.macros ??
     activeTrack?.drumKit?.macros ??
-    activeTrack?.samplerPatch?.macros ?? {
-      cutoff: 0.65,
-      punch: 0.5,
-      decay: 0.5,
-      drive: 0.2,
-      space: 0.25,
-    };
+    activeTrack?.samplerPatch?.macros ?? { ...MACRO_DEFAULTS };
   const soundIdentity = activeTrack ? resolveTrackSound(activeTrack) : null;
-  const [exportError, setExportError] = useState<string | null>(null);
+
+  const tonePatch = activeTrack?.synthPatch ?? activeTrack?.samplerPatch;
+  const resolvedTone = tonePatch ? resolveEffectivePatch(tonePatch) : null;
+  const filterSource = tonePatch?.filter ?? null;
+  const filterSummary = filterSource
+    ? `${filterSource.type === 'lowpass' ? 'LP' : filterSource.type === 'highpass' ? 'HP' : 'BP'} · ${formatHz(resolvedTone?.effectiveCutoff ?? filterSource.cutoffHz)}`
+    : '';
+  const envelopeSummary = resolvedTone
+    ? `${formatMs(resolvedTone.attackSec * 1000)} → ${formatMs(resolvedTone.releaseSec * 1000)} · ${formatPercent(resolvedTone.sustain)}`
+    : '';
+  const effectCount = activeTrack?.effects?.length ?? 0;
+  const enabledEffectCount =
+    activeTrack?.effects?.filter((effect) => effect.enabled).length ?? 0;
+  const effectsSummary =
+    effectCount === 0 ? 'Empty' : `${enabledEffectCount}/${effectCount} active`;
+
+  function toggleSlot(slot: RackSlotId) {
+    setOpenSlots((current) => ({ ...current, [slot]: !current[slot] }));
+  }
+
+  function handleAudition() {
+    if (!activeTrack) return;
+    if (activeTrack.drumKit) {
+      auditionPad(activeTrack.id, activeTrack.drumKit.pads[0]?.midiNote ?? 36, 108);
+      return;
+    }
+    auditionPad(activeTrack.id, 60, 108);
+  }
 
   function handleExportMidi() {
     if (!activeTrack) return;
@@ -86,7 +158,7 @@ export function RightStudioRack({
       onRequestExportUpgrade();
       return;
     }
-    const channel = activeTrack.role === 'drums' && targetDaw !== 'fl_desktop' ? 9 : 0;
+    const channel = activeTrack.role === 'drums' ? 9 : 0;
     const midiBlob = encodeMidiFromNotes(
       expandArrangementNotes(activeTrack.notes, activeTrack.arrangementClips),
       bpm,
@@ -98,20 +170,6 @@ export function RightStudioRack({
     a.download = activeTrack.fileName;
     a.click();
     URL.revokeObjectURL(url);
-  }
-
-  async function handleToggleStep(stepId: string, nextCompleted: boolean) {
-    toggleGuideStep(stepId);
-    if (!isSandbox && !isGuest) {
-      await fetch(`/api/projects/${projectId}/guide`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAuthHeaders(),
-        },
-        body: JSON.stringify({ stepId, completed: nextCompleted }),
-      });
-    }
   }
 
   async function handleExportWav() {
@@ -141,7 +199,7 @@ export function RightStudioRack({
     }
   }
 
-  if (collapsed) {
+  if (collapsed && !isSheet) {
     return (
       <div className="flex w-9 shrink-0 flex-col items-center border-l border-studio-border bg-studio-card py-2">
         <Button
@@ -161,239 +219,280 @@ export function RightStudioRack({
   return (
     <aside
       aria-label="Studio rack"
-      className="flex w-[310px] shrink-0 flex-col border-l border-studio-border bg-studio-card"
+      className={cn(
+        'flex flex-col border-studio-border bg-studio-card',
+        isSheet ? 'h-full w-full' : 'w-[310px] shrink-0 border-l',
+      )}
     >
-      <div className="flex h-9 items-center justify-between gap-2 border-b border-studio-border px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
-            Studio Rack
-          </span>
-          {activeTrack && (
-            <>
-              <span aria-hidden="true" className="h-3 w-px bg-studio-border" />
-              <span className="truncate text-[11px] font-medium text-studio-fg">
-                {activeTrack.name}
+      <div
+        className={cn(
+          'flex shrink-0 flex-col border-b border-studio-border',
+          isSheet && 'pr-9',
+        )}
+      >
+        <div className="flex items-center gap-2 px-3 pt-2.5">
+          <span
+            aria-hidden="true"
+            className="inline-block size-2 shrink-0 rounded-full"
+            style={{ backgroundColor: `var(${color.cssVar})` }}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-xs font-semibold text-studio-fg">
+                {activeTrack?.name ?? 'No track'}
               </span>
-            </>
+              {activeTrack && (
+                <Badge variant="outline" className={color.badgeClass}>
+                  {soundIdentity?.engineName ?? activeTrack.role}
+                </Badge>
+              )}
+            </div>
+            {soundIdentity && (
+              <p className="truncate text-[9px] text-studio-muted">
+                {soundIdentity.presetName} ·{' '}
+                {soundIdentity.isCustom ? 'Custom' : 'Preset'}
+              </p>
+            )}
+          </div>
+          {!isSheet && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7 shrink-0"
+              onClick={() => setCollapsed(true)}
+              aria-label="Collapse rack"
+              title="Collapse rack"
+            >
+              <ChevronRight className="size-4" />
+            </Button>
           )}
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          onClick={() => setCollapsed(true)}
-          aria-label="Collapse rack"
-          title="Collapse rack"
-        >
-          <ChevronRight className="size-4" />
-        </Button>
+
+        {activeTrack && (
+          <>
+            <div className="flex items-center gap-2 px-3 pt-2">
+              <div className="min-w-0 flex-1">
+                <RackOutputScope
+                  getLevel={() => getTrackOutputLevel(activeTrack.id)}
+                  accentVar={color.cssVar}
+                  themeKey={themeKey}
+                  height={38}
+                  ariaLabel={`${activeTrack.name} output level`}
+                />
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleAudition}
+                  aria-label={`Audition ${activeTrack.name}`}
+                  title="Audition track"
+                  className="grid size-10 place-items-center rounded border border-studio-border bg-studio-bg text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-8"
+                >
+                  <Play className="size-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleMute(activeTrack.id)}
+                  aria-label={`${activeTrack.muted ? 'Unmute' : 'Mute'} ${activeTrack.name}`}
+                  aria-pressed={activeTrack.muted}
+                  title={activeTrack.muted ? 'Unmute' : 'Mute'}
+                  className={cn(
+                    'grid size-10 place-items-center rounded border text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-8',
+                    activeTrack.muted
+                      ? 'border-primary/70 bg-primary/15 text-studio-fg'
+                      : 'border-studio-border bg-studio-bg text-studio-muted hover:text-studio-fg',
+                  )}
+                >
+                  M
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSolo(activeTrack.id)}
+                  aria-label={`${activeTrack.solo ? 'Unsolo' : 'Solo'} ${activeTrack.name}`}
+                  aria-pressed={activeTrack.solo}
+                  title={activeTrack.solo ? 'Unsolo' : 'Solo'}
+                  className={cn(
+                    'grid size-10 place-items-center rounded border text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 lg:size-8',
+                    activeTrack.solo
+                      ? 'border-primary/70 bg-primary/15 text-studio-fg'
+                      : 'border-studio-border bg-studio-bg text-studio-muted hover:text-studio-fg',
+                  )}
+                >
+                  S
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 px-3 py-2">
+              <span className="w-6 shrink-0 text-[9px] font-semibold uppercase tracking-wide text-studio-muted">
+                Vol
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={activeTrack.volume}
+                aria-label={`${activeTrack.name} volume`}
+                onChange={(event) =>
+                  setTrackVolume(activeTrack.id, Number(event.currentTarget.value))
+                }
+                onPointerDown={() => beginEditHistory()}
+                onPointerUp={() => endEditHistory()}
+                onPointerCancel={() => endEditHistory()}
+                onLostPointerCapture={() => endEditHistory()}
+                className="h-4 min-w-0 flex-1 accent-[var(--primary)]"
+              />
+              <span className="w-7 shrink-0 text-right font-mono text-[9px] text-studio-muted">
+                {Math.round(activeTrack.volume * 100)}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-10 shrink-0 gap-1.5 border-studio-border bg-studio-bg px-2 text-[10px] text-studio-fg hover:bg-studio-elevated lg:h-8"
+                onClick={() => setSoundDialogOpen(true)}
+              >
+                <IconMusic className="size-3.5 text-primary" aria-hidden="true" />
+                Browse
+              </Button>
+            </div>
+          </>
+        )}
       </div>
 
-      <Tabs defaultValue="sound" className="flex flex-1 flex-col overflow-hidden">
-        <div className="border-b border-studio-border px-3 py-2">
-          <TabsList className="grid w-full grid-cols-2 bg-studio-bg">
-            <TabsTrigger value="sound" className="gap-1.5 text-xs">
-              <Sliders className="size-3.5" />
-              Sound &amp; FX
-            </TabsTrigger>
-            <TabsTrigger value="guide" className="gap-1.5 text-xs">
-              <ListChecks className="size-3.5" />
-              DAW Guide
-            </TabsTrigger>
-          </TabsList>
-        </div>
+      {activeTrack && (
+        <RackTweaksPanel
+          key={`macros-${activeTrack.id}`}
+          trackId={activeTrack.id}
+          macros={macros}
+          accentVar={color.cssVar}
+          themeKey={themeKey}
+          engineId={soundIdentity?.engineId}
+        />
+      )}
 
-        <TabsContent value="sound" className="flex-1 overflow-y-auto p-3">
-          {activeTrack && (
-            <div className="flex flex-col gap-3">
-                <div className="rounded-md border border-studio-border bg-studio-elevated p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-studio-fg">
-                    {soundIdentity?.presetName ?? activeTrack.name}
-                  </span>
-                  <Badge variant="outline" className={color.badgeClass}>
-                    {soundIdentity?.engineName ?? activeTrack.role}
-                  </Badge>
-                </div>
-                {soundIdentity && (
-                  <p className="mt-1 text-[10px] text-studio-muted">
-                    {soundIdentity.isCustom ? 'Custom sound' : 'Curated preset'} ·{' '}
-                    {soundIdentity.presetId}
-                  </p>
-                )}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {activeTrack ? (
+          <>
+            <RackSlot
+              title="Source"
+              summary={soundIdentity?.presetName ?? soundIdentity?.engineName ?? activeTrack.role}
+              open={openSlots.source}
+              onToggle={() => toggleSlot('source')}
+            >
+              <SoundEnginePanel
+                key={`source-${activeTrack.id}`}
+                track={activeTrack}
+                accentVar={color.cssVar}
+                themeKey={themeKey}
+                section="source"
+                onBrowse={() => setSoundDialogOpen(true)}
+              />
+            </RackSlot>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-3 w-full justify-start gap-2 border-studio-border bg-studio-bg text-xs text-studio-fg hover:bg-studio-card"
-                  onClick={() => setSoundDialogOpen(true)}
+            {tonePatch && (
+              <>
+                <RackSlot
+                  title="Filter"
+                  summary={filterSummary}
+                  open={openSlots.filter}
+                  onToggle={() => toggleSlot('filter')}
                 >
-                  <IconMusic className="size-3.5 text-primary" aria-hidden="true" />
-                  Browse sounds
-                </Button>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <div
-                  role="tablist"
-                  aria-label="Sound and FX sections"
-                  className="grid grid-cols-3 gap-1 rounded-md border border-studio-border bg-studio-bg p-1"
-                >
-                  {SOUND_SECTIONS.map((section) => {
-                    const active = soundSection === section.id;
-                    return (
-                      <button
-                        key={section.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setSoundSection(section.id)}
-                        className={cn(
-                          'rounded px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
-                          active
-                            ? 'bg-studio-elevated text-studio-fg'
-                            : 'text-studio-muted hover:text-studio-fg',
-                        )}
-                      >
-                        {section.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {soundSection === 'engine' && (
-                  <>
-                    <RackTweaksPanel
-                      key={`quick-macros-${activeTrack.id}`}
-                      trackId={activeTrack.id}
-                      macros={macros}
-                      accentVar={color.cssVar}
-                      themeKey={themeKey}
-                      engineId={soundIdentity?.engineId}
-                    />
-                    <SoundEnginePanel
-                      key={`engine-${activeTrack.id}`}
-                      track={activeTrack}
-                      accentVar={color.cssVar}
-                      themeKey={themeKey}
-                      onBrowse={() => setSoundDialogOpen(true)}
-                    />
-                  </>
-                )}
-                {soundSection === 'fx' && (
-                  <RackEffectsPanel
-                    key={`fx-${activeTrack.id}`}
-                    trackId={activeTrack.id}
-                    effects={activeTrack.effects ?? []}
+                  <SoundEnginePanel
+                    key={`filter-${activeTrack.id}`}
+                    track={activeTrack}
                     accentVar={color.cssVar}
                     themeKey={themeKey}
+                    section="filter"
+                    onBrowse={() => setSoundDialogOpen(true)}
                   />
-                )}
-                {soundSection === 'tweaks' && (
-                  <RackTweaksPanel
-                    key={`tweaks-${activeTrack.id}`}
-                    trackId={activeTrack.id}
-                    macros={macros}
+                </RackSlot>
+
+                <RackSlot
+                  title="Envelope"
+                  summary={envelopeSummary}
+                  open={openSlots.envelope}
+                  onToggle={() => toggleSlot('envelope')}
+                >
+                  <SoundEnginePanel
+                    key={`envelope-${activeTrack.id}`}
+                    track={activeTrack}
                     accentVar={color.cssVar}
                     themeKey={themeKey}
-                    engineId={soundIdentity?.engineId}
+                    section="envelope"
+                    onBrowse={() => setSoundDialogOpen(true)}
                   />
-                )}
-              </div>
+                </RackSlot>
+              </>
+            )}
 
-              <div className="flex flex-col gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full gap-1.5 border-studio-border bg-studio-elevated text-xs"
-                  onClick={() => onAskAiAboutSound(activeTrack.name)}
-                  title={`Ask the Co-Producer about ${activeTrack.name}`}
-                >
-                  <Sparkles className="size-3.5 text-primary" />
-                  Describe Sound Change
-                </Button>
+            <RackSlot
+              title="Effects"
+              summary={effectsSummary}
+              open={openSlots.effects}
+              onToggle={() => toggleSlot('effects')}
+            >
+              <RackEffectsPanel
+                key={`fx-${activeTrack.id}`}
+                trackId={activeTrack.id}
+                effects={activeTrack.effects ?? []}
+                accentVar={color.cssVar}
+                themeKey={themeKey}
+              />
+            </RackSlot>
 
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="w-full gap-1.5 border-studio-border bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated"
-                  onClick={handleExportMidi}
-                  title={`Export ${activeTrack.name} MIDI stem`}
-                >
-                  <FileMusic className="size-3.5 text-track-drums" />
-                  Export MIDI Stem (.mid)
-                </Button>
+            <div className="flex flex-col gap-2 border-t border-studio-border p-3">
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full gap-1.5 border-studio-border bg-studio-elevated text-xs"
+                onClick={() => onAskAiAboutSound(activeTrack.name)}
+                title={`Ask the Co-Producer about ${activeTrack.name}`}
+              >
+                <Sparkles className="size-3.5 text-primary" />
+                Describe Sound Change
+              </Button>
 
-                <Button
-                  size="sm"
-                  disabled={renderingWav}
-                  className="w-full gap-1.5 bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated border border-studio-border"
-                  onClick={handleExportWav}
-                  title={`Export ${activeTrack.name} WAV stem`}
-                >
-                  <Download className="size-3.5 text-primary" />
-                  {renderingWav ? 'Rendering 48kHz WAV...' : 'Export Audio Stem (.wav)'}
-                </Button>
-                {exportError && (
-                  <p role="alert" className="text-[10px] leading-relaxed text-destructive">
-                    {exportError}
-                  </p>
-                )}
-                {sampleLoadWarning && (
-                  <p role="status" className="text-[10px] leading-relaxed text-amber-400">
-                    {sampleLoadWarning}
-                  </p>
-                )}
-              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full gap-1.5 border-studio-border bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated"
+                onClick={handleExportMidi}
+                title={`Export ${activeTrack.name} MIDI stem`}
+              >
+                <FileMusic className="size-3.5 text-track-drums" />
+                Export MIDI Stem (.mid)
+              </Button>
+
+              <Button
+                size="sm"
+                disabled={renderingWav}
+                className="w-full gap-1.5 border border-studio-border bg-studio-bg text-xs text-studio-fg hover:bg-studio-elevated"
+                onClick={handleExportWav}
+                title={`Export ${activeTrack.name} WAV stem`}
+              >
+                <Download className="size-3.5 text-primary" />
+                {renderingWav ? 'Rendering 48kHz WAV...' : 'Export Audio Stem (.wav)'}
+              </Button>
+              {exportError && (
+                <p role="alert" className="text-[10px] leading-relaxed text-destructive">
+                  {exportError}
+                </p>
+              )}
+              {sampleLoadWarning && (
+                <p role="status" className="text-[10px] leading-relaxed text-amber-400">
+                  {sampleLoadWarning}
+                </p>
+              )}
             </div>
-          )}
-        </TabsContent>
+          </>
+        ) : (
+          <p className="px-3 py-6 text-center text-[11px] text-studio-muted">
+            Select a track to edit its sound.
+          </p>
+        )}
+      </div>
 
-        <TabsContent value="guide" className="flex-1 overflow-hidden">
-          <ScrollArea className="h-full p-3">
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between text-[11px] text-studio-muted">
-                <span>Target: {targetDaw.replace('_', ' ').toUpperCase()}</span>
-                <span>
-                  {guideSteps.filter((s) => s.completed).length}/{guideSteps.length} done
-                </span>
-              </div>
-
-              {guideSteps.map((step) => {
-                const c = TRACK_COLOR_MAP[step.trackRole];
-                return (
-                  <div
-                    key={step.id}
-                    className="flex flex-col gap-1.5 rounded-md border border-studio-border bg-studio-elevated p-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Checkbox
-                          checked={step.completed}
-                          onCheckedChange={() =>
-                            void handleToggleStep(step.id, !step.completed)
-                          }
-                        />
-                        <span className="text-xs font-semibold text-studio-fg">
-                          {step.stockPlugin}
-                        </span>
-                      </div>
-                      <Badge variant="outline" className={c.badgeClass}>
-                        {step.trackRole}
-                      </Badge>
-                    </div>
-                    <p className="text-[11px] font-mono text-studio-muted">
-                      {step.presetPath}
-                    </p>
-                    <p className="text-xs text-studio-fg/90">{step.placementInstruction}</p>
-                    <p className="text-[11px] text-primary">Tip: {step.mixTip}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-      </Tabs>
       {activeTrack && (
         <SoundCatalogDialog
           open={soundDialogOpen}

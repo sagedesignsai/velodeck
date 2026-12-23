@@ -83,7 +83,7 @@ This document describes the completed state of that boundary and what remains.
 
 ### Phase 5 — Project settings and transport
 
-- `set_project_settings` sets tempo, key, scale, loop length, title, and target DAW as
+- `set_project_settings` sets tempo, key, scale, loop length, and title as
   explicit idempotent values; the executor verifies each applied value.
 - `control_transport` plays, stops, or seeks explicitly (no toggle-only commands).
 - The chat route (`apps/web/src/lib/ai/project-context.ts`) resolves the agent's project
@@ -102,9 +102,9 @@ This document describes the completed state of that boundary and what remains.
 
 ### Existing non-Studio toolset (unchanged)
 
-MIDI generation with in-tool persistence, research, SFX/speech, guide persistence,
-and memory tools remain as previously implemented. The nonfunctional DAW folder
-injection tool stays removed.
+MIDI generation with in-tool persistence, research, SFX/speech, and memory tools
+remain as previously implemented. DAW handoff guides are now optional export help,
+not a project tool. The nonfunctional DAW folder injection tool stays removed.
 
 ## What is not complete
 

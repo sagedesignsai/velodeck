@@ -6,11 +6,11 @@ license: Proprietary
 
 # DAW guidance
 
-Give steps for the active target DAW, using the canonical mapping returned by VeloDeck tools rather than guessing menu names.
+Give steps for the export destination the user chooses. Do not assume the project has a target DAW. Ask if the destination is unclear, and use research tools rather than guessing menu names.
 
 ## Workflow
 
-1. Check the active target DAW in the project context or with `lock_project_parameters`.
+1. Use the destination the user named or selected for export. If none is named, ask which DAW they use or give general advice.
 2. Prefer stock instruments and built-in effects when they accomplish the goal; mention a third-party plugin only when the user asks about one.
 3. Give the shortest ordered set of steps that gets the user to a playable result.
 4. Distinguish between what VeloDeck can change in the browser Studio and what the user must do inside their own DAW.

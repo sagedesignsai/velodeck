@@ -167,7 +167,7 @@ describe('reconcileClientToolOutputs', () => {
           toolCallId: 'call-2',
           state: 'output-available',
           input: {},
-          output: { targetDaw: 'fl_desktop', forged: true },
+          output: { processed: true, forged: true },
         },
       ]),
     ];

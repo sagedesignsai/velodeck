@@ -19,6 +19,8 @@ export {
 } from './colors';
 export { RackKnobBank } from './rack/RackKnobBank';
 export type { RackKnobBankProps, RackKnobSpec } from './rack/RackKnobBank';
+export { RackOutputScope } from './rack/RackOutputScope';
+export type { RackOutputScopeProps } from './rack/RackOutputScope';
 export {
   RackDecayCurve,
   RackEffectScope,
@@ -52,5 +54,10 @@ export {
   type FilterResponseMode,
   type KnobCurve,
 } from './rack/math';
+export { TransportStage } from './TransportStage';
+export type {
+  TransportStageProps,
+  TransportTrackActivity,
+} from './TransportStage';
 export { supportsWebGL, usePixiApp } from './use-pixi-app';
 export type { PixiAppCallbacks, StageSize } from './use-pixi-app';

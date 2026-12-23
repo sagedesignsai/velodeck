@@ -108,13 +108,11 @@ beforeAll(() => {
   useStudioStore.getState().hydrateProject({
     projectId: 'proj-1',
     title: 'Agent Test Session',
-    targetDaw: 'fl_desktop',
     bpm: 113,
     loopBars: 4,
     musicalKey: 'A',
     scale: 'minor',
     tracks,
-    guideSteps: [],
     isSandbox: true,
   });
 });
@@ -411,7 +409,6 @@ describe('executeStudioCommand against the live store', () => {
         scale: 'dorian',
         loopBars: 8,
         title: 'Agent Session v2',
-        targetDaw: 'fl_mobile',
       },
       { approvalGranted: true },
     );
@@ -422,7 +419,6 @@ describe('executeStudioCommand against the live store', () => {
     expect(state.scale).toBe('dorian');
     expect(state.loopBars).toBe(8);
     expect(state.title).toBe('Agent Session v2');
-    expect(state.targetDaw).toBe('fl_mobile');
 
     const seek = executeStudioCommand({
       action: 'control_transport',
@@ -681,7 +677,6 @@ describe('history commands', () => {
     useStudioStore.getState().hydrateProject({
       projectId: 'proj-1',
       title: 'Agent Test Session',
-      targetDaw: 'fl_desktop',
       bpm: 113,
       loopBars: 4,
       musicalKey: 'A',
@@ -701,7 +696,6 @@ describe('history commands', () => {
           effects: [],
         },
       ],
-      guideSteps: [],
       isSandbox: true,
     });
     expect(useStudioStore.getState().canUndo).toBe(false);

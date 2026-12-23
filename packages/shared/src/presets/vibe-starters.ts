@@ -1,4 +1,3 @@
-import type { StudioGuideStep } from '../schemas/guide';
 import type { PreviewNote, SongSection } from '../schemas/midi';
 import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
 import type { StyleProfileId } from '../schemas/style';
@@ -137,25 +136,6 @@ const leadPatch = (patchName: string, cutoffHz: number): SynthPatch => ({
   ],
   macros: { cutoff: 0.7, punch: 0.52, decay: 0.38, drive: 0.08, space: 0.25 },
 });
-
-function makeGuideSteps(
-  style: string,
-  tracks: SandboxTrackPreset[],
-  details: Record<'drums' | 'bass' | 'chords' | 'melody', { preset: string; mixTip: string }>,
-): StudioGuideStep[] {
-  return tracks.map((track) => {
-    const detail = details[track.role as keyof typeof details];
-    return {
-      id: `step-${track.role}`,
-      trackRole: track.role,
-      stockPlugin: track.role === 'drums' ? 'Drum Machine' : 'Instrument',
-      presetPath: `${style} / ${detail.preset}`,
-      placementInstruction: `Import ${track.fileName} as a four-bar loop. Preserve the MIDI velocities; the syncopation and phrase ending are part of the arrangement.`,
-      mixTip: detail.mixTip,
-      completed: false,
-    };
-  });
-}
 
 const lofiTracks: SandboxTrackPreset[] = [
   {
@@ -370,27 +350,6 @@ const houseTracks: SandboxTrackPreset[] = [
   },
 ];
 
-const lofiGuides = makeGuideSteps('Lo-Fi Study', lofiTracks, {
-  drums: { preset: 'Boom-bap / soft kick and snare', mixTip: 'Keep the snare warm and slightly behind the beat; trim low rumble below the kick fundamental.' },
-  bass: { preset: 'Muted upright / rounded low end', mixTip: 'Keep the bass centered and short enough to leave the kick transient clear.' },
-  chords: { preset: 'Rhodes / Am9–Fmaj9–Dm9–G13', mixTip: 'Let the 9ths ring, but high-pass below 120 Hz so the bass owns the low end.' },
-  melody: { preset: 'Soft bell / tape-worn motif', mixTip: 'Keep the motif behind the Rhodes; use the delay return quietly rather than washing out the chord changes.' },
-});
-
-const trapGuides = makeGuideSteps('Dark Trap Bounce', trapTracks, {
-  drums: { preset: 'Trap kit / half-time snare and hat rolls', mixTip: 'Keep the clap secondary to the snare and vary hat-roll velocity; leave beat three readable.' },
-  bass: { preset: '808 / D1 root with pitch transient', mixTip: 'Tune the 808 to D; shorten notes where the next root arrives and check mono compatibility below 120 Hz.' },
-  chords: { preset: 'Muted piano / Dm–Bb–C–Dm', mixTip: 'Keep chord attacks short and quiet so the sustained 808 and vocal pocket stay forward.' },
-  melody: { preset: 'Hollow bell / sparse Aeolian motif', mixTip: 'Use the rests as part of the hook; avoid adding notes over the snare on beat three.' },
-});
-
-const houseGuides = makeGuideSteps('Deep House', houseTracks, {
-  drums: { preset: 'House kit / four-on-the-floor', mixTip: 'Keep the kick consistent, with claps on beats two and four and a small gap before each kick transient.' },
-  bass: { preset: 'Round sub / offbeat A-minor roots', mixTip: 'Keep the sub mono and use short notes; let the kick own the downbeats.' },
-  chords: { preset: 'Organ / offbeat seventh-chord stabs', mixTip: 'High-pass the organ and keep its offbeat attacks even; avoid stacking low chord roots over the bass.' },
-  melody: { preset: 'Vocal-style pluck / four-note hook', mixTip: 'Keep the hook simple and slightly behind the organ; automate its filter to build arrangement energy.' },
-});
-
 const amapianoStarter: VibeStarter = {
   ...DEMO_AMAPIANO_113BPM,
   id: 'amapiano',
@@ -407,14 +366,12 @@ export const VIBE_STARTERS: VibeStarter[] = [
   {
     id: 'lofi',
     title: 'Lo-Fi Tape Study',
-    targetDaw: 'fl_mobile',
     bpm: 85,
     musicalKey: 'C',
     scale: 'major',
     timeSignature: '4/4',
     songStructure: fourBarArrangement,
     tracks: lofiTracks,
-    guideSteps: lofiGuides,
     color: 'text-[#FB923C]',
     description: 'A swung boom-bap loop with a warm Rhodes extension progression, restrained bass movement, and a short answering motif.',
     harmony: 'Am9 – Fmaj9 – Dm9 – G13  ·  vi9 – IVmaj9 – ii9 – V13',
@@ -423,14 +380,12 @@ export const VIBE_STARTERS: VibeStarter[] = [
   {
     id: 'trap',
     title: 'Dark Trap Bounce',
-    targetDaw: 'fl_mobile',
     bpm: 140,
     musicalKey: 'D',
     scale: 'minor',
     timeSignature: '4/4',
     songStructure: fourBarArrangement,
     tracks: trapTracks,
-    guideSteps: trapGuides,
     color: 'text-[#F59E0B]',
     description: 'A half-time D-minor beat with a tuned, pitch-transient 808, sparse minor stabs, and two deliberate hat-roll fills.',
     harmony: 'Dm – Bb – C – Dm  ·  i – ♭VI – ♭VII – i',
@@ -439,14 +394,12 @@ export const VIBE_STARTERS: VibeStarter[] = [
   {
     id: 'house',
     title: 'Deep House 124',
-    targetDaw: 'fl_mobile',
     bpm: 124,
     musicalKey: 'A',
     scale: 'minor',
     timeSignature: '4/4',
     songStructure: fourBarArrangement,
     tracks: houseTracks,
-    guideSteps: houseGuides,
     color: 'text-[#EC4899]',
     description: 'A club-ready four-on-the-floor foundation with an offbeat sub, clipped organ chords, and a compact vocal-style hook.',
     harmony: 'Am7 – Fmaj7 – Cmaj7 – G6  ·  i7 – ♭VImaj7 – ♭IIImaj7 – ♭VII6',

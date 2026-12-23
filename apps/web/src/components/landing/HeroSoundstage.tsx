@@ -166,15 +166,15 @@ export function HeroSoundstage() {
         <div className="flex flex-col items-start gap-6 lg:col-span-5">
           <div className="hero-stagger inline-flex items-center gap-2 rounded-full border border-studio-border bg-studio-card px-3 py-1 text-xs font-medium text-studio-muted">
             <span className="size-2 rounded-full bg-primary" />
-            FL Studio · FL Mobile · GarageBand
+            Browser music studio · AI co-producer
           </div>
 
           <h1 className="hero-stagger font-display text-4xl font-bold leading-[1.08] tracking-tight text-studio-fg sm:text-5xl">
-            From musical vibe to DAW-ready MIDI in one flight.
+            Make a track from first idea to finished mix.
           </h1>
 
           <p className="hero-stagger max-w-lg text-base leading-relaxed text-studio-muted">
-            Describe a groove, audition synthesized stems in your browser, shape macros with tactile knobs, and export pre-mapped `.mid` + `48kHz .wav` stems with stock plugin guides.
+            Describe a groove, audition sounds in your browser, shape the arrangement and mix, then save and export `.mid` + `48kHz .wav` stems. DAW handoff is optional.
           </p>
 
           <div className="hero-stagger flex flex-wrap items-center gap-3">

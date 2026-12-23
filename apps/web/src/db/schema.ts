@@ -17,6 +17,7 @@ import type {
   SamplerPatch,
   SongSection,
   StudioGuideStep,
+  StudioSessionState,
   SubscriptionTier,
   SynthPatch,
 } from '@velodeck/shared';
@@ -93,7 +94,9 @@ export const projects = pgTable('projects', {
     .notNull()
     .references(() => user.id, { onDelete: 'cascade' }),
   title: text('title').notNull(),
-  targetDaw: targetDawEnum('target_daw').notNull().default('fl_desktop'),
+  /** Legacy column kept for existing rows. New sessions do not store a DAW. */
+  targetDaw: targetDawEnum('target_daw'),
+  studioState: jsonb('studio_state').$type<StudioSessionState>(),
   bpm: integer('bpm').notNull().default(120),
   loopBars: integer('loop_bars').notNull().default(4),
   musicalKey: text('musical_key').notNull().default('C'),
@@ -120,6 +123,7 @@ export const midiArtifacts = pgTable('midi_artifacts', {
   audioR2Key: text('audio_r2_key'),
   previewNotes: jsonb('preview_notes').$type<PreviewNote[]>().notNull().default([]),
   synthPatch: jsonb('synth_patch').$type<SynthPatch | DrumKitPatch | SamplerPatch>(),
+  /** Legacy artifact metadata. Studio sessions now store their own state. */
   dawMappingMeta: jsonb('daw_mapping_meta')
     .$type<Record<string, unknown>>()
     .notNull()
@@ -132,6 +136,8 @@ export const studioGuides = pgTable('studio_guides', {
   projectId: uuid('project_id')
     .notNull()
     .references(() => projects.id, { onDelete: 'cascade' }),
+  /** Optional export destination for on-demand handoff guides. */
+  profile: targetDawEnum('profile'),
   steps: jsonb('steps').$type<StudioGuideStep[]>().notNull().default([]),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

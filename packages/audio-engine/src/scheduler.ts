@@ -45,6 +45,12 @@ export class TransportScheduler {
   private static readonly SCHEDULER_INTERVAL_MS = 25;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private analyserLeft: AnalyserNode | null = null;
+  private analyserRight: AnalyserNode | null = null;
+  private levelBufferLeft = new Float32Array(256);
+  private levelBufferRight = new Float32Array(256);
+  private trackAnalysers = new Map<string, AnalyserNode>();
+  private trackLevelBuffer = new Float32Array(256);
   private timerId: ReturnType<typeof setInterval> | null = null;
   private rafId: number | null = null;
 
@@ -67,9 +73,59 @@ export class TransportScheduler {
       this.ctx = new AudioContext();
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.85;
-      this.masterGain.connect(this.ctx.destination);
+
+      // Route stereo audio through two analysers so the transport meter shows
+      // the real master output without changing the audible signal path.
+      const splitter = this.ctx.createChannelSplitter(2);
+      const left = this.ctx.createAnalyser();
+      const right = this.ctx.createAnalyser();
+      const merger = this.ctx.createChannelMerger(2);
+      for (const analyser of [left, right]) {
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.7;
+      }
+      this.masterGain.connect(splitter);
+      splitter.connect(left, 0);
+      splitter.connect(right, 1);
+      left.connect(merger, 0, 0);
+      right.connect(merger, 0, 1);
+      merger.connect(this.ctx.destination);
+      this.analyserLeft = left;
+      this.analyserRight = right;
     }
     return this.ctx;
+  }
+
+  public getMasterLevels(): { left: number; right: number } {
+    if (!this.analyserLeft || !this.analyserRight) {
+      return { left: 0, right: 0 };
+    }
+    this.analyserLeft.getFloatTimeDomainData(this.levelBufferLeft);
+    this.analyserRight.getFloatTimeDomainData(this.levelBufferRight);
+    return {
+      left: this.computeMeterLevel(this.levelBufferLeft),
+      right: this.computeMeterLevel(this.levelBufferRight),
+    };
+  }
+
+  public getTrackLevel(trackId: string): number {
+    const analyser = this.trackAnalysers.get(trackId);
+    if (!analyser) return 0;
+    analyser.getFloatTimeDomainData(this.trackLevelBuffer);
+    return this.computeMeterLevel(this.trackLevelBuffer);
+  }
+
+  private computeMeterLevel(samples: Float32Array): number {
+    let sumSquares = 0;
+    let peak = 0;
+    for (let index = 0; index < samples.length; index++) {
+      const sample = samples[index] ?? 0;
+      sumSquares += sample * sample;
+      const amplitude = Math.abs(sample);
+      if (amplitude > peak) peak = amplitude;
+    }
+    const rms = Math.sqrt(sumSquares / samples.length);
+    return Math.min(1, rms * 2.8 + peak * 0.25);
   }
 
   private resumeForPreview(ctx: AudioContext): void {
@@ -337,25 +393,34 @@ export class TransportScheduler {
     }
     const gain = this.ctx.createGain();
     gain.gain.value = track.volume;
+    const analyser = this.ctx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.7;
+    gain.connect(analyser);
     const space =
       track.synthPatch?.macros.space ??
       track.drumKit?.macros.space ??
       track.samplerPatch?.macros.space;
     const cleanup = connectTrackEffects(
       this.ctx,
-      gain,
+      analyser,
       this.masterGain,
       track.effects,
       { patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx, space },
     );
-    this.trackEffectCleanups.push(cleanup);
+    this.trackEffectCleanups.push(() => {
+      cleanup();
+      gain.disconnect();
+    });
     this.trackOutputs.set(track.id, gain);
+    this.trackAnalysers.set(track.id, analyser);
     return gain;
   }
 
   private releaseTrackOutputs(deferSec = 0): void {
     const cleanups = this.trackEffectCleanups.splice(0).reverse();
     this.trackOutputs.clear();
+    this.trackAnalysers.clear();
     const run = () => {
       for (const cleanup of cleanups) cleanup();
     };

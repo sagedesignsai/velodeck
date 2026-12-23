@@ -2,13 +2,11 @@ import type {
   ArrangementClip,
   PreviewNote,
   SongSection,
-  TargetDaw,
   TrackRole,
   TrackScaleOverride,
 } from '../schemas/midi';
 import type { DrumKitPatch, SynthPatch, TrackEffect } from '../schemas/synth';
 import type { SamplerPatch } from '../schemas/sampler';
-import type { StudioGuideStep } from '../schemas/guide';
 
 export interface SandboxTrackPreset {
   id: string;
@@ -31,20 +29,17 @@ export interface SandboxTrackPreset {
 export interface SandboxProjectPreset {
   id: string;
   title: string;
-  targetDaw: TargetDaw;
   bpm: number;
   musicalKey: string;
   scale: string;
   timeSignature: string;
   songStructure?: SongSection[];
   tracks: SandboxTrackPreset[];
-  guideSteps: StudioGuideStep[];
 }
 
 export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
   id: 'demo-amapiano-113',
   title: 'Demo_Amapiano_113BPM',
-  targetDaw: 'fl_mobile',
   bpm: 113,
   musicalKey: 'F',
   scale: 'minor',
@@ -215,44 +210,6 @@ export const DEMO_AMAPIANO_113BPM: SandboxProjectPreset = {
         { pitch: 72, startBeat: 13.5, durationBeats: 0.5, velocity: 88 },
         { pitch: 68, startBeat: 14.5, durationBeats: 1, velocity: 84 },
       ],
-    },
-  ],
-  guideSteps: [
-    {
-      id: 'step-drums',
-      trackRole: 'drums',
-      stockPlugin: 'Drum Sequencer',
-      presetPath: 'Amapiano Shaker Kit',
-      placementInstruction: 'Import 01_Drums_Amapiano.mid onto a Drum Sequencer track.',
-      mixTip: 'Keep kick peaking around -6 dB and high-pass shakers at 300 Hz.',
-      completed: false,
-    },
-    {
-      id: 'step-bass',
-      trackRole: 'bass',
-      stockPlugin: 'MiniSynth',
-      presetPath: 'Sub Log Drum',
-      placementInstruction: 'Drop 02_LogBass_Fmin.mid onto MiniSynth and enable mono/legato.',
-      mixTip: 'Roll off above 600 Hz so the log drum leaves room for the Rhodes chords.',
-      completed: false,
-    },
-    {
-      id: 'step-chords',
-      trackRole: 'chords',
-      stockPlugin: 'DirectWave',
-      presetPath: 'Vintage Rhodes',
-      placementInstruction: 'Place 03_Chords_Fmin.mid on DirectWave Rhodes.',
-      mixTip: 'Cut 250 Hz by -2 dB to keep the low-mids clean.',
-      completed: false,
-    },
-    {
-      id: 'step-melody',
-      trackRole: 'melody',
-      stockPlugin: 'GMS',
-      presetPath: 'Glass Pluck',
-      placementInstruction: 'Layer 04_Melody_Pluck.mid on GMS with 1/8 dotted delay.',
-      mixTip: 'Tuck -4 dB below the chords and pan slightly right (+12%).',
-      completed: false,
     },
   ],
 };

@@ -8,6 +8,7 @@ import { usePixiApp } from '../use-pixi-app';
 import {
   buildEnvelopePoints,
   buildLogFrequencies,
+  clamp,
   computeFilterResponse,
   sampleWaveformSeries,
   type FilterResponseMode,
@@ -283,6 +284,9 @@ export interface RackFilterCurveProps extends GraphBaseProps {
   mode: FilterResponseMode;
   cutoffHz: number;
   resonance: number;
+  onChange?: (next: { cutoffHz: number; resonance: number }) => void;
+  onEditStart?: () => void;
+  onEditEnd?: () => void;
 }
 
 export function RackFilterCurve({
@@ -294,8 +298,28 @@ export function RackFilterCurve({
   height = 74,
   className,
   ariaLabel,
+  onChange,
+  onEditStart,
+  onEditEnd,
 }: RackFilterCurveProps) {
   const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+  const interactive = Boolean(onChange);
+  const propsRef = useRef({
+    mode,
+    cutoffHz,
+    resonance,
+    onChange,
+    onEditStart,
+    onEditEnd,
+  });
+  propsRef.current = {
+    mode,
+    cutoffHz,
+    resonance,
+    onChange,
+    onEditStart,
+    onEditEnd,
+  };
 
   const { containerRef, hostRef, unsupported } = useRackGraphSurface(
     baseProps,
@@ -333,17 +357,94 @@ export function RackFilterCurve({
       drawPolyline(gfx, points, palette.accent, 5, 0.14);
       drawPolyline(gfx, points, palette.accent, 1.8, 1);
 
-      // Cutoff marker.
+      // Cutoff marker and interactive cutoff/resonance handle.
       const cutoffClamped = Math.max(20, Math.min(20000, cutoffHz));
       const cutoffX =
         padX + (Math.log(cutoffClamped / 20) / Math.log(20000 / 20)) * plotW;
       gfx.moveTo(cutoffX, padY);
       gfx.lineTo(cutoffX, padY + plotH);
       gfx.stroke({ color: palette.fg, width: 1, alpha: 0.28 });
-      gfx.circle(cutoffX, zeroY, 2.6).fill({ color: palette.accent });
+      const resonanceNorm = clamp(
+        Math.log(clamp(resonance, 0.1, 20) / 0.1) / Math.log(20 / 0.1),
+        0,
+        1,
+      );
+      const handleY = padY + (1 - resonanceNorm) * plotH;
+      if (interactive) {
+        gfx.circle(cutoffX, handleY, 6.2).fill({ color: palette.bg, alpha: 0.95 });
+        gfx.circle(cutoffX, handleY, 4.2).fill({ color: palette.accent });
+        gfx.circle(cutoffX, handleY, 4.2).stroke({ color: palette.fg, width: 1, alpha: 0.85 });
+      } else {
+        gfx.circle(cutoffX, zeroY, 2.6).fill({ color: palette.accent });
+      }
     },
-    [mode, cutoffHz, resonance],
+    [mode, cutoffHz, resonance, interactive],
   );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let dragging = false;
+    const apply = (event: PointerEvent) => {
+      const current = propsRef.current;
+      if (!current.onChange) return;
+      const rect = container.getBoundingClientRect();
+      const padX = 10;
+      const padY = 9;
+      const plotW = Math.max(1, rect.width - padX * 2);
+      const plotH = Math.max(1, rect.height - padY * 2);
+      const nx = clamp((event.clientX - rect.left - padX) / plotW, 0, 1);
+      const ny = clamp(1 - (event.clientY - rect.top - padY) / plotH, 0, 1);
+      const cutoffHz = Math.round(20 * Math.pow(20000 / 20, nx));
+      const resonance = Number((0.1 * Math.pow(20 / 0.1, ny)).toFixed(2));
+      if (
+        Math.abs(cutoffHz - current.cutoffHz) < 0.5 &&
+        Math.abs(resonance - current.resonance) < 0.01
+      ) {
+        return;
+      }
+      current.onChange({ cutoffHz, resonance });
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!propsRef.current.onChange) return;
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      dragging = true;
+      try {
+        container.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is optional for touch and synthetic events.
+      }
+      propsRef.current.onEditStart?.();
+      apply(event);
+      event.preventDefault();
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (dragging) apply(event);
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      try {
+        container.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore if capture was not set.
+      }
+      propsRef.current.onEditEnd?.();
+    };
+    if (propsRef.current.onChange) container.style.cursor = 'crosshair';
+    container.addEventListener('pointerdown', onPointerDown);
+    container.addEventListener('pointermove', onPointerMove);
+    container.addEventListener('pointerup', onPointerUp);
+    container.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      container.style.cursor = '';
+      container.removeEventListener('pointerdown', onPointerDown);
+      container.removeEventListener('pointermove', onPointerMove);
+      container.removeEventListener('pointerup', onPointerUp);
+      container.removeEventListener('pointercancel', onPointerUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <GraphFrame
@@ -365,6 +466,14 @@ export interface RackEnvelopeCurveProps extends GraphBaseProps {
   decayMs: number;
   sustain: number;
   releaseMs: number;
+  onChange?: (next: {
+    attackMs: number;
+    decayMs: number;
+    sustain: number;
+    releaseMs: number;
+  }) => void;
+  onEditStart?: () => void;
+  onEditEnd?: () => void;
 }
 
 export function RackEnvelopeCurve({
@@ -377,8 +486,30 @@ export function RackEnvelopeCurve({
   height = 68,
   className,
   ariaLabel,
+  onChange,
+  onEditStart,
+  onEditEnd,
 }: RackEnvelopeCurveProps) {
   const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+  const interactive = Boolean(onChange);
+  const propsRef = useRef({
+    attackMs,
+    decayMs,
+    sustain,
+    releaseMs,
+    onChange,
+    onEditStart,
+    onEditEnd,
+  });
+  propsRef.current = {
+    attackMs,
+    decayMs,
+    sustain,
+    releaseMs,
+    onChange,
+    onEditStart,
+    onEditEnd,
+  };
 
   const { containerRef, hostRef, unsupported } = useRackGraphSurface(
     baseProps,
@@ -404,7 +535,13 @@ export function RackEnvelopeCurve({
 
       drawPolyline(gfx, points, palette.accent, 1.8, 1);
       for (const point of points.slice(1, -1)) {
-        gfx.circle(point.x, point.y, 2.2).fill({ color: palette.fg, alpha: 0.7 });
+        if (interactive) {
+          gfx.circle(point.x, point.y, 6).fill({ color: palette.bg, alpha: 0.95 });
+          gfx.circle(point.x, point.y, 4).fill({ color: palette.accent });
+          gfx.circle(point.x, point.y, 4).stroke({ color: palette.fg, width: 1, alpha: 0.85 });
+        } else {
+          gfx.circle(point.x, point.y, 2.2).fill({ color: palette.fg, alpha: 0.7 });
+        }
       }
 
       // Baseline.
@@ -412,8 +549,143 @@ export function RackEnvelopeCurve({
       gfx.lineTo(width - padX, bottom);
       gfx.stroke({ color: palette.border, width: 1, alpha: 0.45 });
     },
-    [attackMs, decayMs, sustain, releaseMs],
+    [attackMs, decayMs, sustain, releaseMs, interactive],
   );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let handle: 1 | 2 | 3 | null = null;
+    let totalMs = 1;
+    let holdMs = 1;
+
+    const apply = (event: PointerEvent) => {
+      const current = propsRef.current;
+      if (!current.onChange || handle === null) return;
+      const rect = container.getBoundingClientRect();
+      const padX = 10;
+      const padY = 8;
+      const plotW = Math.max(1, rect.width - padX * 2);
+      const plotH = Math.max(1, rect.height - padY * 2);
+      const nx = clamp((event.clientX - rect.left - padX) / plotW, 0, 1);
+      const ny = clamp(1 - (event.clientY - rect.top - padY) / plotH, 0, 1);
+      const next = {
+        attackMs: current.attackMs,
+        decayMs: current.decayMs,
+        sustain: current.sustain,
+        releaseMs: current.releaseMs,
+      };
+      if (handle === 1) {
+        next.attackMs = Math.round(
+          clamp(
+            nx * totalMs - current.decayMs - holdMs - current.releaseMs,
+            1,
+            4000,
+          ),
+        );
+      } else if (handle === 2) {
+        next.decayMs = Math.round(
+          clamp(
+            nx * totalMs - current.attackMs - holdMs - current.releaseMs,
+            1,
+            6000,
+          ),
+        );
+        next.sustain = Number(ny.toFixed(2));
+      } else {
+        next.releaseMs = Math.round(clamp((1 - nx) * totalMs, 5, 8000));
+        next.sustain = Number(ny.toFixed(2));
+      }
+      if (
+        next.attackMs === current.attackMs &&
+        next.decayMs === current.decayMs &&
+        next.sustain === current.sustain &&
+        next.releaseMs === current.releaseMs
+      ) {
+        return;
+      }
+      current.onChange(next);
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      const current = propsRef.current;
+      if (!current.onChange) return;
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      const rect = container.getBoundingClientRect();
+      const padX = 10;
+      const padY = 8;
+      const plotW = Math.max(1, rect.width - padX * 2);
+      const plotH = Math.max(1, rect.height - padY * 2);
+      const points = buildEnvelopePoints(
+        current.attackMs,
+        current.decayMs,
+        current.sustain,
+        current.releaseMs,
+      );
+      const pointerX = event.clientX - rect.left;
+      const pointerY = event.clientY - rect.top;
+      const candidates: Array<{ handle: 1 | 2 | 3; distance: number }> = [1, 2, 3].map(
+        (index) => {
+          const point = points[index]!;
+          const x = padX + point.x * plotW;
+          const y = padY + (1 - point.y) * plotH;
+          return {
+            handle: index as 1 | 2 | 3,
+            distance: Math.hypot(pointerX - x, pointerY - y),
+          };
+        },
+      );
+      candidates.sort((a, b) => a.distance - b.distance);
+      const nearest = candidates[0];
+      if (!nearest || nearest.distance > Math.max(24, plotW * 0.09)) return;
+
+      const hold = clamp(
+        (current.attackMs + current.decayMs + current.releaseMs) * 0.16,
+        90,
+        420,
+      );
+      holdMs = hold;
+      totalMs = Math.max(
+        1,
+        current.attackMs + current.decayMs + hold + current.releaseMs,
+      );
+      handle = nearest.handle;
+      try {
+        container.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is optional for touch and synthetic events.
+      }
+      current.onEditStart?.();
+      apply(event);
+      event.preventDefault();
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (handle !== null) apply(event);
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (handle === null) return;
+      handle = null;
+      try {
+        container.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore if capture was not set.
+      }
+      propsRef.current.onEditEnd?.();
+    };
+    if (propsRef.current.onChange) container.style.cursor = 'pointer';
+    container.addEventListener('pointerdown', onPointerDown);
+    container.addEventListener('pointermove', onPointerMove);
+    container.addEventListener('pointerup', onPointerUp);
+    container.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      container.style.cursor = '';
+      container.removeEventListener('pointerdown', onPointerDown);
+      container.removeEventListener('pointermove', onPointerMove);
+      container.removeEventListener('pointerup', onPointerUp);
+      container.removeEventListener('pointercancel', onPointerUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <GraphFrame

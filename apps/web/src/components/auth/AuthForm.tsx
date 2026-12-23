@@ -90,8 +90,8 @@ export function AuthForm({ mode }: AuthFormProps) {
         </h1>
         <p className="mt-1.5 text-sm text-studio-muted">
           {isSignUp
-            ? 'Save your grooves, unlock AI sound design, and export DAW-ready packs.'
-            : 'Welcome back. Pick up your projects, stems, and DAW Flight-Decks.'}
+            ? 'Save your tracks, unlock AI sound design, and export MIDI or WAV.'
+            : 'Welcome back. Pick up your sessions, tracks, and exports.'}
         </p>
       </div>
 

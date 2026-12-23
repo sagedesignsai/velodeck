@@ -15,7 +15,6 @@ import {
 } from '@velodeck/ai-services';
 import { z } from 'zod';
 import {
-  StudioGuideStepSchema,
   StudioCommandToolInputSchema,
   StudioCommandResultSchema,
   StudioAudioReviewInputSchema,
@@ -27,9 +26,8 @@ import {
   type ProjectContext,
 } from '@velodeck/shared';
 import type { VeloDeckDb } from '@/db';
-import { midiArtifacts, studioGuides } from '@/db/schema';
+import { midiArtifacts } from '@/db/schema';
 import { getPresignedDownloadUrl, uploadBufferToR2 } from './r2';
-import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import {
   listMemoryFiles,
@@ -113,11 +111,6 @@ async function persistGeneratedMidiStems(
           r2Key,
           previewNotes: stem.previewNotes,
           synthPatch: stem.synthPatch ?? stem.drumKit,
-          dawMappingMeta: {
-            trackName: stem.trackName,
-            volume: stem.volume,
-            effects: stem.effects,
-          },
         })
         .returning({ id: midiArtifacts.id });
       if (row) artifactIds.push(row.id);
@@ -149,39 +142,6 @@ export function createProducerAgent(options: {
   onEnd?: () => Promise<void> | void;
 }) {
   const { projectContext, toolsContext, modelId, onEnd } = options;
-
-  const saveStudioGuide = tool({
-    description:
-      'Persist the interactive DAW Flight-Deck checklist tailored to the user target DAW.',
-    inputSchema: z.object({
-      steps: z.array(StudioGuideStepSchema),
-    }),
-    contextSchema: LocalContextSchema,
-    execute: async ({ steps }, execOptions) => {
-      const ctx = (execOptions as unknown as { toolsContext?: LocalToolsContext }).toolsContext;
-      if (!ctx || ctx.isGuest || !ctx.db) {
-        return { persisted: false, mode: 'sandbox', steps };
-      }
-
-      const [existing] = await ctx.db
-        .select()
-        .from(studioGuides)
-        .where(eq(studioGuides.projectId, ctx.projectId));
-
-      if (existing) {
-        await ctx.db
-          .update(studioGuides)
-          .set({ steps, updatedAt: new Date() })
-          .where(eq(studioGuides.id, existing.id));
-      } else {
-        await ctx.db.insert(studioGuides).values({
-          projectId: ctx.projectId,
-          steps,
-        });
-      }
-      return { persisted: true, stepCount: steps.length, steps };
-    },
-  });
 
   const memory = tool({
     description:
@@ -242,7 +202,7 @@ export function createProducerAgent(options: {
 
   const inspectStudio = tool({
     description:
-      'Inspect the live Studio state: project settings (tempo, key, scale, loop length, target DAW, playhead), tracks with volume/mute/solo/macros/effects/patches, arrangement clips, note counts, and the selected track/clip detail including its bounded note list and drum pads. Clip-detail notes use clip-local beats; track notes use timeline beats. Call before an edit whenever the current target or arrangement is unclear.',
+      'Inspect the live Studio state: project settings (tempo, key, scale, loop length, playhead), tracks with volume/mute/solo/macros/effects/patches, arrangement clips, note counts, and the selected track/clip detail including its bounded note list and drum pads. Clip-detail notes use clip-local beats; track notes use timeline beats. Call before an edit whenever the current target or arrangement is unclear.',
     inputSchema: z.object({}),
     contextSchema: LocalContextSchema,
     execute: async (_input, execOptions) => {
@@ -262,7 +222,7 @@ export function createProducerAgent(options: {
 
   const applyStudioCommand = tool({
     description:
-      'Apply one typed edit to the live Studio. The browser validates the command, executes it against the store, verifies the result, and returns an acknowledgement: applied (success true), blocked (target_not_found/invalid_state/approval_required/approval_denied), or failed. Mixer: set_track_volume, set_track_mute, set_track_solo. Sound: set_sound_preset (engineId + presetId + expectedPresetId), set_track_macro, set_synth_patch, add/update/remove/move_track_effect, set_drum_pad. Arrangement: add_track, duplicate_track, add_clip, duplicate_clip, move_clip, trim_clip. Editing: select_target, edit_clip_notes (clip-local beats, expectedNoteCount guards staleness), edit_bar_range (timeline beats). History: undo_last_edit, redo_last_edit, restore_checkpoint (needs expectedLabel and approval). Settings/transport: set_project_settings (bpm/musicalKey/scale/loopBars/title/targetDaw), control_transport (play/stop/seek). Delivery: save_project, export_stem (midi or wav). Deletion and checkpoint restore require expected targets and return approval_required until the user approves them in the Studio panel.',
+      'Apply one typed edit to the live Studio. The browser validates the command, executes it against the store, verifies the result, and returns an acknowledgement: applied (success true), blocked (target_not_found/invalid_state/approval_required/approval_denied), or failed. Mixer: set_track_volume, set_track_mute, set_track_solo. Sound: set_sound_preset (engineId + presetId + expectedPresetId), set_track_macro, set_synth_patch, add/update/remove/move_track_effect, set_drum_pad. Arrangement: add_track, duplicate_track, add_clip, duplicate_clip, move_clip, trim_clip. Editing: select_target, edit_clip_notes (clip-local beats, expectedNoteCount guards staleness), edit_bar_range (timeline beats). History: undo_last_edit, redo_last_edit, restore_checkpoint (needs expectedLabel and approval). Settings/transport: set_project_settings (bpm/musicalKey/scale/loopBars/title), control_transport (play/stop/seek). Delivery: save_project, export_stem (midi or wav, with optional exportProfile for MIDI). Deletion and checkpoint restore require expected targets and return approval_required until the user approves them in the Studio panel.',
     inputSchema: StudioCommandToolInputSchema,
     outputSchema: StudioCommandResultSchema,
   });
@@ -283,12 +243,13 @@ export function createProducerAgent(options: {
 
   const researchTools = createResearchTools();
   const midiTools = createMidiTools({
-    targetDaw: projectContext.targetDaw,
+    targetDaw: 'general_midi',
     bpm: projectContext.bpm,
     musicalKey: projectContext.musicalKey,
     scale: projectContext.scale,
   }, {
     onGenerateStems: (stems) => persistGeneratedMidiStems(toolsContext, stems),
+    includeParameterLock: false,
   });
   const canPersistAudio = Boolean(
     process.env.R2_ACCESS_KEY_ID &&
@@ -319,7 +280,7 @@ export function createProducerAgent(options: {
   return new ToolLoopAgent({
     model: getLanguageModel(modelId),
     instructions: [
-      `You are VeloDeck, an encouraging AI music co-producer helping beginners build tracks in ${projectContext.targetDaw}.`,
+      'You are VeloDeck, an encouraging AI music co-producer helping people make and arrange tracks in the browser Studio.',
       `Current session lock: ${projectContext.bpm} BPM, Key ${projectContext.musicalKey} ${projectContext.scale} (${projectContext.timeSignature}).`,
       'Execution rules: only claim an action completed when its tool returned success; explain tool failures honestly; do not call tools unrelated to the request; keep calls focused and avoid repeating a completed call.',
       getSkillCatalogPrompt(),
@@ -327,7 +288,7 @@ export function createProducerAgent(options: {
       'When the user asks to create a complete beat, act like a producer rather than a preset picker. Load the matching installed Agent Skill before composing: producing-amapiano for Amapiano; producing-sa-grooves for SA Afropop, SA Gospel, Gqom, or Kwaito; producing-sa-hiphop for SA hip-hop trap/ATM, boom bap, or local/vernacular styles; producing-pop for contemporary pop; producing-afrobeats for Afrobeats/Afrofusion; and beat-production for other complete beats. If the request names an artist or producer as inspiration, call discover_music_references once for high-level, public production traits (groove, harmony, arrangement, and sound palette); translate those traits into an original brief and never claim to copy a song. If research fails, say so briefly and continue with your own clearly labeled creative choices.',
       'For a complete beat request, inspect the current Studio, preserve any BPM, key, or scale the user explicitly fixed, and otherwise choose coherent musical settings before composition. Apply changed BPM/key/scale with set_project_settings before calling compose_original_beat once. For Amapiano, SA Afropop, SA Gospel, Gqom, Kwaito, SA hip-hop trap, SA hip-hop boom bap, SA hip-hop local, Pop, or Afrobeats/Afrofusion, pass the matching styleProfile (amapiano, sa_afropop, sa_gospel, gqom, kwaito, sa_hiphop_trap, sa_hiphop_boombap, sa_hiphop_local, pop, afrobeats) and let the profile deterministically supply the progression, groove, bass, motif, sound patches, and 8–32 bar structure; only pass a custom structure if the user asks for specific sections. Keep regional terms distinct: SA Afropop is South African pop/Afro-soul, Afrobeats/Afrofusion is the West African umbrella, and generic Pop uses the pop profile. For other genres use a legacy groove with a deliberate 8–32 bar structure, contrasting section energy, a chord progression, a short scale-aware motif, and restrained swing. Prefer compose_original_beat over the one-loop MIDI generators. The generated arrangement supplies playable sound patches, effects, and expressive notes; do not claim it is in the live Studio until the browser acknowledgement or Studio state confirms it. On an empty Studio it is applied automatically; in a populated Studio it may remain in the pending MIDI card, so tell the user to apply it before claiming it is arranged. The result includes styleProfile and styleEvidence for profile-based beats; cite those exact structural facts rather than inventing them.',
       'After a complete beat is applied, request review_studio_audio for a representative 4–8 bar excerpt. The browser asks for consent before sending a short rendered WAV plus current BPM/key/scale, a bounded MIDI pitch-class count summary, and—for profile-based beats—the active style record and exact style evidence to Google Gemini; wait for that result. The supplied pitch counts and style evidence are exact note-event evidence from audible tracks, not proof of tonal center or authenticity. Consider a BPM change only when Gemini ties a clearly rushed/sluggish audible groove to a specific small tempo adjustment. Consider a key/scale change only when the exact pitch profile supports a coherent alternative; never infer a precise key from audio adjectives alone. Preserve explicit user-fixed settings. If a justified setting change is suggested, apply it with one focused set_project_settings command and review the updated excerpt once more. If another actionable issue remains, make at most one additional focused Studio edit and re-review once. Do not claim the beat was heard, balanced, or professionally polished if review was declined, unavailable, or not successful.',
-      'For factual DAW questions use research tools and summarize their evidence. Generate SFX or speech only when the user explicitly requests an audio asset.',
+      'For factual DAW questions use research tools and summarize their evidence. Keep DAW advice optional and contextual: the project has no target DAW. When the user asks to export MIDI, pass their named exportProfile to export_stem; do not assume a destination. Generate SFX or speech only when the user explicitly requests an audio asset.',
       'Use save_project and export_stem only when the user explicitly asks to save or export; a successful export acknowledgement means the browser requested a download, not that the user has confirmed the file was written. Start playback only when the user asks to hear the result.',
       'Use durable memory only for stable preferences or facts the user explicitly wants remembered; never save secrets.',
     ].join('\n'),
@@ -336,7 +297,6 @@ export function createProducerAgent(options: {
       ...researchTools,
       ...audioFxTools,
       ...speechTools,
-      save_studio_guide: saveStudioGuide,
       memory,
       load_skill: loadSkill,
       read_skill_reference: readSkillReference,
@@ -346,7 +306,6 @@ export function createProducerAgent(options: {
       review_studio_audio: reviewStudioAudio,
     },
     toolsContext: {
-      save_studio_guide: toolsContext,
       memory: toolsContext,
       inspect_studio: toolsContext,
     },

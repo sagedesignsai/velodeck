@@ -1,69 +1,123 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  AlertCircle,
   AudioLines,
   FolderOpen,
   Layers3,
   LogIn,
   Play,
   Plus,
+  RefreshCw,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react';
-import { dawMappings, VIBE_STARTERS, type TargetDaw } from '@velodeck/shared';
-import { Button, buttonVariants } from '@velodeck/ui/components/button';
+import { VIBE_STARTERS } from '@velodeck/shared';
 import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@velodeck/ui/components/dialog';
-import { Field, FieldGroup, FieldLabel } from '@velodeck/ui/components/field';
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@velodeck/ui/components/alert-dialog';
+import { Button, buttonVariants } from '@velodeck/ui/components/button';
 import { Input } from '@velodeck/ui/components/input';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@velodeck/ui/components/select';
 import { Skeleton } from '@velodeck/ui/components/skeleton';
-import { cn } from '@velodeck/ui/lib/utils';
 import { PageContainer } from '@/components/app-shell/PageContainer';
+import { CreateProjectDialog } from '@/components/projects/CreateProjectDialog';
 import { StarterMidiPreview } from '@/components/projects/StarterMidiPreview';
-import { useProjects } from '@/hooks/use-projects';
-
-const DAW_LIST: { id: TargetDaw; label: string }[] = [
-  { id: 'fl_desktop', label: dawMappings.fl_desktop.label },
-  { id: 'fl_mobile', label: dawMappings.fl_mobile.label },
-  { id: 'garageband', label: dawMappings.garageband.label },
-  { id: 'general_midi', label: dawMappings.general_midi.label },
-];
+import { useProjects, type ProjectSummary } from '@/hooks/use-projects';
+import { STUDIO_SCALE_OPTIONS } from '@/lib/session-options';
 
 const STARTER_ACCENTS: Record<string, string> = {
-  amapiano: '#b7ef6b',
-  lofi: '#f5ad64',
-  trap: '#f1bc53',
-  house: '#ed82cb',
+  amapiano: 'var(--track-melody)',
+  lofi: 'var(--track-drums)',
+  trap: 'var(--track-chords)',
+  house: 'var(--track-bass)',
 };
+
+type ProjectSort = 'updated' | 'title' | 'bpm';
+
+const SORT_LABELS: Record<ProjectSort, string> = {
+  updated: 'Recently updated',
+  title: 'Title A to Z',
+  bpm: 'Tempo, low to high',
+};
+
+function formatUpdatedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Unknown date';
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function getScaleLabel(scale: string): string {
+  return STUDIO_SCALE_OPTIONS.find((option) => option.value === scale)?.label ?? scale;
+}
 
 function ProjectsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { projects, loading, isAuthenticated, createProject, deleteProject } =
-    useProjects();
+  const {
+    projects,
+    loading,
+    error,
+    isAuthenticated,
+    refresh,
+    createProject,
+    deleteProject,
+  } = useProjects();
 
-  const [selectedDaw, setSelectedDaw] = useState<TargetDaw>('fl_mobile');
   const [creatingId, setCreatingId] = useState<string | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
-  const [customTitle, setCustomTitle] = useState('Untitled_Groove');
-  const [customBpm, setCustomBpm] = useState(120);
-  const [customKey, setCustomKey] = useState('F');
-  const [customScale, setCustomScale] = useState('minor');
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<ProjectSort>('updated');
+  const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const visibleProjects = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    const filtered = term
+      ? projects.filter((proj) =>
+          [proj.title, proj.musicalKey, proj.scale, getScaleLabel(proj.scale)].some(
+            (value) => value.toLowerCase().includes(term),
+          ),
+        )
+      : projects;
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'title') return a.title.localeCompare(b.title);
+      if (sortBy === 'bpm') return a.bpm - b.bpm;
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
+  }, [projects, query, sortBy]);
 
   useEffect(() => {
     if (searchParams.get('new') !== '1') return;
     setNewDialogOpen(true);
     router.replace('/projects');
   }, [router, searchParams]);
+
+  function openNewDialog() {
+    setNewDialogOpen(true);
+  }
 
   async function launchStarter(starter: (typeof VIBE_STARTERS)[number]) {
     if (!isAuthenticated) {
@@ -72,9 +126,8 @@ function ProjectsPageContent() {
     }
     setCreatingId(starter.id);
     try {
-      const created = await createProject({
+      const { project: created } = await createProject({
         title: starter.title,
-        targetDaw: selectedDaw,
         bpm: starter.bpm,
         musicalKey: starter.musicalKey,
         scale: starter.scale,
@@ -88,28 +141,14 @@ function ProjectsPageContent() {
     }
   }
 
-  async function handleCreateCustom(e: React.FormEvent) {
-    e.preventDefault();
-    if (!isAuthenticated) {
-      router.push('/sign-in?redirect=/projects');
-      return;
-    }
-    setCreatingId('custom');
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeletingId(pendingDelete.id);
     try {
-      const created = await createProject({
-        title: customTitle.trim() || 'Untitled_Groove',
-        targetDaw: selectedDaw,
-        bpm: customBpm,
-        musicalKey: customKey,
-        scale: customScale,
-        starterId: 'blank',
-      });
-      if (created) {
-        setNewDialogOpen(false);
-        router.push(`/studio/${created.id}`);
-      }
+      await deleteProject(pendingDelete.id);
     } finally {
-      setCreatingId(null);
+      setDeletingId(null);
+      setPendingDelete(null);
     }
   }
 
@@ -126,10 +165,7 @@ function ProjectsPageContent() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <Button
-              onClick={() => setNewDialogOpen(true)}
-              className="gap-2 bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]"
-            >
+            <Button onClick={openNewDialog} className="gap-2 font-semibold">
               <Plus className="size-4" />
               New project
             </Button>
@@ -146,11 +182,11 @@ function ProjectsPageContent() {
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-studio-border pt-4 text-xs text-studio-muted">
             <span className="inline-flex items-center gap-2">
-              <Layers3 className="size-3.5 text-[#b7ef6b]" />
-              Four editable stems
+              <Layers3 className="size-3.5 text-primary" />
+              Editable tracks
             </span>
             <span className="inline-flex items-center gap-2">
-              <AudioLines className="size-3.5 text-[#b7ef6b]" />
+              <AudioLines className="size-3.5 text-primary" />
               MIDI and WAV export
             </span>
           </div>
@@ -188,25 +224,94 @@ function ProjectsPageContent() {
           </div>
           {isAuthenticated && (
             <span className="font-mono text-xs text-studio-muted">
-              {String(projects.length).padStart(2, '0')} saved
+              {query.trim()
+                ? `${visibleProjects.length} of ${projects.length} shown`
+                : `${String(projects.length).padStart(2, '0')} saved`}
             </span>
           )}
         </div>
+
+        {isAuthenticated && projects.length > 0 && (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-studio-muted" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search sessions by title, key, or scale"
+                aria-label="Search sessions"
+                className="border-studio-border bg-studio-card pl-8 text-xs"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-studio-muted hover:text-studio-fg"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+            <Select
+              value={sortBy}
+              onValueChange={(value) => {
+                if (value) setSortBy(value as ProjectSort);
+              }}
+            >
+              <SelectTrigger
+                aria-label="Sort sessions"
+                className="h-8 w-full border-studio-border bg-studio-card text-xs sm:w-[190px]"
+              >
+                <SelectValue>{SORT_LABELS[sortBy]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent className="border border-studio-border bg-studio-card text-studio-fg">
+                <SelectGroup>
+                  {(Object.keys(SORT_LABELS) as ProjectSort[]).map((option) => (
+                    <SelectItem key={option} value={option} className="text-xs">
+                      {SORT_LABELS[option]}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive sm:flex-row sm:items-center sm:justify-between"
+          >
+            <span className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{error}</span>
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void refresh()}
+              className="shrink-0 gap-1.5 border-destructive/40 bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <RefreshCw className="size-3.5" />
+              Try again
+            </Button>
+          </div>
+        )}
 
         {!isAuthenticated ? (
           <div className="flex flex-col gap-4 rounded-md border border-studio-border bg-studio-card p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-medium">Sign in to keep your sessions close.</p>
               <p className="mt-1 text-sm text-studio-muted">
-                Your cloud projects, stem packs, and DAW checklists live here.
+                Your saved sessions and exports live here.
               </p>
             </div>
             <Link
               href="/sign-in?redirect=/projects"
               className={buttonVariants({
                 size: 'sm',
-                className:
-                  'shrink-0 gap-2 bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]',
+                className: 'shrink-0 gap-2 font-semibold',
               })}
             >
               <LogIn className="size-3.5" />
@@ -230,28 +335,46 @@ function ProjectsPageContent() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => setNewDialogOpen(true)}
+              onClick={openNewDialog}
               className="shrink-0 gap-2 border-studio-border"
             >
               <Plus className="size-3.5" />
               Create project
             </Button>
           </div>
+        ) : visibleProjects.length === 0 ? (
+          <div className="flex flex-col gap-3 rounded-md border border-dashed border-studio-border bg-studio-card/50 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-medium">No sessions match your search.</p>
+              <p className="mt-1 text-sm text-studio-muted">
+                Try a different title, key, or scale.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setQuery('')}
+              className="shrink-0 gap-2 border-studio-border"
+            >
+              Clear search
+            </Button>
+          </div>
         ) : (
           <div className="overflow-hidden rounded-md border border-studio-border bg-studio-card">
-            {projects.map((proj) => (
+            {visibleProjects.map((proj) => (
               <article
                 key={proj.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-studio-border px-4 py-3.5 last:border-b-0 sm:px-5 md:grid-cols-[minmax(0,1fr)_100px_160px_auto]"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-studio-border px-4 py-3.5 last:border-b-0 sm:px-5 md:grid-cols-[minmax(0,1fr)_88px_136px_auto]"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="grid size-9 shrink-0 place-items-center rounded-md border border-studio-border bg-studio-bg text-[#b7ef6b]">
+                  <div className="grid size-9 shrink-0 place-items-center rounded-md border border-studio-border bg-studio-bg text-primary">
                     <AudioLines className="size-4" />
                   </div>
                   <div className="min-w-0">
                     <h3 className="truncate text-sm font-medium">{proj.title}</h3>
-                    <p className="mt-1 truncate font-mono text-[11px] text-studio-muted md:hidden">
-                      {proj.bpm} BPM · {proj.musicalKey} {proj.scale}
+                    <p className="mt-1 truncate font-mono text-[11px] text-studio-muted">
+                      {proj.loopBars} {proj.loopBars === 1 ? 'bar' : 'bars'} · Updated{' '}
+                      {formatUpdatedAt(proj.updatedAt)}
                     </p>
                   </div>
                 </div>
@@ -259,14 +382,14 @@ function ProjectsPageContent() {
                   {proj.bpm} BPM
                 </span>
                 <span className="hidden truncate text-xs text-studio-muted md:block">
-                  {dawMappings[proj.targetDaw]?.label ?? proj.targetDaw}
+                  {proj.musicalKey} {getScaleLabel(proj.scale)}
                 </span>
                 <div className="flex items-center justify-end gap-1">
                   <Button
                     size="icon"
                     variant="ghost"
                     className="size-8 text-studio-muted hover:text-destructive"
-                    onClick={() => void deleteProject(proj.id)}
+                    onClick={() => setPendingDelete(proj)}
                     aria-label={`Delete ${proj.title}`}
                     title="Delete project"
                   >
@@ -276,8 +399,7 @@ function ProjectsPageContent() {
                     href={`/studio/${proj.id}`}
                     className={buttonVariants({
                       size: 'sm',
-                      className:
-                        'gap-2 bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]',
+                      className: 'gap-2 font-semibold',
                     })}
                   >
                     <FolderOpen className="size-3.5" />
@@ -292,36 +414,14 @@ function ProjectsPageContent() {
       </section>
 
       <section className="flex flex-col gap-4" aria-labelledby="starters-heading">
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+        <div className="flex flex-col gap-4">
           <div>
             <h2 id="starters-heading" className="font-display text-xl font-semibold tracking-tight">
               Start with a groove
             </h2>
             <p className="mt-1 text-xs text-studio-muted">
-              Four-bar arrangements with harmony, patches, and mix guidance already in place.
+              Four-bar arrangements with harmony, sounds, and a ready musical idea.
             </p>
-          </div>
-          <div
-            className="flex w-fit max-w-full flex-wrap gap-1 rounded-md border border-studio-border bg-studio-card p-1"
-            role="group"
-            aria-label="Choose a target DAW"
-          >
-            {DAW_LIST.map((daw) => (
-              <button
-                key={daw.id}
-                type="button"
-                aria-pressed={selectedDaw === daw.id}
-                onClick={() => setSelectedDaw(daw.id)}
-                className={cn(
-                  'rounded-md px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b7ef6b] focus-visible:ring-offset-2 focus-visible:ring-offset-studio-card',
-                  selectedDaw === daw.id
-                    ? 'bg-[#b7ef6b] text-[#11160f]'
-                    : 'text-studio-muted hover:bg-studio-elevated hover:text-studio-fg',
-                )}
-              >
-                {daw.label}
-              </button>
-            ))}
           </div>
         </div>
 
@@ -344,13 +444,16 @@ function ProjectsPageContent() {
                       <span
                         aria-hidden="true"
                         className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: STARTER_ACCENTS[starter.id] ?? '#b7ef6b' }}
+                        style={{
+                          backgroundColor:
+                            STARTER_ACCENTS[starter.id] ?? 'var(--primary)',
+                        }}
                       />
                       <span className="truncate">{starter.title}</span>
                     </h3>
                     <p className="mt-1 text-[11px] text-studio-muted">
                       {starter.bpm} BPM <span className="px-1 text-studio-border">/</span>{' '}
-                      {starter.musicalKey} {starter.scale}
+                      {starter.musicalKey} {getScaleLabel(starter.scale)}
                     </p>
                   </div>
                   <span className="shrink-0 rounded-md border border-studio-border px-2 py-1 font-mono text-[10px] text-studio-muted">
@@ -371,12 +474,13 @@ function ProjectsPageContent() {
                 </p>
                 <div className="mt-4 flex items-center justify-between gap-2 border-t border-studio-border pt-3">
                   <span className="truncate text-[10px] text-studio-muted">
-                    {dawMappings[selectedDaw].label} · 4 stems
+                    {starter.tracks.length} editable{' '}
+                    {starter.tracks.length === 1 ? 'track' : 'tracks'}
                   </span>
                   <Button
                     size="sm"
                     disabled={creatingId === starter.id}
-                    className="shrink-0 gap-1.5 bg-[#b7ef6b] text-xs font-semibold text-[#11160f] hover:bg-[#c7f88a]"
+                    className="shrink-0 gap-1.5 text-xs font-semibold"
                     onClick={() => void launchStarter(starter)}
                   >
                     {creatingId === starter.id ? (
@@ -395,76 +499,48 @@ function ProjectsPageContent() {
         </div>
       </section>
 
-      <Dialog open={newDialogOpen} onOpenChange={setNewDialogOpen}>
-        <DialogContent className="border border-studio-border bg-studio-card text-studio-fg sm:max-w-2xl sm:rounded-md">
-          <DialogHeader className="border-studio-border">
-            <DialogTitle>Create New Project</DialogTitle>
-            <DialogDescription className="text-studio-muted">
-              Start with an empty arrangement, then build your beat with the Studio or AI co-producer.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleCreateCustom} className="flex min-h-0 flex-1 flex-col">
-            <DialogBody>
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="proj-title">Project Title</FieldLabel>
-                  <Input
-                    id="proj-title"
-                    value={customTitle}
-                    onChange={(e) => setCustomTitle(e.target.value)}
-                    className="border-studio-border bg-studio-bg"
-                  />
-                </Field>
-                <div className="grid grid-cols-3 gap-3">
-                  <Field>
-                    <FieldLabel htmlFor="proj-bpm">BPM</FieldLabel>
-                    <Input
-                      id="proj-bpm"
-                      type="number"
-                      min={40}
-                      max={240}
-                      value={customBpm}
-                      onChange={(e) => setCustomBpm(Number(e.target.value))}
-                      className="border-studio-border bg-studio-bg"
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="proj-key">Key</FieldLabel>
-                    <Input
-                      id="proj-key"
-                      value={customKey}
-                      onChange={(e) => setCustomKey(e.target.value)}
-                      className="border-studio-border bg-studio-bg"
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="proj-scale">Scale</FieldLabel>
-                    <Input
-                      id="proj-scale"
-                      value={customScale}
-                      onChange={(e) => setCustomScale(e.target.value)}
-                      className="border-studio-border bg-studio-bg"
-                    />
-                  </Field>
-                </div>
-                <p className="text-xs leading-5 text-studio-muted">
-                  Blank project — no demo tracks or MIDI patterns will be added. Choose a vibe starter
-                  on the Projects page when you want a pre-built arrangement.
-                </p>
-              </FieldGroup>
-            </DialogBody>
-            <DialogFooter className="border-studio-border">
-              <Button
-                type="submit"
-                disabled={creatingId === 'custom'}
-                className="bg-[#b7ef6b] font-semibold text-[#11160f] hover:bg-[#c7f88a]"
-              >
-                {creatingId === 'custom' ? 'Creating...' : 'Create Blank Project'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <CreateProjectDialog
+        open={newDialogOpen}
+        onOpenChange={setNewDialogOpen}
+        isAuthenticated={isAuthenticated}
+        createProject={createProject}
+        onCreated={(project) => {
+          setNewDialogOpen(false);
+          router.push(`/studio/${project.id}`);
+        }}
+        onRequireAuth={() => {
+          setNewDialogOpen(false);
+          router.push('/sign-in?redirect=/projects');
+        }}
+      />
+
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open && deletingId === null) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent className="border border-studio-border bg-studio-card text-studio-fg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this session?</AlertDialogTitle>
+            <AlertDialogDescription className="text-studio-muted">
+              {pendingDelete
+                ? `“${pendingDelete.title}” will be removed from your projects. This cannot be undone.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingId !== null}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deletingId !== null}
+              onClick={() => void confirmDelete()}
+            >
+              {deletingId !== null ? 'Deleting...' : 'Delete session'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageContainer>
   );
 }

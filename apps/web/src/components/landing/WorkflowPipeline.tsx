@@ -29,9 +29,9 @@ const STAGES = [
   },
   {
     step: '03',
-    title: 'Export .mid + 48kHz .wav stems',
+    title: 'Save, export, and share',
     detail:
-      'Render audio client-side with zero server lag and follow your DAW Flight-Deck checklist.',
+      'Save your session, render MIDI or WAV stems, and request a DAW handoff guide only when you need one.',
     borderClass: 'border-primary',
     textClass: 'text-primary',
   },
@@ -87,7 +87,7 @@ export function WorkflowPipeline() {
         <div className="mt-14 flex flex-col items-start justify-between gap-6 rounded-md border border-studio-border bg-studio-card p-8 sm:flex-row sm:items-center">
           <div>
             <h3 className="font-display text-2xl font-bold text-studio-fg">
-              Ready to test the Micro-DAW?
+              Ready to make your first track?
             </h3>
             <p className="mt-1 text-sm text-studio-muted">
               No account needed to audition synths, edit the Piano Roll, or tap the 16-pad rack.

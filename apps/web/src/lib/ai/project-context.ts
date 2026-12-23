@@ -3,14 +3,12 @@ import {
   StudioMusicalKeySchema,
   StudioScaleSchema,
   StudioLoopBarsSchema,
-  TargetDawSchema,
   type ProjectContext,
   type StudioSnapshot,
 } from '@velodeck/shared';
 
 export interface StoredProjectSettings {
   id: string;
-  targetDaw: string;
   bpm: number;
   musicalKey: string;
   scale: string;
@@ -31,7 +29,6 @@ export function resolveAgentProjectContext(input: {
     ? {
         ...input.requested,
         id: stored.id,
-        targetDaw: stored.targetDaw as ProjectContext['targetDaw'],
         bpm: stored.bpm,
         musicalKey: stored.musicalKey,
         scale: stored.scale,
@@ -45,8 +42,6 @@ export function resolveAgentProjectContext(input: {
 
   const merged: Record<string, unknown> = { ...base };
   if (overlay) {
-    const targetDaw = TargetDawSchema.safeParse(overlay.targetDaw);
-    if (targetDaw.success) merged.targetDaw = targetDaw.data;
     if (
       Number.isInteger(overlay.bpm) &&
       overlay.bpm >= 40 &&

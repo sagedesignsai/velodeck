@@ -243,7 +243,6 @@ export function createStudioSnapshot(state: StudioState): StudioSnapshot {
     project: {
       id: state.projectId,
       title: state.title,
-      targetDaw: state.targetDaw,
       bpm: state.bpm,
       musicalKey: state.musicalKey,
       scale: state.scale,
@@ -417,18 +416,13 @@ export function executeStudioCommand(
         if (settingsStore.title !== command.title) settingsStore.setTitle(command.title);
         applied.push(`title "${command.title}"`);
       }
-      if (command.targetDaw !== undefined) {
-        if (settingsStore.targetDaw !== command.targetDaw) settingsStore.setTargetDaw(command.targetDaw);
-        applied.push(`target ${command.targetDaw}`);
-      }
       const updated = getState();
       const mismatched =
         (command.bpm !== undefined && updated.bpm !== command.bpm) ||
         (command.musicalKey !== undefined && updated.musicalKey !== command.musicalKey) ||
         (command.scale !== undefined && updated.scale !== command.scale) ||
         (command.loopBars !== undefined && updated.loopBars !== command.loopBars) ||
-        (command.title !== undefined && updated.title !== command.title) ||
-        (command.targetDaw !== undefined && updated.targetDaw !== command.targetDaw);
+        (command.title !== undefined && updated.title !== command.title);
       if (mismatched) {
         return fail(
           command.action,

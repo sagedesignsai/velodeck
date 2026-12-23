@@ -1,6 +1,16 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { TargetDawSchema } from '@velodeck/shared';
+import {
+  ArrangementClipSchema,
+  StudioSessionStateSchema,
+  TrackEffectSchema,
+  TrackScaleOverrideSchema,
+  type DrumKitPatch,
+  type SamplerPatch,
+  type StudioSessionState,
+  type StudioTrackState,
+  type SynthPatch,
+} from '@velodeck/shared';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/db';
 import {
@@ -13,12 +23,59 @@ import {
 
 const UpdateProjectSchema = z.object({
   title: z.string().min(1).max(80).optional(),
-  targetDaw: TargetDawSchema.optional(),
   bpm: z.number().int().min(40).max(240).optional(),
   loopBars: z.number().int().min(1).max(16).optional(),
   musicalKey: z.string().min(1).max(8).optional(),
   scale: z.string().min(1).max(32).optional(),
 });
+
+type ArtifactRow = typeof midiArtifacts.$inferSelect;
+
+/** Builds a Studio state from the last legacy artifact pack. */
+function legacyTracksFromArtifacts(artifacts: ArtifactRow[]): StudioTrackState[] {
+  const latestPackId = artifacts[0]?.packId;
+  if (!latestPackId) return [];
+  return artifacts
+    .filter((artifact) => artifact.packId === latestPackId)
+    .map((artifact) => {
+      const meta = (artifact.dawMappingMeta ?? {}) as Record<string, unknown>;
+      const clips = ArrangementClipSchema.array().safeParse(meta.arrangementClips);
+      const effects = TrackEffectSchema.array().safeParse(meta.effects);
+      const scaleOverride = TrackScaleOverrideSchema.safeParse(meta.scaleOverride);
+      const patch = artifact.synthPatch;
+      const isSampler = Boolean(
+        patch &&
+          typeof patch === 'object' &&
+          'engine' in patch &&
+          patch.engine === 'sampler',
+      );
+      const isDrum = artifact.trackRole === 'drums' && !isSampler;
+      return {
+        id: artifact.id,
+        name:
+          typeof meta.trackName === 'string'
+            ? meta.trackName
+            : artifact.fileName.replace(/\.mid$/i, ''),
+        role: artifact.trackRole,
+        fileName: artifact.fileName,
+        bars: artifact.bars,
+        volume: typeof meta.volume === 'number' ? meta.volume : 0.85,
+        muted: false,
+        solo: false,
+        notes: artifact.previewNotes ?? [],
+        ...(clips.success ? { arrangementClips: clips.data } : {}),
+        ...(effects.success ? { effects: effects.data } : {}),
+        ...(scaleOverride.success ? { scaleOverride: scaleOverride.data } : {}),
+        ...(patch && isDrum
+          ? { drumKit: patch as DrumKitPatch }
+          : patch && isSampler
+            ? { samplerPatch: patch as SamplerPatch }
+            : patch
+              ? { synthPatch: patch as SynthPatch }
+              : {}),
+      };
+    });
+}
 
 export async function GET(
   req: Request,
@@ -40,12 +97,23 @@ export async function GET(
     return Response.json({ error: 'Not found' }, { status: 404 });
   }
 
-  const [artifacts, guides, chatSession] = await Promise.all([
-    db
+  const parsedState = StudioSessionStateSchema.safeParse(project.studioState);
+  let studioState: StudioSessionState;
+  if (parsedState.success) {
+    studioState = parsedState.data;
+  } else {
+    const legacyArtifacts = await db
       .select()
       .from(midiArtifacts)
       .where(eq(midiArtifacts.projectId, id))
-      .orderBy(desc(midiArtifacts.createdAt)),
+      .orderBy(desc(midiArtifacts.createdAt));
+    studioState = {
+      version: 1,
+      tracks: legacyTracksFromArtifacts(legacyArtifacts),
+    };
+  }
+
+  const [guides, chatSession] = await Promise.all([
     db.select().from(studioGuides).where(eq(studioGuides.projectId, id)),
     db
       .select()
@@ -69,8 +137,16 @@ export async function GET(
     .orderBy(asc(chatMessages.createdAt));
 
   return Response.json({
-    project,
-    artifacts,
+    project: {
+      id: project.id,
+      title: project.title,
+      bpm: project.bpm,
+      loopBars: project.loopBars,
+      musicalKey: project.musicalKey,
+      scale: project.scale,
+      timeSignature: project.timeSignature,
+    },
+    studioState,
     guide: guides[0] ?? null,
     chatSession: activeChatSession
       ? { id: activeChatSession.id, activeStreamId: activeChatSession.activeStreamId }
@@ -128,5 +204,5 @@ export async function DELETE(
     return Response.json({ error: 'Not found' }, { status: 404 });
   }
 
-  return Response.json({ deletedId: deleted.id });
+  return Response.json({ deleted: true });
 }
