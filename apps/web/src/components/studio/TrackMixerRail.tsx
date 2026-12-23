@@ -22,6 +22,7 @@ import {
 import { Slider } from '@velodeck/ui/components/slider';
 import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
+import { getEffectDefinition } from './effect-controls';
 import {
   endSoundDrag,
   getDraggedSound,
@@ -58,15 +59,18 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
   const toggleMute = useStudioStore((s) => s.toggleMute);
   const toggleSolo = useStudioStore((s) => s.toggleSolo);
   const setTrackVolume = useStudioStore((s) => s.setTrackVolume);
+  const setTrackSend = useStudioStore((s) => s.setTrackSend);
+  const sendBuses = useStudioStore((s) => s.sendBuses);
+  const updateSendBus = useStudioStore((s) => s.updateSendBus);
   const applySoundPreset = useStudioStore((s) => s.applySoundPreset);
   const beginEditHistory = useStudioStore((s) => s.beginEditHistory);
   const endEditHistory = useStudioStore((s) => s.endEditHistory);
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
-  const selectedTrackName =
-    tracks.find((track) => track.id === selectedTrackId)?.name ?? 'selected track';
-  const selectedClip = tracks
-    .find((track) => track.id === selectedTrackId)
-    ?.arrangementClips?.find((clip) => clip.id === selectedClipId);
+  const selectedTrack = tracks.find((track) => track.id === selectedTrackId);
+  const selectedTrackName = selectedTrack?.name ?? 'selected track';
+  const selectedClip = selectedTrack?.arrangementClips?.find(
+    (clip) => clip.id === selectedClipId,
+  );
 
   return (
     <aside
@@ -347,6 +351,111 @@ export function TrackMixerRail({ className }: { className?: string } = {}) {
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+      </div>
+
+      <div className="shrink-0 border-t border-studio-border bg-studio-bg/35 p-2">
+        <div className="mb-1 flex items-center justify-between text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+          <span>Returns</span>
+          <span className="font-mono text-[8px] tracking-normal">A / B</span>
+        </div>
+        {(['a', 'b'] as const).map((busId) => {
+          const bus = sendBuses[busId];
+          const definition = getEffectDefinition(bus.effect.type);
+          return (
+            <div key={busId} className="mb-1 flex items-center gap-1.5">
+              <span
+                className="w-3 shrink-0 font-mono text-[9px] font-bold"
+                style={{ color: bus.enabled ? 'var(--primary)' : 'var(--studio-muted)' }}
+              >
+                {busId.toUpperCase()}
+              </span>
+              <span className="w-11 shrink-0 truncate text-[9px] text-studio-muted">
+                {definition.name}
+              </span>
+              <div className="min-w-0 flex-1">
+                <Slider
+                  value={[Math.round(bus.level * 100)]}
+                  max={150}
+                  step={1}
+                  onPointerDown={beginEditHistory}
+                  onPointerUp={endEditHistory}
+                  onPointerCancel={endEditHistory}
+                  onValueChange={(vals) => {
+                    const value = Array.isArray(vals) ? vals[0] : vals;
+                    if (typeof value === 'number') {
+                      updateSendBus(busId, { level: value / 100 });
+                    }
+                  }}
+                  aria-label={`${definition.name} return level`}
+                />
+              </div>
+              <span className="w-6 shrink-0 text-right font-mono text-[8px] tabular-nums text-studio-muted">
+                {Math.round(bus.level * 100)}
+              </span>
+              <button
+                type="button"
+                onClick={() => updateSendBus(busId, { enabled: !bus.enabled })}
+                aria-pressed={bus.enabled}
+                aria-label={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
+                title={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
+                className={cn(
+                  'w-7 shrink-0 rounded px-1 py-0.5 font-mono text-[7px] font-bold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                  bus.enabled
+                    ? 'bg-primary/15 text-primary'
+                    : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
+                )}
+              >
+                {bus.enabled ? 'On' : 'Off'}
+              </button>
+            </div>
+          );
+        })}
+
+        <div className="mt-2 border-t border-studio-border/50 pt-1.5">
+          <div className="mb-1 flex items-center justify-between gap-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+            <span>Sends</span>
+            <span className="min-w-0 truncate font-mono text-[8px] normal-case tracking-normal">
+              {selectedTrack?.name ?? '—'}
+            </span>
+          </div>
+          {(['a', 'b'] as const).map((busId) => {
+            const bus = sendBuses[busId];
+            const definition = getEffectDefinition(bus.effect.type);
+            const sendValue = selectedTrack?.sends?.[busId] ?? 0;
+            return (
+              <div key={busId} className="mb-1 flex items-center gap-1.5">
+                <span className="w-3 shrink-0 font-mono text-[9px] font-bold text-studio-muted">
+                  {busId.toUpperCase()}
+                </span>
+                <span className="w-11 shrink-0 truncate text-[9px] text-studio-muted">
+                  {definition.name}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <Slider
+                    value={[Math.round(sendValue * 100)]}
+                    max={100}
+                    step={1}
+                    disabled={!selectedTrack}
+                    onPointerDown={beginEditHistory}
+                    onPointerUp={endEditHistory}
+                    onPointerCancel={endEditHistory}
+                    onValueChange={(vals) => {
+                      if (!selectedTrack) return;
+                      const value = Array.isArray(vals) ? vals[0] : vals;
+                      if (typeof value === 'number') {
+                        setTrackSend(selectedTrack.id, busId, value / 100);
+                      }
+                    }}
+                    aria-label={`${selectedTrackName} send to ${definition.name} (${busId.toUpperCase()})`}
+                  />
+                </div>
+                <span className="w-6 shrink-0 text-right font-mono text-[8px] tabular-nums text-studio-muted">
+                  {Math.round(sendValue * 100)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </aside>
   );

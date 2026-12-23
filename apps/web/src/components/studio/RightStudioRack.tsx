@@ -36,6 +36,7 @@ import {
 import { SoundCatalogDialog } from './SoundCatalogDialog';
 import { PatchBar } from './rack/PatchBar';
 import { RackEffectsPanel } from './rack/RackEffectsPanel';
+import { SendsStrip } from './rack/SendsStrip';
 import { DrumFaceplate } from './rack/faceplate/DrumFaceplate';
 import { KeysFaceplate } from './rack/faceplate/KeysFaceplate';
 import { PlucksFaceplate } from './rack/faceplate/PlucksFaceplate';
@@ -168,6 +169,7 @@ export function RightStudioRack({
   const bpm = useStudioStore((s) => s.bpm);
   const loopBars = useStudioStore((s) => s.loopBars);
   const sampleLoadWarning = useStudioStore((s) => s.sampleLoadWarning);
+  const sendBuses = useStudioStore((s) => s.sendBuses);
   const toggleMute = useStudioStore((s) => s.toggleMute);
   const toggleSolo = useStudioStore((s) => s.toggleSolo);
   const setTrackVolume = useStudioStore((s) => s.setTrackVolume);
@@ -327,7 +329,13 @@ export function RightStudioRack({
         setExportError(formatMissingSamplesError(preload.missing));
         return;
       }
-      const buffer = await renderTrackOffline(activeTrack, bpm, loopBars);
+      const buffer = await renderTrackOffline(
+        activeTrack,
+        bpm,
+        loopBars,
+        48000,
+        sendBuses,
+      );
       const wavBlob = encodeWavFromAudioBuffer(buffer);
       const url = URL.createObjectURL(wavBlob);
       const a = document.createElement('a');
@@ -521,6 +529,26 @@ export function RightStudioRack({
                 effects={activeTrack.effects ?? []}
                 accentVar={color.cssVar}
                 themeKey={themeKey}
+              />
+            </section>
+
+            <section
+              aria-label="Sends and returns"
+              className="border-t border-studio-border px-2.5 py-3"
+            >
+              <div className="mb-2 flex items-center gap-2 px-1">
+                <h2 className="text-[9px] font-semibold uppercase tracking-[0.16em] text-studio-muted">
+                  Sends &amp; Returns
+                </h2>
+                <span className="ml-auto font-mono text-[8px] uppercase tracking-[0.08em] text-studio-muted">
+                  {[sendBuses.a, sendBuses.b].filter((bus) => bus.enabled).length}
+                  /2 active
+                </span>
+              </div>
+              <SendsStrip
+                track={activeTrack}
+                sendBuses={sendBuses}
+                accentVar={color.cssVar}
               />
             </section>
 

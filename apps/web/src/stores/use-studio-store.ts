@@ -27,9 +27,15 @@ import {
   type EnvelopeConfig,
   type TrackEffect,
   type StudioPatch,
+  type SendBuses,
+  type SendBusConfig,
+  type SendBusId,
   normalizeTrackSound,
   normalizeSynthPatch,
   normalizeDrumKitPatch,
+  normalizeSendBuses,
+  normalizeTrackSends,
+  createDefaultSendBuses,
   drumKitFromSamplerPatch,
   getTrackSampleIds,
   resolveTrackSound,
@@ -98,6 +104,7 @@ type StudioEditSnapshot = Pick<
   | 'loopBars'
   | 'tracks'
   | 'customPatches'
+  | 'sendBuses'
   | 'activeStyleProfile'
 >;
 
@@ -166,6 +173,42 @@ const EFFECT_DEFAULTS: Record<TrackEffect['type'], TrackEffect> = {
     depthMs: 9,
     mix: 0.25,
   },
+  saturation: {
+    type: 'saturation',
+    enabled: true,
+    mode: 'saturation',
+    drive: 0.35,
+    tone: 0.65,
+    mix: 1,
+  },
+  eq: {
+    type: 'eq',
+    enabled: true,
+    lowGainDb: 0,
+    midGainDb: 0,
+    midFreqHz: 1000,
+    highGainDb: 0,
+    mix: 1,
+  },
+  compressor: {
+    type: 'compressor',
+    enabled: true,
+    thresholdDb: -18,
+    ratio: 4,
+    attackMs: 10,
+    releaseMs: 180,
+    makeupDb: 0,
+    mix: 1,
+  },
+  phaser: {
+    type: 'phaser',
+    enabled: true,
+    mode: 'phaser',
+    rateHz: 0.45,
+    depth: 0.6,
+    feedback: 0.35,
+    mix: 0.35,
+  },
   tapeEcho: {
     type: 'tapeEcho',
     enabled: true,
@@ -195,6 +238,7 @@ function withArrangementClips(tracks: SandboxTrackPreset[]): SandboxTrackPreset[
     const track = normalizeTrackSound(rawTrack);
     return ({
     ...track,
+    sends: normalizeTrackSends(track.sends),
     arrangementClips:
       track.arrangementClips ??
       [
@@ -218,6 +262,7 @@ function captureEditSnapshot(state: StudioState): StudioEditSnapshot {
     loopBars: state.loopBars,
     tracks: state.tracks,
     customPatches: state.customPatches,
+    sendBuses: state.sendBuses,
     activeStyleProfile: state.activeStyleProfile,
   });
 }
@@ -241,6 +286,7 @@ export interface StudioState {
   selectedDrumPadByTrack: Record<string, number>;
   tracks: SandboxTrackPreset[];
   customPatches: StudioPatch[];
+  sendBuses: SendBuses;
   activeStyleProfile: ActiveStyleProfile | null;
   checkpoints: StudioCheckpoint[];
   canUndo: boolean;
@@ -265,6 +311,7 @@ export interface StudioState {
     scale: string;
     tracks: SandboxTrackPreset[];
     customPatches?: StudioPatch[];
+    sendBuses?: SendBuses;
     isSandbox?: boolean;
   }) => void;
   applyVibeStarter: (starterId: string) => void;
@@ -323,6 +370,15 @@ export interface StudioState {
   toggleMute: (trackId: string) => void;
   toggleSolo: (trackId: string) => void;
   setTrackVolume: (trackId: string, volume: number) => void;
+  setTrackSend: (trackId: string, bus: SendBusId, level: number) => void;
+  updateSendBus: (
+    busId: SendBusId,
+    patch: Partial<Pick<SendBusConfig, 'enabled' | 'level' | 'pan'>>,
+  ) => void;
+  updateSendBusEffect: (
+    busId: SendBusId,
+    patch: Partial<Omit<TrackEffect, 'type'>>,
+  ) => void;
   updateTrackMacros: (trackId: string, macros: Partial<SynthMacros>) => void;
   updateTrackSynthPatch: (
     trackId: string,
@@ -510,6 +566,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     }
     scheduler.setTracks(snapshot.tracks);
     scheduler.updateConfig({ bpm: snapshot.bpm, loopBars: snapshot.loopBars });
+    scheduler.setSendBuses(snapshot.sendBuses);
     set({
       ...snapshot,
       selectedTrackId,
@@ -519,7 +576,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
     });
   }
 
+  const initialSendBuses = createDefaultSendBuses();
   scheduler.setTracks(initialTracks);
+  scheduler.setSendBuses(initialSendBuses);
   scheduler.updateConfig({
     bpm: DEMO_AMAPIANO_113BPM.bpm,
     loopBars: 4,
@@ -555,6 +614,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     selectedDrumPadByTrack: {},
     tracks: initialTracks,
     customPatches: [],
+    sendBuses: initialSendBuses,
     activeStyleProfile: activeStyleProfileFor('amapiano'),
     checkpoints: [],
     canUndo: false,
@@ -585,6 +645,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ),
       );
       const tracks = withArrangementClips(payload.tracks);
+      const sendBuses = normalizeSendBuses(payload.sendBuses);
       void preloadTrackSamples(tracks).then((result) => {
         set({
           sampleLoadWarning: result.ok
@@ -594,6 +655,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
       scheduler.setTracks(tracks);
       scheduler.updateConfig({ bpm: payload.bpm, loopBars });
+      scheduler.setSendBuses(sendBuses);
       set({
         projectId: payload.projectId,
         title: payload.title,
@@ -611,6 +673,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedDrumPadByTrack: {},
         tracks,
         customPatches: payload.customPatches ?? [],
+        sendBuses,
         activeStyleProfile: null,
         checkpoints: [],
         canUndo: false,
@@ -750,6 +813,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         muted: false,
         solo: false,
         effects: [],
+        sends: normalizeTrackSends(template.sends),
       };
 
       recordEdit();
@@ -1424,6 +1488,63 @@ export const useStudioStore = create<StudioState>((set, get) => {
       );
       scheduler.setTracks(tracks);
       set({ tracks, isDirty: true });
+    },
+
+    setTrackSend: (trackId, bus, level) => {
+      const track = get().tracks.find((item) => item.id === trackId);
+      if (!track) return;
+      const clamped = Math.max(0, Math.min(1, level));
+      const current = normalizeTrackSends(track.sends);
+      if (current[bus] === clamped) return;
+      recordEdit();
+      const tracks = get().tracks.map((item) =>
+        item.id === trackId
+          ? {
+              ...item,
+              sends: { ...normalizeTrackSends(item.sends), [bus]: clamped },
+            }
+          : item,
+      );
+      scheduler.setTracks(tracks);
+      set({ tracks, isDirty: true });
+    },
+
+    updateSendBus: (busId, patch) => {
+      const current = get().sendBuses[busId];
+      const nextBus = {
+        ...current,
+        ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+        ...(patch.level !== undefined
+          ? { level: Math.max(0, Math.min(1.5, patch.level)) }
+          : {}),
+        ...(patch.pan !== undefined
+          ? { pan: Math.max(-1, Math.min(1, patch.pan)) }
+          : {}),
+      };
+      if (JSON.stringify(nextBus) === JSON.stringify(current)) return;
+      recordEdit();
+      const sendBuses = normalizeSendBuses({
+        ...get().sendBuses,
+        [busId]: nextBus,
+      });
+      scheduler.setSendBuses(sendBuses);
+      set({ sendBuses, isDirty: true });
+    },
+
+    updateSendBusEffect: (busId, patch) => {
+      const current = get().sendBuses[busId];
+      const nextBus = {
+        ...current,
+        effect: { ...current.effect, ...patch },
+      };
+      if (JSON.stringify(nextBus) === JSON.stringify(current)) return;
+      recordEdit();
+      const sendBuses = normalizeSendBuses({
+        ...get().sendBuses,
+        [busId]: nextBus,
+      });
+      scheduler.setSendBuses(sendBuses);
+      set({ sendBuses, isDirty: true });
     },
 
     updateTrackMacros: (trackId, macros) => {

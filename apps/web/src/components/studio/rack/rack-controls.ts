@@ -91,7 +91,11 @@ export function buildEffectKnobs(effect: TrackEffect): RackKnobSpec[] {
     const rawDefault = Number(defaults[control.key] ?? control.min);
     const lowerKey = control.key.toLowerCase();
     const curve =
-      lowerKey === 'cutoffhz' || lowerKey === 'tonehz' ? ('log' as const) : ('linear' as const);
+      lowerKey === 'cutoffhz' ||
+      lowerKey === 'tonehz' ||
+      lowerKey === 'midfreqhz'
+        ? ('log' as const)
+        : ('linear' as const);
     return {
       id: control.key,
       label: control.label,

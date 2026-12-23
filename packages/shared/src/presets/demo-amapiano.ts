@@ -7,6 +7,7 @@ import type {
 } from '../schemas/midi';
 import { normalizeDrumKitPatch, normalizeSynthPatch, type DrumKitPatch, type SynthPatch, type TrackEffect } from '../schemas/synth';
 import type { SamplerPatch } from '../schemas/sampler';
+import type { TrackSends } from '../schemas/studio-session';
 
 export interface SandboxTrackPreset {
   id: string;
@@ -23,6 +24,7 @@ export interface SandboxTrackPreset {
   samplerPatch?: SamplerPatch;
   drumKit?: DrumKitPatch;
   effects?: TrackEffect[];
+  sends?: TrackSends;
   scaleOverride?: TrackScaleOverride;
 }
 

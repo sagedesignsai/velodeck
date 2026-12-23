@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   IconArrowDown,
   IconArrowUp,
@@ -13,18 +13,24 @@ import type { TrackEffect } from '@velodeck/shared';
 import {
   FaceplateKnob,
   FaceplateSegmented,
+  RackCompressorCurve,
   RackEffectScope,
+  RackEqCurve,
   RackFilterCurve,
+  RackSaturationCurve,
 } from '@velodeck/studio-stage';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@velodeck/ui/components/dropdown-menu';
 import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
 import {
+  EFFECT_CATEGORIES,
   EFFECT_DEFINITIONS,
   getEffectDefinition,
   type EffectType,
@@ -99,6 +105,59 @@ function EffectScope({
       />
     );
   }
+  if (effect.type === 'saturation') {
+    return (
+      <RackSaturationCurve
+        mode={effect.mode}
+        drive={effect.drive}
+        accentVar={accentVar}
+        themeKey={themeKey}
+        height={58}
+        ariaLabel={`${effect.mode} transfer curve`}
+      />
+    );
+  }
+  if (effect.type === 'eq') {
+    return (
+      <RackEqCurve
+        lowGainDb={effect.lowGainDb}
+        midGainDb={effect.midGainDb}
+        midFreqHz={effect.midFreqHz}
+        highGainDb={effect.highGainDb}
+        accentVar={accentVar}
+        themeKey={themeKey}
+        height={58}
+        ariaLabel="EQ frequency response"
+      />
+    );
+  }
+  if (effect.type === 'compressor') {
+    return (
+      <RackCompressorCurve
+        thresholdDb={effect.thresholdDb}
+        ratio={effect.ratio}
+        makeupDb={effect.makeupDb}
+        accentVar={accentVar}
+        themeKey={themeKey}
+        height={58}
+        ariaLabel="Compressor transfer curve"
+      />
+    );
+  }
+  if (effect.type === 'phaser') {
+    return (
+      <RackEffectScope
+        kind="phaser"
+        rateHz={effect.rateHz}
+        depth={effect.depth}
+        feedback={effect.feedback}
+        accentVar={accentVar}
+        themeKey={themeKey}
+        height={58}
+        ariaLabel={`${effect.mode} modulation scope`}
+      />
+    );
+  }
   return (
     <RackEffectScope
       kind="chorus"
@@ -124,6 +183,14 @@ function effectSummary(effect: TrackEffect): string {
       return `${effect.decaySec.toFixed(1)} s · ${formatPercent(effect.mix)} mix`;
     case 'chorus':
       return `${effect.rateHz.toFixed(2)} Hz · ${effect.depthMs.toFixed(1)} ms`;
+    case 'saturation':
+      return `${effect.mode === 'distortion' ? 'Distortion' : 'Saturation'} · ${formatPercent(effect.drive)} drive`;
+    case 'eq':
+      return `L ${effect.lowGainDb.toFixed(1)} dB · M ${effect.midGainDb.toFixed(1)} dB · H ${effect.highGainDb.toFixed(1)} dB`;
+    case 'compressor':
+      return `${effect.thresholdDb.toFixed(0)} dB · ${effect.ratio.toFixed(1)}:1`;
+    case 'phaser':
+      return `${effect.mode === 'flanger' ? 'Flanger' : 'Phaser'} · ${effect.rateHz.toFixed(2)} Hz`;
     default:
       return '';
   }
@@ -146,6 +213,16 @@ export function RackEffectsPanel({
   const moveTrackEffect = useStudioStore((state) => state.moveTrackEffect);
   const beginEditHistory = useStudioStore((state) => state.beginEditHistory);
   const endEditHistory = useStudioStore((state) => state.endEditHistory);
+  const effectGroups = useMemo(
+    () =>
+      EFFECT_CATEGORIES.map((category) => ({
+        category,
+        definitions: EFFECT_DEFINITIONS.filter(
+          (definition) => definition.category === category,
+        ),
+      })).filter((group) => group.definitions.length > 0),
+    [],
+  );
 
   useEffect(() => {
     if (dragIndex !== null && dragIndex >= effects.length) {
@@ -320,8 +397,8 @@ export function RackEffectsPanel({
                   </button>
                 </div>
 
-                <div className="flex items-start gap-2 px-2.5 py-2.5">
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div className="flex flex-col gap-2 px-2.5 py-2.5">
+                  <div className="flex min-w-0 flex-col gap-1.5">
                     {effect.type === 'filter' && (
                       <FaceplateSegmented
                         options={[
@@ -340,6 +417,56 @@ export function RackEffectsPanel({
                         className="max-w-[150px]"
                       />
                     )}
+                    {effect.type === 'saturation' && (
+                      <FaceplateSegmented
+                        options={[
+                          {
+                            value: 'saturation',
+                            label: 'Saturation',
+                            title: 'Soft saturation',
+                          },
+                          {
+                            value: 'distortion',
+                            label: 'Distortion',
+                            title: 'Harder distortion',
+                          },
+                        ]}
+                        value={effect.mode}
+                        onChange={(mode) =>
+                          updateTrackEffect(trackId, index, {
+                            mode,
+                          } as unknown as Partial<Omit<TrackEffect, 'type'>>)
+                        }
+                        accentVar={accentVar}
+                        ariaLabel="Saturation mode"
+                        className="max-w-[190px]"
+                      />
+                    )}
+                    {effect.type === 'phaser' && (
+                      <FaceplateSegmented
+                        options={[
+                          {
+                            value: 'phaser',
+                            label: 'Phaser',
+                            title: 'Allpass phaser',
+                          },
+                          {
+                            value: 'flanger',
+                            label: 'Flanger',
+                            title: 'Modulated short delay',
+                          },
+                        ]}
+                        value={effect.mode}
+                        onChange={(mode) =>
+                          updateTrackEffect(trackId, index, {
+                            mode,
+                          } as unknown as Partial<Omit<TrackEffect, 'type'>>)
+                        }
+                        accentVar={accentVar}
+                        ariaLabel="Phaser mode"
+                        className="max-w-[170px]"
+                      />
+                    )}
                     <EffectScope
                       effect={effect}
                       accentVar={accentVar}
@@ -347,7 +474,7 @@ export function RackEffectsPanel({
                     />
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-start justify-end gap-0.5">
+                  <div className="flex flex-wrap items-start gap-x-0.5 gap-y-1.5">
                     {knobs.map((knob) => (
                       <FaceplateKnob
                         key={knob.id}
@@ -416,19 +543,26 @@ export function RackEffectsPanel({
         <DropdownMenuContent
           side="left"
           align="start"
-          className="w-56 border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl"
+          className="max-h-80 w-60 overflow-y-auto border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl"
         >
-          {EFFECT_DEFINITIONS.map((definition) => (
-            <DropdownMenuItem
-              key={definition.type}
-              onClick={() => addEffect(definition.type)}
-              className="gap-2 px-2 py-2 text-xs"
-            >
-              <span className="font-medium">{definition.name}</span>
-              <span className="text-[10px] text-studio-muted">
-                {definition.description}
-              </span>
-            </DropdownMenuItem>
+          {effectGroups.map((group) => (
+            <DropdownMenuGroup key={group.category}>
+              <DropdownMenuLabel className="px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                {group.category}
+              </DropdownMenuLabel>
+              {group.definitions.map((definition) => (
+                <DropdownMenuItem
+                  key={definition.type}
+                  onClick={() => addEffect(definition.type)}
+                  className="flex-col items-start gap-0.5 px-2 py-1.5 text-xs"
+                >
+                  <span className="font-medium">{definition.name}</span>
+                  <span className="text-[10px] text-studio-muted">
+                    {definition.description}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>

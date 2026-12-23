@@ -1,11 +1,14 @@
-import type {
-  ArrangementClip,
-  DrumKitPatch,
-  PreviewNote,
-  SamplerPatch,
-  SynthPatch,
-  TrackEffect,
-  TrackRole,
+import {
+  createDefaultSendBuses,
+  type ArrangementClip,
+  type DrumKitPatch,
+  type PreviewNote,
+  type SamplerPatch,
+  type SendBuses,
+  type SynthPatch,
+  type TrackEffect,
+  type TrackRole,
+  type TrackSends,
 } from '@velodeck/shared';
 import { resolveEffectivePatch, triggerSynthNote } from './compiler';
 import {
@@ -14,7 +17,16 @@ import {
   triggerDrumHit,
   type DrumKitBusHandle,
 } from './drums';
-import { connectTrackEffects, getSpaceTailSec } from './effects';
+import {
+  connectTrackEffects,
+  getEffectTailSec,
+  getSpaceTailSec,
+} from './effects';
+import {
+  createSendBusGraph,
+  getTrackSendTailSec,
+  type SendBusGraph,
+} from './sends';
 import { triggerSamplerNote } from './sampler';
 import { expandArrangementNotes } from './midi-export';
 import {
@@ -40,6 +52,7 @@ export interface PlayableTrack {
   samplerPatch?: SamplerPatch;
   drumKit?: DrumKitPatch;
   effects?: TrackEffect[];
+  sends?: TrackSends;
 }
 
 export interface TransportConfig {
@@ -80,6 +93,8 @@ export class TransportScheduler {
   private trackOutputs = new Map<string, AudioNode>();
   private trackEffectCleanups: Array<() => void> = [];
   private synthNoteState = new Map<string, SynthNoteGlideState>();
+  private sendBuses: SendBuses = createDefaultSendBuses();
+  private sendGraph: SendBusGraph | null = null;
 
   private ensureContext(): AudioContext {
     if (!this.ctx || this.ctx.state === 'closed') {
@@ -213,12 +228,33 @@ export class TransportScheduler {
     }
   }
 
+  public setSendBuses(buses: SendBuses): void {
+    this.sendBuses = buses;
+    if (this.isPlaying && this.ctx && this.masterGain) {
+      this.rebuildTrackOutputs();
+    }
+  }
+
+  private ensureSendGraph(): SendBusGraph | null {
+    if (!this.ctx || !this.masterGain) return null;
+    if (!this.sendGraph) {
+      this.sendGraph = createSendBusGraph(
+        this.ctx,
+        this.masterGain,
+        this.sendBuses,
+      );
+    }
+    return this.sendGraph;
+  }
+
   public auditionPad(track: PlayableTrack, midiNote: number, velocity = 108): void {
     const ctx = this.ensureContext();
     this.resumeForPreview(ctx);
     if (!this.masterGain) return;
+    const sendGraph = createSendBusGraph(ctx, this.masterGain, this.sendBuses);
     const trackGain = ctx.createGain();
     trackGain.gain.value = track.volume;
+    const postFx = ctx.createGain();
     const space =
       track.role === 'drums'
         ? undefined
@@ -227,14 +263,30 @@ export class TransportScheduler {
     const cleanup = connectTrackEffects(
       ctx,
       trackGain,
-      this.masterGain,
+      postFx,
       track.effects,
       { patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx, space },
     );
+    postFx.connect(this.masterGain);
+    const extraNodes: AudioNode[] = [];
+    for (const busId of ['a', 'b'] as const) {
+      const level = Math.max(
+        0,
+        Math.min(1, track.sends?.[busId] ?? 0),
+      );
+      if (level <= 0.0005) continue;
+      const sendGain = ctx.createGain();
+      sendGain.gain.value = level;
+      postFx.connect(sendGain);
+      sendGain.connect(sendGraph.inputs[busId]);
+      extraNodes.push(sendGain);
+    }
     let drumBus: DrumKitBusHandle | null = null;
     let hitDestination: AudioNode = trackGain;
     if (track.role === 'drums' && track.drumKit) {
-      drumBus = createDrumKitBus(ctx, trackGain, track.drumKit);
+      drumBus = createDrumKitBus(ctx, trackGain, track.drumKit, {
+        sendReturns: sendGraph.inputs,
+      });
       hitDestination = drumBus.input;
     }
     const resolvedPatch = track.synthPatch || track.samplerPatch
@@ -252,6 +304,8 @@ export class TransportScheduler {
         velocity,
         ctx.currentTime,
         track.drumKit,
+        0,
+        { sendReturns: sendGraph.inputs },
       );
     } else if (track.samplerPatch) {
       triggerSamplerNote(
@@ -264,7 +318,16 @@ export class TransportScheduler {
         noteDurationSec,
       );
     } else if (track.role === 'drums') {
-      triggerDrumHit(ctx, trackGain, midiNote, velocity, ctx.currentTime);
+      triggerDrumHit(
+        ctx,
+        trackGain,
+        midiNote,
+        velocity,
+        ctx.currentTime,
+        undefined,
+        0,
+        { sendReturns: sendGraph.inputs },
+      );
     } else if (track.synthPatch) {
       triggerSynthNote(
         ctx,
@@ -279,25 +342,22 @@ export class TransportScheduler {
       );
     }
 
-    const effectTailSec = (track.effects ?? []).reduce((longest, effect) => {
-      if (!effect.enabled) return longest;
-      if (effect.type === 'delay' || effect.type === 'tapeEcho') {
-        return Math.max(longest, (effect.timeMs / 1000) * 4);
-      }
-      if (effect.type === 'reverb') return Math.max(longest, effect.decaySec);
-      return longest;
-    }, 0);
+    const effectTailSec = (track.effects ?? []).reduce(
+      (longest, effect) => Math.max(longest, getEffectTailSec(effect)),
+      0,
+    );
+    const sendTailSec = getTrackSendTailSec(track, this.sendBuses);
     const releaseSec = resolvedPatch?.releaseSec ?? 0;
     const drumTailSec = track.drumKit ? getDrumKitTailSec(track.drumKit) : 0;
     const cleanupMs = Math.min(
-      12000,
+      20000,
       (
         noteDurationSec +
         releaseSec +
         Math.max(
           0.9,
-          effectTailSec + getSpaceTailSec(space),
-          drumTailSec + 0.25,
+          effectTailSec + getSpaceTailSec(space) + sendTailSec,
+          drumTailSec + 0.25 + sendTailSec,
         ) +
         0.35
       ) * 1000,
@@ -305,6 +365,9 @@ export class TransportScheduler {
     globalThis.setTimeout(() => {
       cleanup();
       drumBus?.cleanup();
+      postFx.disconnect();
+      for (const node of extraNodes) node.disconnect();
+      sendGraph.cleanup();
     }, cleanupMs);
   }
 
@@ -401,6 +464,7 @@ export class TransportScheduler {
 
   private scheduleStep(stepBeat: number, time: number, secondsPerBeat: number): void {
     if (!this.ctx || !this.masterGain) return;
+    const sendInputs = this.ensureSendGraph()?.inputs;
     const anySolo = this.tracks.some((t) => t.solo);
 
     for (const track of this.tracks) {
@@ -442,6 +506,12 @@ export class TransportScheduler {
             });
           }
         }
+        if (track.role === 'drums') {
+          options = {
+            ...(options ?? {}),
+            drum: sendInputs ? { sendReturns: sendInputs } : {},
+          };
+        }
         triggerPlayableNote(
           this.ctx,
           trackGain,
@@ -460,12 +530,14 @@ export class TransportScheduler {
     if (!this.ctx || !this.masterGain) {
       throw new Error('Audio context must be initialized before creating track outputs');
     }
+    const sendGraph = this.ensureSendGraph();
     const gain = this.ctx.createGain();
     gain.gain.value = track.volume;
     const analyser = this.ctx.createAnalyser();
     analyser.fftSize = 256;
     analyser.smoothingTimeConstant = 0.7;
     gain.connect(analyser);
+    const postFx = this.ctx.createGain();
     const space =
       track.role === 'drums'
         ? undefined
@@ -474,19 +546,40 @@ export class TransportScheduler {
     const cleanup = connectTrackEffects(
       this.ctx,
       analyser,
-      this.masterGain,
+      postFx,
       track.effects,
       { patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx, space },
     );
+    postFx.connect(this.masterGain);
+    const sendNodes: AudioNode[] = [];
+    for (const busId of ['a', 'b'] as const) {
+      const level = Math.max(
+        0,
+        Math.min(1, track.sends?.[busId] ?? 0),
+      );
+      if (level <= 0.0005 || !sendGraph) continue;
+      const sendGain = this.ctx.createGain();
+      sendGain.gain.value = level;
+      postFx.connect(sendGain);
+      sendGain.connect(sendGraph.inputs[busId]);
+      sendNodes.push(sendGain);
+    }
     let drumBus: DrumKitBusHandle | null = null;
     let hitDestination: AudioNode = gain;
     if (track.role === 'drums' && track.drumKit) {
-      drumBus = createDrumKitBus(this.ctx, gain, track.drumKit);
+      drumBus = createDrumKitBus(
+        this.ctx,
+        gain,
+        track.drumKit,
+        sendGraph ? { sendReturns: sendGraph.inputs } : {},
+      );
       hitDestination = drumBus.input;
     }
     this.trackEffectCleanups.push(() => {
       drumBus?.cleanup();
       cleanup();
+      for (const node of sendNodes) node.disconnect();
+      postFx.disconnect();
       gain.disconnect();
     });
     this.trackOutputs.set(track.id, hitDestination);
@@ -496,6 +589,9 @@ export class TransportScheduler {
 
   private releaseTrackOutputs(deferSec = 0): void {
     const cleanups = this.trackEffectCleanups.splice(0).reverse();
+    const sendGraph = this.sendGraph;
+    this.sendGraph = null;
+    if (sendGraph) cleanups.unshift(sendGraph.cleanup);
     this.trackOutputs.clear();
     this.trackAnalysers.clear();
     const run = () => {

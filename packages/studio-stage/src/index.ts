@@ -45,19 +45,25 @@ export type {
 export { RackOutputScope } from './rack/RackOutputScope';
 export type { RackOutputScopeProps } from './rack/RackOutputScope';
 export {
+  RackCompressorCurve,
   RackDecayCurve,
   RackEffectScope,
   RackEnvelopeCurve,
+  RackEqCurve,
   RackFilterCurve,
+  RackSaturationCurve,
   RackSynthWaveform,
   RackWaveform,
 } from './rack/RackGraphs';
 export type {
+  RackCompressorCurveProps,
   RackDecayCurveProps,
   RackEffectScopeKind,
   RackEffectScopeProps,
   RackEnvelopeCurveProps,
+  RackEqCurveProps,
   RackFilterCurveProps,
+  RackSaturationCurveProps,
   RackSynthWaveformProps,
   RackWaveformProps,
 } from './rack/RackGraphs';
@@ -70,6 +76,7 @@ export {
   buildEnvelopePoints,
   buildLogFrequencies,
   clamp,
+  computeEqResponse,
   computeFilterResponse,
   normToValue,
   quantizeToStep,

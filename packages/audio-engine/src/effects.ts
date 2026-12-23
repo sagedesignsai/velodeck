@@ -7,6 +7,10 @@ interface EffectStage {
   cleanup: () => void;
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 function createParallelStage(
   ctx: BaseAudioContext,
   mix: number,
@@ -72,7 +76,50 @@ function createTapeCurve(): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-function createEffectStage(ctx: BaseAudioContext, effect: TrackEffect): EffectStage {
+/** Wave-shaping transfer curve shared by saturation and distortion modes. */
+export function createDriveCurve(
+  mode: 'saturation' | 'distortion',
+  drive: number,
+): Float32Array<ArrayBuffer> {
+  const samples = 512;
+  const curve = new Float32Array(
+    new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT),
+  );
+  const d = clamp(drive, 0, 1);
+  const k = 0.001 + d * (mode === 'distortion' ? 42 : 24);
+  const norm = Math.max(1e-6, Math.tanh(k));
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / (samples - 1) - 1;
+    const shaped = Math.tanh(x * k) / norm;
+    curve[i] =
+      mode === 'distortion'
+        ? clamp(shaped * 1.15, -1, 1)
+        : clamp(shaped, -1, 1);
+  }
+  return curve;
+}
+
+function saturationToneHz(tone: number): number {
+  return clamp(400 * Math.pow(45, clamp(tone, 0, 1)), 300, 18000);
+}
+
+/** Converts normalized compressor dB values for the transfer-curve graph. */
+export function compressorOutputDb(
+  inputDb: number,
+  thresholdDb: number,
+  ratio: number,
+  makeupDb: number,
+): number {
+  const over = inputDb - thresholdDb;
+  const compressed =
+    over > 0 ? thresholdDb + over / Math.max(1, ratio) : inputDb;
+  return compressed + makeupDb;
+}
+
+export function createEffectStage(
+  ctx: BaseAudioContext,
+  effect: TrackEffect,
+): EffectStage {
   if (effect.type === 'filter') {
     return createParallelStage(ctx, effect.mix, (input, output) => {
       const filter = ctx.createBiquadFilter();
@@ -135,6 +182,145 @@ function createEffectStage(ctx: BaseAudioContext, effect: TrackEffect): EffectSt
     });
   }
 
+  if (effect.type === 'saturation') {
+    return createParallelStage(ctx, effect.mix, (input, output) => {
+      const shaper = ctx.createWaveShaper();
+      const tone = ctx.createBiquadFilter();
+      shaper.curve = createDriveCurve(effect.mode, effect.drive);
+      shaper.oversample = '2x';
+      tone.type = 'lowpass';
+      tone.frequency.value = saturationToneHz(effect.tone);
+      tone.Q.value = 0.7;
+      input.connect(shaper);
+      shaper.connect(tone);
+      tone.connect(output);
+      return () => {
+        shaper.disconnect();
+        tone.disconnect();
+      };
+    });
+  }
+
+  if (effect.type === 'eq') {
+    return createParallelStage(ctx, effect.mix, (input, output) => {
+      const low = ctx.createBiquadFilter();
+      const mid = ctx.createBiquadFilter();
+      const high = ctx.createBiquadFilter();
+      low.type = 'lowshelf';
+      low.frequency.value = 180;
+      low.gain.value = effect.lowGainDb;
+      mid.type = 'peaking';
+      mid.frequency.value = effect.midFreqHz;
+      mid.Q.value = 0.9;
+      mid.gain.value = effect.midGainDb;
+      high.type = 'highshelf';
+      high.frequency.value = 6000;
+      high.gain.value = effect.highGainDb;
+      input.connect(low);
+      low.connect(mid);
+      mid.connect(high);
+      high.connect(output);
+      return () => {
+        low.disconnect();
+        mid.disconnect();
+        high.disconnect();
+      };
+    });
+  }
+
+  if (effect.type === 'compressor') {
+    return createParallelStage(ctx, effect.mix, (input, output) => {
+      if (typeof ctx.createDynamicsCompressor !== 'function') {
+        input.connect(output);
+        return undefined;
+      }
+      const compressor = ctx.createDynamicsCompressor();
+      const makeup = ctx.createGain();
+      compressor.threshold.value = effect.thresholdDb;
+      compressor.knee.value = 6;
+      compressor.ratio.value = effect.ratio;
+      compressor.attack.value = effect.attackMs / 1000;
+      compressor.release.value = effect.releaseMs / 1000;
+      makeup.gain.value = Math.pow(10, effect.makeupDb / 20);
+      input.connect(compressor);
+      compressor.connect(makeup);
+      makeup.connect(output);
+      return () => {
+        compressor.disconnect();
+        makeup.disconnect();
+      };
+    });
+  }
+
+  if (effect.type === 'phaser') {
+    return createParallelStage(ctx, effect.mix, (input, output) => {
+      if (effect.mode === 'flanger') {
+        const delay = ctx.createDelay(0.05);
+        const feedback = ctx.createGain();
+        const lfo = ctx.createOscillator();
+        const lfoDepth = ctx.createGain();
+        delay.delayTime.value = 0.004 + effect.depth * 0.002;
+        lfo.frequency.value = effect.rateHz;
+        lfo.type = 'sine';
+        lfoDepth.gain.value = effect.depth * 0.003;
+        feedback.gain.value = clamp(effect.feedback, 0, 0.85);
+        lfo.connect(lfoDepth);
+        lfoDepth.connect(delay.delayTime);
+        input.connect(delay);
+        delay.connect(output);
+        delay.connect(feedback);
+        feedback.connect(delay);
+        lfo.start();
+        return () => {
+          lfo.stop();
+          lfo.disconnect();
+          lfoDepth.disconnect();
+          feedback.disconnect();
+          delay.disconnect();
+        };
+      }
+      const baseFrequencies = [220, 520, 1100, 2400];
+      const filters = baseFrequencies.map((frequency) => {
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'allpass';
+        filter.frequency.value = frequency;
+        filter.Q.value = 0.9;
+        return filter;
+      });
+      const lfo = ctx.createOscillator();
+      const lfoDepth = ctx.createGain();
+      const feedback = ctx.createGain();
+      const feedbackDelay = ctx.createDelay(0.05);
+      feedbackDelay.delayTime.value = 0.001;
+      lfo.frequency.value = effect.rateHz;
+      lfo.type = 'sine';
+      lfoDepth.gain.value = effect.depth * 1400;
+      feedback.gain.value = clamp(effect.feedback, 0, 0.85);
+      lfo.connect(lfoDepth);
+      for (const filter of filters) {
+        lfoDepth.connect(filter.frequency);
+      }
+      let current: AudioNode = input;
+      for (const filter of filters) {
+        current.connect(filter);
+        current = filter;
+      }
+      current.connect(output);
+      current.connect(feedback);
+      feedback.connect(feedbackDelay);
+      feedbackDelay.connect(filters[0]!);
+      lfo.start();
+      return () => {
+        lfo.stop();
+        lfo.disconnect();
+        lfoDepth.disconnect();
+        feedback.disconnect();
+        feedbackDelay.disconnect();
+        for (const filter of filters) filter.disconnect();
+      };
+    });
+  }
+
   return createParallelStage(ctx, effect.mix, (input, output) => {
     const delay = ctx.createDelay(1.25);
     const tone = ctx.createBiquadFilter();
@@ -159,6 +345,17 @@ function createEffectStage(ctx: BaseAudioContext, effect: TrackEffect): EffectSt
       saturation.disconnect();
     };
   });
+}
+
+/** Estimated audible tail for an enabled effect (used for cleanup/offline length). */
+export function getEffectTailSec(effect: TrackEffect): number {
+  if (!effect.enabled) return 0;
+  if (effect.type === 'delay' || effect.type === 'tapeEcho') {
+    return (effect.timeMs / 1000) * 4;
+  }
+  if (effect.type === 'reverb') return effect.decaySec;
+  if (effect.type === 'chorus' || effect.type === 'phaser') return 0.25;
+  return 0;
 }
 
 export interface TrackEffectOptions {

@@ -14,6 +14,7 @@ import {
   buildEnvelopePoints,
   buildLogFrequencies,
   clamp,
+  computeEqResponse,
   computeFilterResponse,
   sampleWaveform,
   sampleWaveformSeries,
@@ -902,10 +903,257 @@ export function RackDecayCurve({
 }
 
 // ---------------------------------------------------------------------------
+// Saturation, EQ and compressor graphs
+// ---------------------------------------------------------------------------
+
+function sampleDriveCurve(
+  mode: 'saturation' | 'distortion',
+  drive: number,
+  x: number,
+): number {
+  const d = clamp(drive, 0, 1);
+  const k = 0.001 + d * (mode === 'distortion' ? 42 : 24);
+  const norm = Math.max(1e-6, Math.tanh(k));
+  const shaped = Math.tanh(x * k) / norm;
+  return mode === 'distortion'
+    ? clamp(shaped * 1.15, -1, 1)
+    : clamp(shaped, -1, 1);
+}
+
+export interface RackSaturationCurveProps extends GraphBaseProps {
+  mode: 'saturation' | 'distortion';
+  drive: number;
+}
+
+export function RackSaturationCurve({
+  mode,
+  drive,
+  accentVar,
+  themeKey,
+  height = 58,
+  className,
+  ariaLabel,
+}: RackSaturationCurveProps) {
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const pad = 10;
+      const plotW = Math.max(1, width - pad * 2);
+      const plotH = Math.max(1, h - pad * 2);
+      const midY = pad + plotH / 2;
+
+      gfx
+        .moveTo(pad, midY)
+        .lineTo(width - pad, midY)
+        .stroke({ color: palette.border, width: 1, alpha: 0.4 });
+      gfx
+        .moveTo(pad + plotW / 2, pad)
+        .lineTo(pad + plotW / 2, pad + plotH)
+        .stroke({ color: palette.border, width: 1, alpha: 0.25 });
+      drawPolyline(
+        gfx,
+        [
+          { x: pad, y: pad + plotH },
+          { x: pad + plotW, y: pad },
+        ],
+        palette.border,
+        1,
+        0.35,
+      );
+
+      const count = 96;
+      const points = Array.from({ length: count }, (_, index) => {
+        const t = index / (count - 1);
+        const x = t * 2 - 1;
+        return {
+          x: pad + t * plotW,
+          y: midY - sampleDriveCurve(mode, drive, x) * (plotH / 2) * 0.86,
+        };
+      });
+      drawPolyline(gfx, points, palette.accent, 5, 0.14);
+      drawPolyline(gfx, points, palette.accent, 1.8, 1);
+    },
+    [mode, drive],
+  );
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
+
+export interface RackEqCurveProps extends GraphBaseProps {
+  lowGainDb: number;
+  midGainDb: number;
+  midFreqHz: number;
+  highGainDb: number;
+}
+
+export function RackEqCurve({
+  lowGainDb,
+  midGainDb,
+  midFreqHz,
+  highGainDb,
+  accentVar,
+  themeKey,
+  height = 58,
+  className,
+  ariaLabel,
+}: RackEqCurveProps) {
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const padX = 10;
+      const padY = 8;
+      const plotW = Math.max(1, width - padX * 2);
+      const plotH = Math.max(1, h - padY * 2);
+      const minDb = -18;
+      const maxDb = 18;
+
+      for (const freq of [100, 1000, 10000]) {
+        const x = padX + (Math.log(freq / 20) / Math.log(20000 / 20)) * plotW;
+        gfx
+          .moveTo(x, padY)
+          .lineTo(x, padY + plotH)
+          .stroke({ color: palette.border, width: 1, alpha: 0.28 });
+      }
+      const zeroY = padY + (1 - (0 - minDb) / (maxDb - minDb)) * plotH;
+      gfx
+        .moveTo(padX, zeroY)
+        .lineTo(width - padX, zeroY)
+        .stroke({ color: palette.border, width: 1, alpha: 0.5 });
+
+      const freqs = buildLogFrequencies(20, 20000, Math.max(64, Math.floor(plotW / 2)));
+      const response = computeEqResponse(
+        lowGainDb,
+        midGainDb,
+        midFreqHz,
+        highGainDb,
+        freqs,
+      );
+      const points = response.map((db, index) => {
+        const x = padX + (index / (freqs.length - 1)) * plotW;
+        const clamped = clamp(db, minDb, maxDb);
+        const y = padY + (1 - (clamped - minDb) / (maxDb - minDb)) * plotH;
+        return { x, y };
+      });
+      drawPolyline(gfx, points, palette.accent, 5, 0.14);
+      drawPolyline(gfx, points, palette.accent, 1.8, 1);
+    },
+    [lowGainDb, midGainDb, midFreqHz, highGainDb],
+  );
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
+
+export interface RackCompressorCurveProps extends GraphBaseProps {
+  thresholdDb: number;
+  ratio: number;
+  makeupDb: number;
+}
+
+export function RackCompressorCurve({
+  thresholdDb,
+  ratio,
+  makeupDb,
+  accentVar,
+  themeKey,
+  height = 58,
+  className,
+  ariaLabel,
+}: RackCompressorCurveProps) {
+  const baseProps: GraphBaseProps = { accentVar, themeKey, height, className, ariaLabel };
+  const { containerRef, hostRef, unsupported } = useRackGraphSurface(
+    baseProps,
+    (gfx, palette, width, h) => {
+      drawFrame(gfx, palette, width, h);
+      const pad = 9;
+      const plotW = Math.max(1, width - pad * 2);
+      const plotH = Math.max(1, h - pad * 2);
+      const minDb = -60;
+      const maxDb = 24;
+      const toY = (db: number) =>
+        pad + (1 - (clamp(db, minDb, maxDb) - minDb) / (maxDb - minDb)) * plotH;
+
+      for (const db of [-48, -24, 0]) {
+        const y = toY(db);
+        gfx
+          .moveTo(pad, y)
+          .lineTo(width - pad, y)
+          .stroke({ color: palette.border, width: 1, alpha: 0.22 });
+      }
+      drawPolyline(
+        gfx,
+        [
+          { x: pad, y: toY(minDb) },
+          { x: pad + plotW, y: toY(0) },
+        ],
+        palette.border,
+        1,
+        0.4,
+      );
+
+      const thresholdX =
+        pad +
+        clamp((thresholdDb - minDb) / (0 - minDb), 0, 1) * plotW;
+      gfx
+        .moveTo(thresholdX, pad)
+        .lineTo(thresholdX, pad + plotH)
+        .stroke({ color: palette.fg, width: 1, alpha: 0.25 });
+
+      const safeRatio = Math.max(1, ratio);
+      const points = Array.from({ length: 72 }, (_, index) => {
+        const t = index / 71;
+        const inputDb = minDb + t * (0 - minDb);
+        const over = inputDb - thresholdDb;
+        const outDb =
+          (over > 0 ? thresholdDb + over / safeRatio : inputDb) + makeupDb;
+        return {
+          x: pad + t * plotW,
+          y: toY(outDb),
+        };
+      });
+      drawPolyline(gfx, points, palette.accent, 5, 0.14);
+      drawPolyline(gfx, points, palette.accent, 1.8, 1);
+    },
+    [thresholdDb, ratio, makeupDb],
+  );
+  return (
+    <GraphFrame
+      containerRef={containerRef}
+      hostRef={hostRef}
+      unsupported={unsupported}
+      height={height}
+      className={className}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Effect mini scopes
 // ---------------------------------------------------------------------------
 
-export type RackEffectScopeKind = 'delay' | 'tapeEcho' | 'reverb' | 'chorus';
+export type RackEffectScopeKind =
+  | 'delay'
+  | 'tapeEcho'
+  | 'reverb'
+  | 'chorus'
+  | 'phaser';
 
 export interface RackEffectScopeProps extends GraphBaseProps {
   kind: RackEffectScopeKind;
@@ -914,6 +1162,7 @@ export interface RackEffectScopeProps extends GraphBaseProps {
   decaySec?: number;
   rateHz?: number;
   depthMs?: number;
+  depth?: number;
   toneHz?: number;
 }
 
@@ -924,6 +1173,7 @@ export function RackEffectScope({
   decaySec = 1.4,
   rateHz = 0.8,
   depthMs = 9,
+  depth = 0.6,
   toneHz = 4800,
   accentVar,
   themeKey,
@@ -992,6 +1242,36 @@ export function RackEffectScope({
         return;
       }
 
+      if (kind === 'phaser') {
+        const cycles = Math.max(0.35, Math.min(4, rateHz));
+        const safeDepth = Math.max(0, Math.min(1, depth));
+        const amplitude = (0.2 + safeDepth * 0.68) * (plotH / 2);
+        const midY = padY + plotH / 2;
+        const layerCount = 1 + Math.round(Math.max(0, Math.min(0.85, feedback)) * 4);
+        for (let layer = layerCount - 1; layer >= 0; layer--) {
+          const phase = layer * 0.65;
+          const points = Array.from({ length: 64 }, (_, index) => {
+            const t = index / 63;
+            return {
+              x: padX + t * plotW,
+              y:
+                midY -
+                Math.sin(t * Math.PI * 2 * cycles + phase) *
+                  amplitude *
+                  (1 - layer * 0.13),
+            };
+          });
+          drawPolyline(
+            gfx,
+            points,
+            palette.accent,
+            layer === 0 ? 1.8 : 1,
+            layer === 0 ? 1 : Math.max(0.12, 0.42 - layer * 0.07),
+          );
+        }
+        return;
+      }
+
       // Chorus / LFO.
       const cycles = Math.max(0.5, Math.min(4, rateHz));
       const amplitude = (0.28 + Math.max(0, Math.min(1, depthMs / 30)) * 0.55) * (plotH / 2);
@@ -1010,7 +1290,7 @@ export function RackEffectScope({
       drawPolyline(gfx, secondary, palette.accent, 1.2, 0.4);
       drawPolyline(gfx, primary, palette.accent, 1.8, 1);
     },
-    [kind, timeMs, feedback, decaySec, rateHz, depthMs, toneHz],
+    [kind, timeMs, feedback, decaySec, rateHz, depthMs, depth, toneHz],
   );
 
   return (

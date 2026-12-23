@@ -84,6 +84,7 @@ export function DeliverLens({
   const selectTrack = useStudioStore((s) => s.selectTrack);
   const bpm = useStudioStore((s) => s.bpm);
   const loopBars = useStudioStore((s) => s.loopBars);
+  const sendBuses = useStudioStore((s) => s.sendBuses);
   const musicalKey = useStudioStore((s) => s.musicalKey);
   const scale = useStudioStore((s) => s.scale);
   const projectId = useStudioStore((s) => s.projectId);
@@ -170,7 +171,13 @@ export function DeliverLens({
         setExportError(formatMissingSamplesError(preload.missing));
         return;
       }
-      const buffer = await renderTrackOffline(track, bpm, loopBars);
+      const buffer = await renderTrackOffline(
+        track,
+        bpm,
+        loopBars,
+        48000,
+        sendBuses,
+      );
       const wavBlob = encodeWavFromAudioBuffer(buffer);
       downloadBlob(wavBlob, track.fileName.replace(/\.mid$/i, '.wav'));
     } finally {

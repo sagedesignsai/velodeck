@@ -115,6 +115,7 @@ export async function reviewStudioAudio(
       state.masterVolume,
       24_000,
       input.startBar,
+      state.sendBuses,
     );
     const metrics = measureAudioBuffer(preview);
     if (metrics.peakDb < -72) {

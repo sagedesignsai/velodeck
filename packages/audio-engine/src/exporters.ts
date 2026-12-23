@@ -1,6 +1,18 @@
+import {
+  createDefaultSendBuses,
+  type SendBuses,
+} from '@velodeck/shared';
 import { resolveEffectivePatch } from './compiler';
 import { createDrumKitBus, getDrumKitTailSec } from './drums';
-import { connectTrackEffects, getSpaceTailSec } from './effects';
+import {
+  connectTrackEffects,
+  getEffectTailSec,
+  getSpaceTailSec,
+} from './effects';
+import {
+  createSendBusGraph,
+  getTrackSendTailSec,
+} from './sends';
 import { expandArrangementNotes } from './midi-export';
 import {
   triggerPlayableNote,
@@ -102,6 +114,43 @@ export function measureAudioBuffer(buffer: AudioBuffer): AudioPreviewMetrics {
   };
 }
 
+function spaceForTrack(track: PlayableTrack): number | undefined {
+  // Drum space is handled by the kit bus room, not the track FX chain.
+  return track.role === 'drums'
+    ? undefined
+    : track.synthPatch?.macros.space ??
+        track.samplerPatch?.macros.space;
+}
+
+function trackTailSec(track: PlayableTrack, buses: SendBuses): number {
+  const space = spaceForTrack(track);
+  const effectTail = (track.effects ?? []).reduce(
+    (longest, effect) => Math.max(longest, getEffectTailSec(effect)),
+    0,
+  );
+  const tonePatch =
+    track.role !== 'drums'
+      ? track.synthPatch ?? track.samplerPatch
+      : undefined;
+  const synthRelease = tonePatch
+    ? resolveEffectivePatch(tonePatch).releaseSec
+    : 0;
+  const drumTail =
+    track.role === 'drums' && track.drumKit
+      ? getDrumKitTailSec(track.drumKit)
+      : 0;
+  const sendTail = getTrackSendTailSec(track, buses);
+  return Math.max(
+    1.0,
+    effectTail +
+      getSpaceTailSec(space) +
+      synthRelease +
+      drumTail +
+      sendTail +
+      0.25,
+  );
+}
+
 /**
  * Renders a soloed PlayableTrack offline at 48kHz stereo via OfflineAudioContext.
  */
@@ -110,40 +159,12 @@ export async function renderTrackOffline(
   bpm: number,
   bars: number,
   sampleRate = 48000,
+  sendBuses?: SendBuses,
 ): Promise<AudioBuffer> {
   const secondsPerBeat = 60 / bpm;
-  // Drum space is handled by the kit bus room, not the track FX chain.
-  const space =
-    track.role === 'drums'
-      ? undefined
-      : track.synthPatch?.macros.space ??
-        track.samplerPatch?.macros.space;
-  const effectTailSec = (track.effects ?? []).reduce(
-    (longest, effect) => {
-      if (!effect.enabled) return longest;
-      if (effect.type === 'delay' || effect.type === 'tapeEcho') {
-        return Math.max(longest, (effect.timeMs / 1000) * 4);
-      }
-      if (effect.type === 'reverb') return Math.max(longest, effect.decaySec);
-      return longest;
-    },
-    getSpaceTailSec(space),
-  );
-  const tonePatch =
-    track.role !== 'drums'
-      ? track.synthPatch ?? track.samplerPatch
-      : undefined;
-  const synthReleaseSec = tonePatch
-    ? resolveEffectivePatch(tonePatch).releaseSec
-    : 0;
-  const drumTailSec =
-    track.role === 'drums' && track.drumKit
-      ? getDrumKitTailSec(track.drumKit)
-      : 0;
-  const tailSec = Math.max(
-    1.0,
-    effectTailSec + synthReleaseSec + drumTailSec + 0.25,
-  );
+  const buses = sendBuses ?? createDefaultSendBuses();
+  const space = spaceForTrack(track);
+  const tailSec = trackTailSec(track, buses);
   const expandedNotes = expandArrangementNotes(track.notes, track.arrangementClips);
   const notes = track.synthPatch
     ? prepareSynthNotes(expandedNotes, track.synthPatch.voice)
@@ -159,15 +180,30 @@ export async function renderTrackOffline(
   const durationSec = endBeat * secondsPerBeat + tailSec;
   const ctx = new OfflineAudioContext(2, Math.ceil(durationSec * sampleRate), sampleRate);
 
+  const sendGraph = createSendBusGraph(ctx, ctx.destination, buses);
   const trackGain = ctx.createGain();
   trackGain.gain.value = track.volume;
-  connectTrackEffects(ctx, trackGain, ctx.destination, track.effects, {
+  const postFx = ctx.createGain();
+  const cleanupEffects = connectTrackEffects(ctx, trackGain, postFx, track.effects, {
     patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx,
     space,
   });
+  postFx.connect(ctx.destination);
+  const extraNodes: AudioNode[] = [];
+  for (const busId of ['a', 'b'] as const) {
+    const level = Math.max(0, Math.min(1, track.sends?.[busId] ?? 0));
+    if (level <= 0.0005) continue;
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = level;
+    postFx.connect(sendGain);
+    sendGain.connect(sendGraph.inputs[busId]);
+    extraNodes.push(sendGain);
+  }
   const drumBus =
     track.role === 'drums' && track.drumKit
-      ? createDrumKitBus(ctx, trackGain, track.drumKit)
+      ? createDrumKitBus(ctx, trackGain, track.drumKit, {
+          sendReturns: sendGraph.inputs,
+        })
       : null;
   const hitDestination = drumBus?.input ?? trackGain;
 
@@ -194,6 +230,9 @@ export async function renderTrackOffline(
         glideState = { lastPitch: note.pitch, lastEndTime: endTime };
       }
     }
+    if (track.role === 'drums') {
+      options = { ...(options ?? {}), drum: { sendReturns: sendGraph.inputs } };
+    }
     triggerPlayableNote(
       ctx,
       hitDestination,
@@ -206,7 +245,14 @@ export async function renderTrackOffline(
     );
   }
 
-  return ctx.startRendering();
+  const rendered = await ctx.startRendering();
+  drumBus?.cleanup();
+  cleanupEffects();
+  for (const node of extraNodes) node.disconnect();
+  postFx.disconnect();
+  trackGain.disconnect();
+  sendGraph.cleanup();
+  return rendered;
 }
 
 /**
@@ -220,6 +266,7 @@ export async function renderProjectOffline(
   masterVolume = 0.85,
   sampleRate = 24_000,
   startBar = 1,
+  sendBuses?: SendBuses,
 ): Promise<AudioBuffer> {
   if (!Number.isInteger(bars) || bars < 1 || bars > 8) {
     throw new RangeError('Audio review previews must contain 1–8 bars.');
@@ -231,69 +278,137 @@ export async function renderProjectOffline(
     throw new RangeError('BPM must be between 40 and 240.');
   }
 
+  const buses = sendBuses ?? createDefaultSendBuses();
+  const secondsPerBeat = 60 / bpm;
   const startBeat = (startBar - 1) * 4;
   const endBeat = startBeat + bars * 4;
   const hasSolo = tracks.some((track) => track.solo && !track.muted);
   const audibleTracks = tracks.filter(
     (track) => !track.muted && (!hasSolo || track.solo),
   );
-  const renderedTracks = await Promise.all(
-    audibleTracks.map((track) => {
-      const notes = expandArrangementNotes(track.notes, track.arrangementClips)
-        .filter(
-          (note) =>
-            note.startBeat < endBeat &&
-            note.startBeat + note.durationBeats > startBeat,
-        )
-        .map((note) => {
-          const clippedStart = Math.max(startBeat, note.startBeat);
-          const clippedEnd = Math.min(
-            endBeat,
-            note.startBeat + note.durationBeats,
-          );
-          return {
-            ...note,
-            startBeat: clippedStart - startBeat,
-            durationBeats: clippedEnd - clippedStart,
-          };
-        });
-      return renderTrackOffline(
-        { ...track, notes, arrangementClips: undefined },
-        bpm,
-        bars,
-        sampleRate,
-      );
-    }),
+  const tailSec = audibleTracks.reduce(
+    (longest, track) => Math.max(longest, trackTailSec(track, buses)),
+    1.0,
   );
-
-  const length = Math.max(
-    Math.ceil((bars * 4 * 60) / bpm * sampleRate) + sampleRate,
-    ...renderedTracks.map((buffer) => buffer.length),
+  const durationSec = bars * 4 * secondsPerBeat + tailSec;
+  const ctx = new OfflineAudioContext(
+    2,
+    Math.ceil(durationSec * sampleRate),
+    sampleRate,
   );
-  const left = new Float32Array(length);
-  const right = new Float32Array(length);
-  const masterGain = Math.max(0, Math.min(1, masterVolume));
+  const masterGain = ctx.createGain();
+  masterGain.gain.value = Math.max(0, Math.min(1, masterVolume));
+  masterGain.connect(ctx.destination);
+  const sendGraph = createSendBusGraph(ctx, masterGain, buses);
+  const cleanups: Array<() => void> = [() => sendGraph.cleanup()];
 
-  for (const buffer of renderedTracks) {
-    const sourceLeft = buffer.getChannelData(0);
-    const sourceRight = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : sourceLeft;
-    const frameCount = Math.min(length, buffer.length);
-    for (let frame = 0; frame < frameCount; frame++) {
-      left[frame] += sourceLeft[frame]! * masterGain;
-      right[frame] += sourceRight[frame]! * masterGain;
+  for (const track of audibleTracks) {
+    const notes = expandArrangementNotes(track.notes, track.arrangementClips)
+      .filter(
+        (note) =>
+          note.startBeat < endBeat &&
+          note.startBeat + note.durationBeats > startBeat,
+      )
+      .map((note) => {
+        const clippedStart = Math.max(startBeat, note.startBeat);
+        const clippedEnd = Math.min(
+          endBeat,
+          note.startBeat + note.durationBeats,
+        );
+        return {
+          ...note,
+          startBeat: clippedStart - startBeat,
+          durationBeats: clippedEnd - clippedStart,
+        };
+      });
+    const preparedNotes = track.synthPatch
+      ? prepareSynthNotes(notes, track.synthPatch.voice)
+      : notes;
+    const space = spaceForTrack(track);
+    const trackGain = ctx.createGain();
+    trackGain.gain.value = track.volume;
+    const postFx = ctx.createGain();
+    const cleanupEffects = connectTrackEffects(
+      ctx,
+      trackGain,
+      postFx,
+      track.effects,
+      {
+        patchFx: track.synthPatch?.fx ?? track.samplerPatch?.fx,
+        space,
+      },
+    );
+    postFx.connect(masterGain);
+    const extraNodes: AudioNode[] = [];
+    for (const busId of ['a', 'b'] as const) {
+      const level = Math.max(0, Math.min(1, track.sends?.[busId] ?? 0));
+      if (level <= 0.0005) continue;
+      const sendGain = ctx.createGain();
+      sendGain.gain.value = level;
+      postFx.connect(sendGain);
+      sendGain.connect(sendGraph.inputs[busId]);
+      extraNodes.push(sendGain);
     }
+    const drumBus =
+      track.role === 'drums' && track.drumKit
+        ? createDrumKitBus(ctx, trackGain, track.drumKit, {
+            sendReturns: sendGraph.inputs,
+          })
+        : null;
+    const hitDestination = drumBus?.input ?? trackGain;
+
+    const orderedNotes = track.synthPatch
+      ? [...preparedNotes].sort(
+          (left, right) =>
+            left.startBeat - right.startBeat || left.pitch - right.pitch,
+        )
+      : preparedNotes;
+    let glideState: SynthNoteGlideState | undefined;
+    for (const note of orderedNotes) {
+      const startTime = note.startBeat * secondsPerBeat;
+      const endTime = startTime + note.durationBeats * secondsPerBeat;
+      let options: PlayableNoteOptions | undefined;
+      if (track.synthPatch) {
+        const voice = track.synthPatch.voice;
+        const expression = resolveSynthNoteExpression(
+          voice,
+          startTime,
+          glideState,
+        );
+        if (voice.mode !== 'poly') {
+          options = { synth: expression };
+          glideState = { lastPitch: note.pitch, lastEndTime: endTime };
+        }
+      }
+      if (track.role === 'drums') {
+        options = {
+          ...(options ?? {}),
+          drum: { sendReturns: sendGraph.inputs },
+        };
+      }
+      triggerPlayableNote(
+        ctx,
+        hitDestination,
+        track,
+        note,
+        startTime,
+        note.durationBeats * secondsPerBeat,
+        secondsPerBeat,
+        options,
+      );
+    }
+    cleanups.push(() => {
+      drumBus?.cleanup();
+      cleanupEffects();
+      for (const node of extraNodes) node.disconnect();
+      postFx.disconnect();
+      trackGain.disconnect();
+    });
   }
 
-  return {
-    numberOfChannels: 2,
-    sampleRate,
-    length,
-    getChannelData: (channel: number) => {
-      if (channel === 0) return left;
-      if (channel === 1) return right;
-      throw new RangeError(`Audio preview channel ${channel} is unavailable.`);
-    },
-  } as AudioBuffer;
+  const rendered = await ctx.startRendering();
+  for (const cleanup of cleanups.reverse()) cleanup();
+  return rendered;
 }
 
 /**

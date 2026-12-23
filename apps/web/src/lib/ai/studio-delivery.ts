@@ -129,8 +129,11 @@ export async function executeStudioDeliveryCommand(
             samplerPatch: track.samplerPatch,
             drumKit: track.drumKit,
             effects: track.effects,
+            sends: track.sends,
             scaleOverride: track.scaleOverride,
           })),
+          customPatches: state.customPatches,
+          sendBuses: state.sendBuses,
         }),
       });
       if (!saveRes.ok) {
@@ -193,7 +196,13 @@ export async function executeStudioDeliveryCommand(
           formatMissingSamplesError(preload.missing),
         );
       }
-      const buffer = await renderTrackOffline(track, state.bpm, state.loopBars);
+      const buffer = await renderTrackOffline(
+        track,
+        state.bpm,
+        state.loopBars,
+        48000,
+        state.sendBuses,
+      );
       const wavBlob = encodeWavFromAudioBuffer(buffer);
       downloadBlob(wavBlob, track.fileName.replace(/\.mid$/i, '.wav'));
     }

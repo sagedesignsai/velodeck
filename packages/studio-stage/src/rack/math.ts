@@ -176,3 +176,23 @@ export function buildLogFrequencies(minHz = 20, maxHz = 20000, count = 96): numb
     return safeMin * Math.pow(safeMax / safeMin, t);
   });
 }
+
+/** Approximate three-band EQ magnitude response for the rack graph. */
+export function computeEqResponse(
+  lowGainDb: number,
+  midGainDb: number,
+  midFreqHz: number,
+  highGainDb: number,
+  frequencies: readonly number[],
+): number[] {
+  const midFreq = clamp(midFreqHz, 50, 18000);
+  return frequencies.map((frequency) => {
+    const f = Math.max(10, frequency);
+    const low = lowGainDb / (1 + Math.pow(f / 180, 2));
+    const highRatio = Math.pow(f / 6000, 2);
+    const high = (highGainDb * highRatio) / (1 + highRatio);
+    const x = Math.log2(f / midFreq) / 0.8;
+    const mid = midGainDb * Math.exp(-0.5 * x * x);
+    return clamp(low + mid + high, -24, 24);
+  });
+}
