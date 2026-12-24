@@ -1,0 +1,313 @@
+.vd-docs {
+  color: var(--studio-fg);
+  font-family: var(--font-sans), sans-serif;
+}
+
+.vd-docs-frame {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 1.15rem 1.15rem 4.5rem;
+}
+
+.vd-docs-rail-title {
+  margin: 0 0 0.55rem;
+  color: var(--studio-muted);
+  font-family: var(--font-mono), monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+
+.vd-docs-rail ol,
+.vd-docs-outline ol {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.15rem 0 0.35rem;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.vd-docs-rail a,
+.vd-docs-outline a {
+  color: var(--studio-muted);
+  text-decoration: none;
+}
+
+.vd-docs-rail a {
+  display: inline-flex;
+  border-radius: 999px;
+}
+
+.vd-docs-rail a span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.32rem 0.7rem 0.32rem 0.55rem;
+  border-radius: inherit;
+  white-space: nowrap;
+  font-size: 0.92rem;
+  line-height: 1.3;
+}
+
+.vd-docs-rail a span::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: none;
+  border-radius: 999px;
+  background: var(--vd-tone);
+}
+
+.vd-docs-rail a span[data-tone='melody'] { --vd-tone: var(--track-melody); }
+.vd-docs-rail a span[data-tone='drums'] { --vd-tone: var(--track-drums); }
+.vd-docs-rail a span[data-tone='bass'] { --vd-tone: var(--track-bass); }
+.vd-docs-rail a span[data-tone='chords'] { --vd-tone: var(--track-chords); }
+.vd-docs-rail a span[data-tone='fx'] { --vd-tone: var(--track-fx); }
+
+.vd-docs-rail a.is-active span {
+  color: var(--studio-fg);
+  background: color-mix(in oklch, var(--vd-tone) 18%, transparent);
+}
+
+.vd-docs-rail a:focus-visible,
+.vd-docs-outline a:focus-visible,
+.vd-docs-article a:focus-visible {
+  outline: 2px solid var(--track-melody);
+  outline-offset: 2px;
+}
+
+.vd-docs-article {
+  min-width: 0;
+  max-width: 72ch;
+}
+
+.vd-docs-article h1,
+.vd-docs-article h2,
+.vd-docs-article h3,
+.vd-docs-article h4 {
+  font-family: var(--font-display), sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  scroll-margin-top: 1rem;
+}
+
+.vd-docs-article h1 {
+  margin: 0 0 0.8rem;
+  font-size: clamp(1.8rem, 3vw, 2.45rem);
+}
+
+.vd-docs-article h2 {
+  margin: 2.1rem 0 0.65rem;
+  font-size: 1.45rem;
+}
+
+.vd-docs-article h3 {
+  margin: 1.5rem 0 0.45rem;
+  font-size: 1.12rem;
+}
+
+.vd-docs-article p,
+.vd-docs-article li {
+  font-size: 1.02rem;
+  line-height: 1.65;
+}
+
+.vd-docs-article p {
+  margin: 0 0 0.9rem;
+}
+
+.vd-docs-article a {
+  color: var(--track-melody);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.16em;
+}
+
+.vd-docs-article code {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.86em;
+}
+
+.vd-docs-article p code,
+.vd-docs-article li code,
+.vd-docs-article td code {
+  padding: 0.08em 0.32em;
+  border-radius: 0.3rem;
+  background: color-mix(in oklch, var(--studio-elevated) 80%, var(--studio-bg));
+}
+
+.vd-docs-article pre {
+  margin: 0 0 1.1rem;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.55rem;
+  background: color-mix(in oklch, var(--studio-bg) 72%, #000 10%);
+}
+
+.vd-docs-article pre code {
+  background: transparent;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.vd-docs-article ul,
+.vd-docs-article ol {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+}
+
+.vd-docs-article li + li {
+  margin-top: 0.28rem;
+}
+
+.vd-docs-article li > p {
+  margin: 0;
+}
+
+.vd-docs-article hr {
+  margin: 1.6rem 0;
+  border: 0;
+  border-top: 1px solid var(--studio-border);
+}
+
+.vd-docs-article blockquote {
+  margin: 0 0 1rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--track-chords);
+  color: var(--studio-muted);
+}
+
+.vd-docs-table {
+  width: min(100%, 920px);
+  max-width: calc(100vw - 2.4rem);
+  margin: 0 0 1.2rem;
+  overflow-x: auto;
+}
+
+.vd-docs-article table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.vd-docs-article th,
+.vd-docs-article td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--studio-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.vd-docs-article th {
+  font-family: var(--font-display), sans-serif;
+  font-weight: 600;
+}
+
+.vd-docs-diagram {
+  width: min(100%, 920px);
+  max-width: calc(100vw - 2.4rem);
+  margin: 0.3rem 0 1.3rem;
+  padding: 0.85rem 0.9rem 0.7rem;
+  overflow-x: auto;
+  border: 1px solid var(--studio-border);
+  border-left: 3px solid var(--track-melody);
+  border-radius: 0.2rem 0.7rem 0.7rem 0.2rem;
+  background:
+    linear-gradient(90deg, color-mix(in oklch, var(--track-melody) 10%, transparent), transparent 2.2rem),
+    color-mix(in oklch, var(--studio-card) 86%, var(--studio-bg));
+}
+
+.vd-docs-diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.vd-docs-diagram.is-pending,
+.vd-docs-diagram.is-error {
+  color: var(--studio-muted);
+}
+
+.vd-docs-diagram.is-error pre {
+  margin-top: 0.6rem;
+}
+
+.vd-docs-file {
+  border-bottom: 1px dashed var(--studio-border);
+  font-family: var(--font-mono), monospace;
+  font-size: 0.86em;
+}
+
+.vd-docs-outline {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .vd-docs-frame {
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+    padding: 1.6rem 1.6rem 5rem;
+  }
+
+  .vd-docs-rail {
+    position: sticky;
+    top: 1rem;
+  }
+
+  .vd-docs-rail ol {
+    display: grid;
+    gap: 0.12rem;
+    overflow: visible;
+  }
+
+  .vd-docs-rail a {
+    border-radius: 0.45rem;
+  }
+
+  .vd-docs-rail a span {
+    width: 100%;
+    padding: 0.38rem 0.45rem;
+    white-space: normal;
+  }
+}
+
+@media (min-width: 1180px) {
+  .vd-docs-frame {
+    grid-template-columns: 210px minmax(0, 72ch) 168px;
+    width: min(1240px, 100%);
+  }
+
+  .vd-docs-outline {
+    display: block;
+    position: sticky;
+    top: 1rem;
+  }
+
+  .vd-docs-outline ol {
+    display: grid;
+    gap: 0.35rem;
+    overflow: visible;
+  }
+
+  .vd-docs-outline a {
+    display: block;
+    font-size: 0.82rem;
+    line-height: 1.35;
+  }
+
+  .vd-docs-outline li[data-level='3'] a {
+    padding-left: 0.7rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-docs-rail ol {
+    scroll-behavior: auto;
+  }
+}

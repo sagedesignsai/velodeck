@@ -22,6 +22,7 @@
     "@tabler/icons-react": "^3.59.0",
     "@velodeck/ai-services": "workspace:*",
     "@velodeck/audio-engine": "workspace:*",
+    "@velodeck/docs": "workspace:*",
     "@velodeck/shared": "workspace:*",
     "@velodeck/studio-stage": "workspace:*",
     "@velodeck/ui": "workspace:*",

@@ -1,4 +1,5 @@
 import {
+  IconBook,
   IconCreditCard,
   IconFolders,
   IconMusic,
@@ -35,6 +36,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
     label: 'Account',
     items: [
       { href: '/pricing', label: 'Plans & credits', icon: IconCreditCard },
+      { href: '/docs', label: 'Handbook', icon: IconBook },
     ],
   },
 ];

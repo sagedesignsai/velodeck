@@ -107,5 +107,7 @@ prompts for common arrangement edits.
 - `pnpm db:generate` / `pnpm db:push` — Generate/push Drizzle migrations to Neon Postgres
 
 ## Documentation
+- [docs/development/README.md](./docs/development/README.md) — How the application works: architecture, studio session, audio, co-producer, API, and extension checklists, with Mermaid diagrams
+- [codemap.md](./codemap.md) — Repository atlas for agents and new contributors
 - [BRANDING.md](./BRANDING.md) — Name rationale, logo assets, and OKLCH track color tokens
 - [AGENTS.md](./AGENTS.md) — Engineering conventions and AI coding agent instructions
