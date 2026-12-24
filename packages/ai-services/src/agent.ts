@@ -3,6 +3,7 @@ import {
   ToolLoopAgent,
   isStepCount,
   tool,
+  type LanguageModel,
 } from 'ai';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -120,6 +121,8 @@ export function createProducerAgent(options: {
   projectContext: ProjectContext;
   toolsContext: ProducerAgentContext;
   modelId?: ProviderModelId;
+  /** Overrides the registry-resolved model. Used by headless runs and tests. */
+  model?: LanguageModel;
   onEnd?: () => Promise<void> | void;
 }) {
   const { projectContext, toolsContext, modelId, onEnd } = options;
@@ -238,7 +241,7 @@ export function createProducerAgent(options: {
   );
 
   return new ToolLoopAgent({
-    model: getLanguageModel(modelId),
+    model: options.model ?? getLanguageModel(modelId),
     instructions: [
       'You are VeloDeck, an encouraging AI music co-producer helping people make and arrange tracks in the browser Studio.',
       `Current session lock: ${projectContext.bpm} BPM, Key ${projectContext.musicalKey} ${projectContext.scale} (${projectContext.timeSignature}).`,
