@@ -12,7 +12,7 @@ import {
 } from '@velodeck/ui/components/context-menu';
 import { getArrangementClipPatternNotes } from '@velodeck/shared';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
-import { getThemeColor, TRACK_COLOR_MAP } from './track-colors';
+import { getThemeColor, TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 const ROW_HEIGHT = 64;
 const HEADER_HEIGHT = 28;

@@ -32,9 +32,9 @@ describe('@velodeck/audio-engine', () => {
 
   it('encodes a valid RIFF WAVE header from an AudioBuffer-like object', async () => {
     const sampleRate = 48000;
-    const length = 480;
-    const left = new Float32Array(length).fill(0.25);
-    const right = new Float32Array(length).fill(-0.25);
+    const length = 3;
+    const left = new Float32Array([0, 0.5, -0.5]);
+    const right = new Float32Array([1, -1, 0]);
     const mockBuffer = {
       numberOfChannels: 2,
       sampleRate,
@@ -44,11 +44,35 @@ describe('@velodeck/audio-engine', () => {
 
     const blob = encodeWavFromAudioBuffer(mockBuffer);
     expect(blob.type).toBe('audio/wav');
-    expect(blob.size).toBe(44 + length * 2 * 2);
+    expect(blob.size).toBe(44 + 3 * 2 * 2);
 
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('RIFF');
-    expect(String.fromCharCode(...bytes.slice(8, 12))).toBe('WAVE');
+    const bytes = new DataView(await blob.arrayBuffer());
+    const ascii = (offset: number, count: number) =>
+      String.fromCharCode(
+        ...Array.from({ length: count }, (_, index) =>
+          bytes.getUint8(offset + index),
+        ),
+      );
+    expect(ascii(0, 4)).toBe('RIFF');
+    expect(ascii(8, 4)).toBe('WAVE');
+    expect(bytes.getUint16(22, true)).toBe(2);
+    expect(bytes.getUint32(24, true)).toBe(48000);
+    expect(bytes.getUint16(34, true)).toBe(16);
+  });
+
+  it('clamps encoded channels to a maximum of two', async () => {
+    const samples = new Float32Array([0.25, -0.25]);
+    const mockBuffer = {
+      numberOfChannels: 4,
+      sampleRate: 44100,
+      length: samples.length,
+      getChannelData: () => samples,
+    } as unknown as AudioBuffer;
+
+    const blob = encodeWavFromAudioBuffer(mockBuffer);
+    expect(blob.size).toBe(44 + samples.length * 2 * 2);
+    const bytes = new DataView(await blob.arrayBuffer());
+    expect(bytes.getUint16(22, true)).toBe(2);
   });
 
   it('measures peak, RMS, and clipping in a rendered buffer', () => {

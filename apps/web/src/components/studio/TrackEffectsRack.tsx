@@ -24,7 +24,7 @@ import {
   EFFECT_DEFINITIONS,
   getEffectDefinition,
   type EffectType,
-} from './effect-controls';
+} from '@velodeck/studio-stage';
 
 interface TrackEffectsRackProps {
   trackId: string;

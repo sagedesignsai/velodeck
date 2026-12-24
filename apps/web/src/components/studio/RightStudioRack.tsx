@@ -21,7 +21,10 @@ import {
   type SandboxTrackPreset,
   type SoundEngineId,
 } from '@velodeck/shared';
-import { RackOutputScope } from '@velodeck/studio-stage';
+import {
+  RackOutputScope,
+  TRACK_COLOR_MAP,
+} from '@velodeck/studio-stage';
 import {
   formatMissingSamplesError,
   preloadTrackSamples,
@@ -42,7 +45,6 @@ import { DrumFaceplate } from './rack/faceplate/DrumFaceplate';
 import { KeysFaceplate } from './rack/faceplate/KeysFaceplate';
 import { PlucksFaceplate } from './rack/faceplate/PlucksFaceplate';
 import { SynthFaceplate } from './rack/faceplate/SynthFaceplate';
-import { TRACK_COLOR_MAP } from './track-colors';
 
 interface RightStudioRackProps {
   onAskAiAboutSound: (trackName: string) => void;

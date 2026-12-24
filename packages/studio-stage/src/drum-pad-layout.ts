@@ -3,7 +3,7 @@ import type {
   DrumPadConfig,
   DrumVoiceType,
 } from '@velodeck/shared';
-import type { StagePad } from '@velodeck/studio-stage';
+import type { StagePad } from './DrumPadStage';
 
 /** Computer-keyboard bindings assigned row-major across the 4×4 pad grid. */
 export const DRUM_PAD_KEYS = [

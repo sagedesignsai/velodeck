@@ -3,7 +3,12 @@
 import { useState } from 'react';
 import { IconUpload } from '@tabler/icons-react';
 import { registerSampleBuffer } from '@velodeck/audio-engine';
-import type { SampleAsset, SoundEngineId } from '@velodeck/shared';
+import {
+  samplerPresetFromAsset,
+  type SampleAsset,
+  type SoundEngineId,
+  type SoundEnginePreset,
+} from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
 import {
   Dialog,
@@ -15,7 +20,6 @@ import {
 } from '@velodeck/ui/components/dialog';
 import { Input } from '@velodeck/ui/components/input';
 import { getAuthHeaders } from '@/lib/auth-client';
-import { samplerPresetFromAsset, type SoundCatalogPreset } from './sound-catalog';
 
 const LICENSE_OPTIONS: Array<{ value: string; label: string; url?: string }> = [
   { value: 'CC0-1.0', label: 'CC0 (public domain)', url: 'https://creativecommons.org/publicdomain/zero/1.0/' },
@@ -27,7 +31,7 @@ const LICENSE_OPTIONS: Array<{ value: string; label: string; url?: string }> = [
 interface SampleUploadDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onUploaded: (preset: SoundCatalogPreset, asset: SampleAsset) => void;
+  onUploaded: (preset: SoundEnginePreset, asset: SampleAsset) => void;
   engineId?: SoundEngineId;
 }
 

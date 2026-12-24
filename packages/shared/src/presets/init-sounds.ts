@@ -1,6 +1,7 @@
 import type { SamplerPatch } from '../schemas/sampler';
 import { SOUND_SYSTEM_VERSION, type SoundEngineId } from '../schemas/sound-engine';
 import type { StudioPatch } from '../schemas/studio-session';
+import { isSoundCompatibleWithRole } from './sampler-assets';
 import {
   normalizeDrumKitPatch,
   normalizeSynthPatch,
@@ -153,8 +154,5 @@ export function isStudioPatchCompatible(
   role: 'drums' | 'bass' | 'chords' | 'melody' | 'fx',
   patch: StudioPatch,
 ): boolean {
-  if (role === 'drums') {
-    return Boolean(patch.drumKit ?? patch.samplerPatch);
-  }
-  return Boolean(patch.synthPatch ?? patch.samplerPatch);
+  return isSoundCompatibleWithRole(role, patch);
 }

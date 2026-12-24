@@ -42,7 +42,7 @@ import {
 } from '@velodeck/ui/components/select';
 import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
-import { TRACK_COLOR_MAP } from './track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 interface DeliverLensProps {
   isGuest?: boolean;

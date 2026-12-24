@@ -6,7 +6,7 @@ import { Badge } from '@velodeck/ui/components/badge';
 import { Button } from '@velodeck/ui/components/button';
 import { Input } from '@velodeck/ui/components/input';
 import { useStudioStore } from '@/stores/use-studio-store';
-import { TRACK_COLOR_MAP } from '@/components/studio/track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 export default function CompanionHudPage() {
   const [quickPrompt, setQuickPrompt] = useState('');

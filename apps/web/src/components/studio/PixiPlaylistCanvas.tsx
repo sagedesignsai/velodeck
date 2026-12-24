@@ -3,7 +3,11 @@
 import { useMemo, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { Copy, ExternalLink, Trash2 } from 'lucide-react';
-import { ArrangeStage, type ArrangeTrack } from '@velodeck/studio-stage';
+import {
+  ArrangeStage,
+  type ArrangeTrack,
+  TRACK_COLOR_MAP,
+} from '@velodeck/studio-stage';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -12,7 +16,6 @@ import {
   ContextMenuTrigger,
 } from '@velodeck/ui/components/context-menu';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
-import { TRACK_COLOR_MAP } from './track-colors';
 
 interface PixiPlaylistCanvasProps {
   onOpenTrack?: (trackId: string) => void;

@@ -2,19 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
-import { getArrangementClipPatternNotes } from '@velodeck/shared';
-import { PianoRollStage, type StageEditorTool } from '@velodeck/studio-stage';
+import { getArrangementClipPatternNotes, resolveTrackScale, getCaptureTargetTrack } from '@velodeck/shared';
 import {
-  getCaptureTargetTrack,
-  resolveTrackScale,
-} from '@/lib/studio-scale';
+  PianoRollStage,
+  type StageEditorTool,
+  TRACK_COLOR_MAP,
+} from '@velodeck/studio-stage';
 import {
   subscribePlayhead,
   useStudioStore,
 } from '@/stores/use-studio-store';
 import { InKeyPadWorkspace } from './InKeyPadWorkspace';
 import { PianoRollToolbar } from './PianoRollToolbar';
-import { TRACK_COLOR_MAP } from './track-colors';
 
 interface PixiPianoRollCanvasProps {
   onAskAiEditBars: (trackId: string, barStart: number, barEnd: number) => void;

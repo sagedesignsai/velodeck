@@ -14,7 +14,7 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
-import { getScaleLabel } from '@velodeck/shared';
+import { getScaleLabel, resolveTrackScale } from '@velodeck/shared';
 import type { StageEditorTool } from '@velodeck/studio-stage';
 import { Button } from '@velodeck/ui/components/button';
 import {
@@ -35,7 +35,6 @@ import {
 import { Switch } from '@velodeck/ui/components/switch';
 import { cn } from '@velodeck/ui/lib/utils';
 import { STUDIO_MUSICAL_KEYS, STUDIO_SCALE_OPTIONS } from '@/lib/session-options';
-import { resolveTrackScale } from '@/lib/studio-scale';
 import { useStudioStore } from '@/stores/use-studio-store';
 
 interface PianoRollToolbarProps {

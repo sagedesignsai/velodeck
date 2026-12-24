@@ -18,6 +18,14 @@ import {
   RackEqCurve,
   RackFilterCurve,
   RackSaturationCurve,
+  EFFECT_CATEGORIES,
+  EFFECT_DEFINITIONS,
+  getEffectDefinition,
+  type EffectType,
+  buildEffectKnobs,
+  formatHz,
+  formatMs,
+  formatPercent,
 } from '@velodeck/studio-stage';
 import {
   DropdownMenu,
@@ -32,13 +40,6 @@ import {
   getTrackEffectReduction,
   useStudioStore,
 } from '@/stores/use-studio-store';
-import {
-  EFFECT_CATEGORIES,
-  EFFECT_DEFINITIONS,
-  getEffectDefinition,
-  type EffectType,
-} from '../effect-controls';
-import { buildEffectKnobs, formatHz, formatMs, formatPercent } from './rack-controls';
 
 interface RackEffectsPanelProps {
   trackId: string;

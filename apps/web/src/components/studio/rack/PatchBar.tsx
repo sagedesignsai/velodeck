@@ -12,6 +12,7 @@ import {
 import {
   SOUND_ENGINE_PRESETS,
   getCustomPatchSound,
+  isSoundCompatibleWithRole,
   isStudioPatchCompatible,
   resolveTrackSound,
   type SandboxTrackPreset,
@@ -22,7 +23,6 @@ import {
 import { FaceplateButton } from '@velodeck/studio-stage';
 import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
-import { isEnginePresetCompatible } from '../sound-catalog';
 
 interface PatchBarProps {
   track: SandboxTrackPreset;
@@ -71,7 +71,7 @@ export function PatchBar({ track, accentVar, onBrowse }: PatchBarProps) {
     const builtIns = SOUND_ENGINE_PRESETS.filter(
       (preset) =>
         preset.engineId === identity.engineId &&
-        isEnginePresetCompatible(track.role, preset),
+        isSoundCompatibleWithRole(track.role, preset),
     ).map(presetToCandidate);
     const customs = customPatches
       .filter(

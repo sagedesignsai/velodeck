@@ -1,24 +1,13 @@
 import type { DragEvent } from 'react';
-import type { TrackRole } from '@velodeck/shared';
-import type { SoundCatalogPreset } from './sound-catalog';
+import type { SoundEnginePreset } from '@velodeck/shared';
 
 export const SOUND_DRAG_MIME = 'application/x-velodeck-sound';
 
-let draggedSound: SoundCatalogPreset | null = null;
-
-export function isSoundCompatibleWithRole(
-  role: TrackRole,
-  sound: SoundCatalogPreset,
-): boolean {
-  if (role === 'drums') {
-    return Boolean(sound.drumKit ?? sound.samplerPatch);
-  }
-  return Boolean(sound.synthPatch ?? sound.samplerPatch);
-}
+let draggedSound: SoundEnginePreset | null = null;
 
 export function beginSoundDrag(
   event: DragEvent<HTMLElement>,
-  sound: SoundCatalogPreset,
+  sound: SoundEnginePreset,
 ): void {
   draggedSound = sound;
   event.dataTransfer.effectAllowed = 'copy';
@@ -30,6 +19,6 @@ export function endSoundDrag(): void {
   draggedSound = null;
 }
 
-export function getDraggedSound(): SoundCatalogPreset | null {
+export function getDraggedSound(): SoundEnginePreset | null {
   return draggedSound;
 }

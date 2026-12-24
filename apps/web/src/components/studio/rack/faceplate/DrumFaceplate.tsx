@@ -6,6 +6,7 @@ import {
   BUILT_IN_SAMPLES,
   DEFAULT_DRUM_BUS,
   DRUM_PACK_PRESETS,
+  getDefaultDrumPadPitch,
   type DrumBusConfig,
   type DrumKitPatch,
   type DrumPadConfig,
@@ -16,6 +17,7 @@ import {
   type SandboxTrackPreset,
 } from '@velodeck/shared';
 import {
+  DRUM_PAD_KEYS,
   FaceplateButton,
   FaceplateKnob,
   FaceplateSection,
@@ -24,25 +26,19 @@ import {
   FaceplateToggle,
   RackDecayCurve,
   RackSamplerWaveform,
+  formatHz,
+  formatMs,
+  formatPercent,
+  padTint,
+  padVoice,
+  resolveSelectedDrumPadMidi,
 } from '@velodeck/studio-stage';
 import { cn } from '@velodeck/ui/lib/utils';
 import { getAuthHeaders } from '@/lib/auth-client';
 import { getSampleWaveform, loadSampleWaveform } from '@/lib/sampler-samples';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { SampleUploadDialog } from '../../SampleUploadDialog';
-import {
-  DRUM_PAD_KEYS,
-  padTint,
-  padVoice,
-  resolveSelectedDrumPadMidi,
-} from '../../drum-pad-layout';
 import { useDrumPlaybackFlash } from '../../use-drum-playback-flash';
-import {
-  defaultPadPitch,
-  formatHz,
-  formatMs,
-  formatPercent,
-} from '../rack-controls';
 import { FaceplateHeader } from './FaceplateHeader';
 import { MacroPanel } from './MacroPanel';
 import { formatNoteName, formatSignedSemitones } from './faceplate-utils';
@@ -425,7 +421,7 @@ function PadEditor({
       });
       return;
     }
-    const fallbackPitch = defaultPadPitch(voice);
+    const fallbackPitch = getDefaultDrumPadPitch(voice);
     updatePad({
       source: {
         kind: 'synth',
@@ -472,8 +468,8 @@ function PadEditor({
   }, [sampleAssets, sampleSource]);
 
   const synthPitch = synthSource
-    ? synthSource.pitchHz ?? defaultPadPitch(synthSource.voice)
-    : defaultPadPitch('perc');
+    ? synthSource.pitchHz ?? getDefaultDrumPadPitch(synthSource.voice)
+    : getDefaultDrumPadPitch('perc');
 
   return (
     <FaceplateSection
@@ -600,7 +596,7 @@ function PadEditor({
             min={30}
             max={8000}
             step={1}
-            defaultValue={defaultPadPitch(voice)}
+            defaultValue={getDefaultDrumPadPitch(voice)}
             format={formatHz}
             curve="log"
             size={44}

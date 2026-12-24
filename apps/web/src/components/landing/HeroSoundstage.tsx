@@ -8,7 +8,7 @@ import { Play, Square, Volume2, VolumeX, ArrowUpRight } from 'lucide-react';
 import { Button, buttonVariants } from '@velodeck/ui/components/button';
 import { cn } from '@velodeck/ui/lib/utils';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
-import { TRACK_COLOR_MAP } from '@/components/studio/track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 gsap.registerPlugin(useGSAP);
 

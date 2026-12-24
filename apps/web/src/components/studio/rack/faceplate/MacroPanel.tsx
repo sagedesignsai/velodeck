@@ -5,9 +5,13 @@ import {
   type SoundEngineId,
   type SynthMacros,
 } from '@velodeck/shared';
-import { FaceplateKnob, FaceplateSection } from '@velodeck/studio-stage';
+import {
+  FaceplateKnob,
+  FaceplateSection,
+  formatPercent,
+  MACRO_DEFAULTS,
+} from '@velodeck/studio-stage';
 import { useStudioStore } from '@/stores/use-studio-store';
-import { formatPercent, MACRO_DEFAULTS } from '../rack-controls';
 
 interface MacroPanelProps {
   trackId: string;

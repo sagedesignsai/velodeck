@@ -16,11 +16,15 @@ import {
 } from '@tabler/icons-react';
 import {
   BUILT_IN_SAMPLES,
+  SOUND_ENGINE_PRESETS,
   SOUND_ENGINES,
   getCustomPatchSound,
+  isSoundCompatibleWithRole,
+  samplerPresetFromAsset,
   type SampleAsset,
   type SandboxTrackPreset,
   type SoundEngineId,
+  type SoundEnginePreset,
   type StudioPatch,
 } from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
@@ -39,16 +43,10 @@ import { useStudioStore } from '@/stores/use-studio-store';
 import { RecordSampleDialog } from './RecordSampleDialog';
 import { SampleUploadDialog } from './SampleUploadDialog';
 import {
-  SOUND_ENGINE_PRESETS,
-  isEnginePresetCompatible,
-  samplerPresetFromAsset,
-  type SoundCatalogPreset,
-} from './sound-catalog';
-import {
   beginSoundDrag,
   endSoundDrag,
 } from './sound-drag';
-import { TRACK_COLOR_MAP } from './track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 interface SoundCatalogDialogProps {
   open: boolean;
@@ -78,11 +76,11 @@ function initialEngine(track: SandboxTrackPreset): SoundEngineId {
         : 'synth';
 }
 
-function getPreviewNote(sound: SoundCatalogPreset) {
+function getPreviewNote(sound: SoundEnginePreset) {
   return sound.previewNote;
 }
 
-function customPatchToCatalogPreset(patch: StudioPatch): SoundCatalogPreset {
+function customPatchToCatalogPreset(patch: StudioPatch): SoundEnginePreset {
   return {
     id: patch.id,
     engineId: patch.engineId,
@@ -104,7 +102,7 @@ export function SoundCatalogDialog({
   const [engineId, setEngineId] = useState<SoundEngineId>(() => initialEngine(track));
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [uploadedPresets, setUploadedPresets] = useState<SoundCatalogPreset[]>([]);
+  const [uploadedPresets, setUploadedPresets] = useState<SoundEnginePreset[]>([]);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   const previewSoundPreset = useStudioStore((state) => state.previewSoundPreset);
@@ -158,7 +156,7 @@ export function SoundCatalogDialog({
   );
   const presets = useMemo(() => {
     const list = allPresets.filter(
-      (item) => item.engineId === engineId && isEnginePresetCompatible(track.role, item),
+      (item) => item.engineId === engineId && isSoundCompatibleWithRole(track.role, item),
     );
     const normalizedQuery = query.trim().toLowerCase();
     if (!normalizedQuery) return list;
@@ -184,7 +182,7 @@ export function SoundCatalogDialog({
     handleOpenChange(false);
   }
 
-  function handleUploaded(preset: SoundCatalogPreset) {
+  function handleUploaded(preset: SoundEnginePreset) {
     setUploadedPresets((current) => [
       preset,
       ...current.filter((item) => item.id !== preset.id),
@@ -232,7 +230,7 @@ export function SoundCatalogDialog({
               const count = allPresets.filter(
                 (preset) =>
                   preset.engineId === item.id &&
-                  isEnginePresetCompatible(track.role, preset),
+                  isSoundCompatibleWithRole(track.role, preset),
               ).length;
               const active = item.id === engineId;
               return (
@@ -301,12 +299,12 @@ export function SoundCatalogDialog({
                   {customPresets.filter(
                     (preset) =>
                       preset.engineId === engineId &&
-                      isEnginePresetCompatible(track.role, preset),
+                      isSoundCompatibleWithRole(track.role, preset),
                   ).length > 0
                     ? ` · ${customPresets.filter(
                         (preset) =>
                           preset.engineId === engineId &&
-                          isEnginePresetCompatible(track.role, preset),
+                          isSoundCompatibleWithRole(track.role, preset),
                       ).length} project`
                     : ''}
                 </p>

@@ -1,8 +1,8 @@
-import type { FilterConfig } from '@velodeck/shared';
-import { formatHz } from '../rack-controls';
+import { midiNoteName, type FilterConfig } from '@velodeck/shared';
+import { clamp, formatHz } from '@velodeck/studio-stage';
 
 export function clampNumber(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+  return clamp(value, min, max);
 }
 
 export function rawCutoffForEffective(
@@ -33,24 +33,8 @@ export function formatFilterSummary(filter: FilterConfig): string {
   return `${label} · ${formatHz(filter.cutoffHz)}`;
 }
 
-const NOTE_NAMES = [
-  'C',
-  'C#',
-  'D',
-  'D#',
-  'E',
-  'F',
-  'F#',
-  'G',
-  'G#',
-  'A',
-  'A#',
-  'B',
-];
-
 export function formatNoteName(midiNote: number): string {
-  const note = Math.round(clampNumber(midiNote, 0, 127));
-  return `${NOTE_NAMES[note % 12]}${Math.floor(note / 12) - 1}`;
+  return midiNoteName(clamp(Math.round(midiNote), 0, 127));
 }
 
 export function formatSignedSemitones(value: number): string {

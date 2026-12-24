@@ -29,7 +29,7 @@ import {
 import { useStudioStore } from '@/stores/use-studio-store';
 import { TempoControl } from './TempoControl';
 import type { StudioLens } from './StageLensBar';
-import { TRACK_COLOR_MAP } from './track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 interface VibeLensProps {
   onOpenAi: () => void;

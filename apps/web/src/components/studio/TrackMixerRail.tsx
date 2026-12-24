@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   getSoundEngine,
+  isSoundCompatibleWithRole,
   resolveTrackSound,
   type TrackRole,
 } from '@velodeck/shared';
@@ -37,14 +38,12 @@ import {
 import { Slider } from '@velodeck/ui/components/slider';
 import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
-import { getEffectDefinition } from './effect-controls';
 import {
-  endSoundDrag,
-  getDraggedSound,
-  isSoundCompatibleWithRole,
-} from './sound-drag';
+  getEffectDefinition,
+  TRACK_COLOR_MAP,
+} from '@velodeck/studio-stage';
+import { endSoundDrag, getDraggedSound } from './sound-drag';
 import { requestRackSection } from './rack/rack-events';
-import { TRACK_COLOR_MAP } from './track-colors';
 
 const ADDABLE_TRACK_ROLES: TrackRole[] = ['drums', 'bass', 'chords', 'melody'];
 

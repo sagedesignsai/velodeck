@@ -7,15 +7,13 @@ import {
   getScalePitchClasses,
   pitchClassFromName,
   snapToNearestScaleNote,
-} from '@velodeck/shared';
-import {
   getCaptureTargetTrack,
   resolveTrackScale,
-} from '@/lib/studio-scale';
+} from '@velodeck/shared';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
 import { InKeyPadWorkspace } from './InKeyPadWorkspace';
 import { PianoRollToolbar } from './PianoRollToolbar';
-import { getThemeColor, TRACK_COLOR_MAP } from './track-colors';
+import { getThemeColor, TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 type EditorTool = 'draw' | 'erase' | 'lasso';
 

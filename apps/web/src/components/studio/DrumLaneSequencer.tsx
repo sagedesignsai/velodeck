@@ -17,7 +17,7 @@ import {
 } from '@velodeck/shared';
 import { cn } from '@velodeck/ui/lib/utils';
 import { subscribePlayhead } from '@/stores/use-studio-store';
-import type { ShapePad } from './drum-pad-layout';
+import type { ShapePad } from '@velodeck/studio-stage';
 
 export interface DrumLaneSequencerProps {
   pads: readonly ShapePad[];

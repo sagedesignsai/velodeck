@@ -6,17 +6,17 @@ import {
   getNoteHitOffsets,
   type PreviewNote,
 } from '@velodeck/shared';
-import type { PadPatternHit } from '@velodeck/studio-stage';
+import {
+  type PadPatternHit,
+  buildShapePadLayout,
+  resolveSelectedDrumPadMidi,
+  TRACK_COLOR_MAP,
+} from '@velodeck/studio-stage';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { DrumLaneSequencer } from './DrumLaneSequencer';
 import { DrumNoteInspector } from './DrumNoteInspector';
 import { DrumPadRack } from './DrumPadRack';
-import {
-  buildShapePadLayout,
-  resolveSelectedDrumPadMidi,
-} from './drum-pad-layout';
 import type { PadPattern } from './drum-pattern';
-import { TRACK_COLOR_MAP } from './track-colors';
 import { useDrumPlaybackFlash } from './use-drum-playback-flash';
 
 export function DrumPadWorkspace() {

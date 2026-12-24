@@ -11,16 +11,17 @@ import {
   prefersFlatsForRoot,
   snapToNearestScaleNote,
   getArrangementClipPatternNotes,
+  getCaptureTargetTrack,
+  resolveTrackScale,
   type PreviewNote,
 } from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
 import { cn } from '@velodeck/ui/lib/utils';
-import { resolveTrackScale, getCaptureTargetTrack } from '@/lib/studio-scale';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { DrumArrangementStrip } from './DrumArrangementStrip';
 import { DrumNoteInspector } from './DrumNoteInspector';
 import { LiveMidiStrip } from './LiveMidiStrip';
-import { TRACK_COLOR_MAP } from './track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 import { useWebMidiInput } from './use-web-midi-input';
 
 const PAD_BASE_MIDI = 48; // C3

@@ -1,12 +1,12 @@
 import {
   DEFAULT_DRUM_BUS,
+  getDefaultDrumPadPitch,
   type DrumBusConfig,
   type DrumKitPatch,
   type DrumPadConfig,
   type DrumPadSource,
   type DrumSampleSource,
   type DrumSynthSource,
-  type DrumVoiceType,
   type SynthMacros,
 } from '@velodeck/shared';
 import { createSaturationCurve } from './compiler';
@@ -63,28 +63,6 @@ function startNoiseSource(
       : 0;
   source.start(startTime, offset);
   source.stop(startTime + decaySec + 0.01);
-}
-
-function defaultPadPitch(voice: DrumVoiceType): number {
-  switch (voice) {
-    case 'kick':
-      return 52;
-    case 'logDrum':
-      return 82;
-    case 'tom':
-      return 110;
-    case 'snare':
-      return 190;
-    case 'clap':
-      return 1400;
-    case 'rim':
-      return 420;
-    case 'closedHat':
-    case 'openHat':
-      return 6500;
-    default:
-      return 320;
-  }
 }
 
 function makeDefaultPad(
@@ -338,7 +316,7 @@ function triggerSynthDrumPad(
     2,
     Math.max(-48, Math.min(48, tuneSemitones)) / 12,
   );
-  const fallbackPitch = defaultPadPitch(source.voice);
+  const fallbackPitch = getDefaultDrumPadPitch(source.voice);
   const pitchRatio = source.pitchHz ? source.pitchHz / fallbackPitch : 1;
   const tunedHz = (hz: number) => Math.min(18000, hz * tuneRatio);
 

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { TRACK_COLOR_MAP } from '@/components/studio/track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 gsap.registerPlugin(useGSAP);
 

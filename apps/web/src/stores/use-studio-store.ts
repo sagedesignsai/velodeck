@@ -43,6 +43,8 @@ import {
   resolveSamplerZones,
   createInitSoundForEngine,
   SOUND_SYSTEM_VERSION,
+  getCaptureTargetTrack,
+  resolveTrackScale,
 } from '@velodeck/shared';
 import {
   TransportScheduler,
@@ -63,10 +65,6 @@ import {
   STUDIO_SCALE_OPTIONS,
   clampStudioBpm,
 } from '@/lib/session-options';
-import {
-  getCaptureTargetTrack,
-  resolveTrackScale,
-} from '@/lib/studio-scale';
 
 export interface CapturedNote {
   id: string;

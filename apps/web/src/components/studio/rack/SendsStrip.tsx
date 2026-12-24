@@ -7,15 +7,15 @@ import type {
   SendBusId,
   TrackEffect,
 } from '@velodeck/shared';
-import { FaceplateKnob } from '@velodeck/studio-stage';
-import { cn } from '@velodeck/ui/lib/utils';
-import { useStudioStore } from '@/stores/use-studio-store';
-import { getEffectDefinition } from '../effect-controls';
 import {
+  FaceplateKnob,
+  getEffectDefinition,
   buildEffectKnobs,
   formatMs,
   formatPercent,
-} from './rack-controls';
+} from '@velodeck/studio-stage';
+import { cn } from '@velodeck/ui/lib/utils';
+import { useStudioStore } from '@/stores/use-studio-store';
 
 interface SendsStripProps {
   track: SandboxTrackPreset;

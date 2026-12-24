@@ -13,6 +13,19 @@ export type {
 export { ArrangeStage } from './ArrangeStage';
 export type { ArrangeClip, ArrangeStageProps, ArrangeTrack } from './ArrangeStage';
 export {
+  DRUM_PAD_KEYS,
+  DRUM_PAD_TINTS,
+  buildShapePadLayout,
+  drumPadKeyAt,
+  inferSampleVoice,
+  padTint,
+  padVoice,
+  resolveSelectedDrumPadMidi,
+} from './drum-pad-layout';
+export type { ShapePad } from './drum-pad-layout';
+export { TRACK_COLOR_MAP, getThemeColor } from './track-colors';
+export type { TrackColorSpec } from './track-colors';
+export {
   resolveCssColor,
   resolveCssColorValue,
   resolveStagePalette,
@@ -20,6 +33,9 @@ export {
 } from './colors';
 export { RackKnobBank } from './rack/RackKnobBank';
 export type { RackKnobBankProps, RackKnobSpec } from './rack/RackKnobBank';
+export * from './rack/effect-controls';
+export * from './rack/format';
+export * from './rack/rack-controls';
 export {
   FaceplateButton,
   FaceplateFader,

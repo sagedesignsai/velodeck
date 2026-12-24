@@ -1,41 +1,8 @@
-import {
-  SOUND_ENGINE_PRESETS,
-  SOUND_SYSTEM_VERSION,
-  SOUND_ENGINES,
-  SOUND_SAMPLE_PACKS,
-  getSamplerPatchSampleIds,
-  getSoundEngine,
-  getSoundEnginePreset,
-  normalizeTrackSound,
-  resolveTrackSound,
-  type SampleAsset,
-  type SoundEngineDefinition,
-  type SoundEngineId,
-  type SoundEnginePreset,
-  type SamplerPatch,
-  type TrackRole,
-} from '@velodeck/shared';
-
-export {
-  SOUND_ENGINE_PRESETS,
-  SOUND_ENGINES,
-  SOUND_SAMPLE_PACKS,
-  getSamplerPatchSampleIds,
-  getSoundEngine,
-  getSoundEnginePreset,
-  normalizeTrackSound,
-  resolveTrackSound,
-  type SoundEngineDefinition,
-  type SoundEngineId,
-  type SoundEnginePreset,
-};
-
-/** Backwards-compatible alias used by drag/drop and existing callers. */
-export type SoundCatalogPreset = SoundEnginePreset;
-
-export const SOUND_CATALOG: SoundEnginePreset[] = SOUND_ENGINE_PRESETS;
-
-export const SOUND_CATEGORIES = SOUND_ENGINES.map((engine) => engine.name);
+import type { TrackRole } from '../schemas/midi';
+import type { SampleAsset, SamplerPatch } from '../schemas/sampler';
+import { SOUND_SYSTEM_VERSION, type SoundEngineId } from '../schemas/sound-engine';
+import type { DrumKitPatch, SynthPatch } from '../schemas/synth';
+import type { SoundEnginePreset } from './sound-engines';
 
 export const SAMPLER_PATCH_DEFAULTS = {
   rootNote: 60,
@@ -109,12 +76,19 @@ export function samplerPresetFromAsset(
   };
 }
 
-export function isEnginePresetCompatible(
+export interface SoundCompatibleFields {
+  synthPatch?: SynthPatch;
+  samplerPatch?: SamplerPatch;
+  drumKit?: DrumKitPatch;
+}
+
+/** Whether a preset/patch bundle can be applied to a track role. */
+export function isSoundCompatibleWithRole(
   role: TrackRole,
-  preset: SoundEnginePreset,
+  sound: SoundCompatibleFields,
 ): boolean {
   if (role === 'drums') {
-    return Boolean(preset.drumKit ?? preset.samplerPatch);
+    return Boolean(sound.drumKit ?? sound.samplerPatch);
   }
-  return Boolean(preset.synthPatch ?? preset.samplerPatch);
+  return Boolean(sound.synthPatch ?? sound.samplerPatch);
 }

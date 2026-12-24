@@ -1,4 +1,4 @@
-import type { SandboxTrackPreset } from '@velodeck/shared';
+import type { SandboxTrackPreset } from './presets/demo-amapiano';
 
 export interface ResolvedTrackScale {
   musicalKey: string;

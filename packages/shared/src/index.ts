@@ -1,9 +1,11 @@
 import dawMappings from './daw-mappings.json' with { type: 'json' };
 
 export * from './arrangement';
+export * from './drum-pads';
 export * from './music-theory';
 export * from './melody-capture';
 export * from './rolls';
+export * from './track-scale';
 export * from './schemas/midi';
 export * from './schemas/sound-engine';
 export * from './schemas/synth';
@@ -18,6 +20,7 @@ export * from './styles';
 export * from './presets/demo-amapiano';
 export * from './presets/vibe-starters';
 export * from './presets/samples';
+export * from './presets/sampler-assets';
 export * from './presets/sound-engines';
 export * from './presets/drum-packs';
 export * from './presets/init-sounds';

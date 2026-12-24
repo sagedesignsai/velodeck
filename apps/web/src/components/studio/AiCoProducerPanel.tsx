@@ -107,7 +107,7 @@ import {
 } from '@velodeck/shared';
 import { reviewStudioAudio } from '@/lib/ai/studio-audio-review';
 import type { StudioNotesInspectionResult } from '@velodeck/shared';
-import { TRACK_COLOR_MAP } from './track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 interface AiCoProducerPanelProps {
   open: boolean;

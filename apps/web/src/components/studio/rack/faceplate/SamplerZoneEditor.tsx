@@ -18,13 +18,14 @@ import {
   FaceplateSelect,
   FaceplateToggle,
   RackSamplerWaveform,
+  formatMs,
+  formatPercent,
 } from '@velodeck/studio-stage';
 import { cn } from '@velodeck/ui/lib/utils';
 import { getAuthHeaders } from '@/lib/auth-client';
 import { getSampleWaveform, loadSampleWaveform } from '@/lib/sampler-samples';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { SampleUploadDialog } from '../../SampleUploadDialog';
-import { formatMs, formatPercent } from '../rack-controls';
 import { formatNoteName, formatSignedSemitones } from './faceplate-utils';
 
 export interface SamplerZoneEditorProps {

@@ -26,9 +26,6 @@ import {
   RackEnvelopeCurve,
   RackFilterCurve,
   RackSynthWaveform,
-} from '@velodeck/studio-stage';
-import { useStudioStore } from '@/stores/use-studio-store';
-import {
   formatCents,
   formatHz,
   formatMs,
@@ -36,7 +33,8 @@ import {
   formatPercent,
   SYNTH_ENVELOPE_DEFAULTS,
   SYNTH_FILTER_DEFAULTS,
-} from '../rack-controls';
+} from '@velodeck/studio-stage';
+import { useStudioStore } from '@/stores/use-studio-store';
 import { FaceplateHeader } from './FaceplateHeader';
 import { MacroPanel } from './MacroPanel';
 import {

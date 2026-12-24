@@ -1,11 +1,11 @@
-import type {
-  DrumPadConfig,
-  DrumVoiceType,
-  TrackEffect,
-  Waveform,
+import {
+  getDefaultDrumPadPitch,
+  type DrumPadConfig,
+  type TrackEffect,
+  type Waveform,
 } from '@velodeck/shared';
-import type { RackKnobSpec } from '@velodeck/studio-stage';
-import { getEffectDefinition } from '../effect-controls';
+import type { RackKnobSpec } from './RackKnobBank';
+import { getEffectDefinition } from './effect-controls';
 
 export const OSCILLATOR_WAVEFORMS: Array<{ value: Waveform; label: string }> = [
   { value: 'sine', label: 'Sine' },
@@ -34,52 +34,10 @@ export const SYNTH_ENVELOPE_DEFAULTS = {
   releaseMs: 220,
 };
 
-export function formatHz(value: number): string {
-  if (value >= 1000) return `${(value / 1000).toFixed(1)} kHz`;
-  return `${Math.round(value)} Hz`;
-}
-
-export function formatPercent(value: number): string {
-  return `${Math.round(value * 100)}%`;
-}
-
-export function formatMs(value: number): string {
-  if (value >= 1000) return `${(value / 1000).toFixed(2)} s`;
-  return `${Math.round(value)} ms`;
-}
-
-export function formatCents(value: number): string {
-  const rounded = Math.round(value);
-  return `${rounded > 0 ? '+' : ''}${rounded} ct`;
-}
-
-export function formatOctave(value: number): string {
-  const rounded = Math.round(value);
-  return `${rounded > 0 ? '+' : ''}${rounded} oct`;
-}
-
-export function defaultPadPitch(voice: DrumVoiceType): number {
-  switch (voice) {
-    case 'kick':
-      return 52;
-    case 'logDrum':
-      return 82;
-    case 'snare':
-      return 190;
-    case 'clap':
-      return 1400;
-    case 'closedHat':
-    case 'openHat':
-      return 6500;
-    default:
-      return 320;
-  }
-}
-
 export function effectivePadPitch(pad: DrumPadConfig): number {
   return pad.source.kind === 'synth'
-    ? pad.source.pitchHz ?? defaultPadPitch(pad.source.voice)
-    : defaultPadPitch('perc');
+    ? pad.source.pitchHz ?? getDefaultDrumPadPitch(pad.source.voice)
+    : getDefaultDrumPadPitch('perc');
 }
 
 export function buildEffectKnobs(effect: TrackEffect): RackKnobSpec[] {

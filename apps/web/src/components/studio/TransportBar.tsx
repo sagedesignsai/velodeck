@@ -15,7 +15,10 @@ import {
   Volume2,
 } from 'lucide-react';
 import { expandArrangementNotes } from '@velodeck/audio-engine';
-import { TransportStage } from '@velodeck/studio-stage';
+import {
+  TransportStage,
+  TRACK_COLOR_MAP,
+} from '@velodeck/studio-stage';
 import { Button } from '@velodeck/ui/components/button';
 import { Slider } from '@velodeck/ui/components/slider';
 import { cn } from '@velodeck/ui/lib/utils';
@@ -24,7 +27,6 @@ import {
   subscribePlayhead,
   useStudioStore,
 } from '@/stores/use-studio-store';
-import { TRACK_COLOR_MAP } from './track-colors';
 
 interface TransportBarProps {
   editorOpen: boolean;

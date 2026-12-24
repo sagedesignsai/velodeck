@@ -12,14 +12,12 @@ import {
   FaceplateSegmented,
   RackEnvelopeCurve,
   RackFilterCurve,
-} from '@velodeck/studio-stage';
-import {
   formatHz,
   formatMs,
   formatPercent,
   SYNTH_ENVELOPE_DEFAULTS,
   SYNTH_FILTER_DEFAULTS,
-} from '../rack-controls';
+} from '@velodeck/studio-stage';
 import {
   clampNumber,
   FILTER_MODES,

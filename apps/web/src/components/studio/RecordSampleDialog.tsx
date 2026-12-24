@@ -2,8 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { IconMicrophone, IconPlayerStop } from '@tabler/icons-react';
-import { registerSampleBuffer } from '@velodeck/audio-engine';
-import type { SampleAsset, SoundEngineId } from '@velodeck/shared';
+import {
+  encodeWavFromAudioBuffer,
+  registerSampleBuffer,
+} from '@velodeck/audio-engine';
+import {
+  samplerPresetFromAsset,
+  type SampleAsset,
+  type SoundEngineId,
+  type SoundEnginePreset,
+} from '@velodeck/shared';
 import { Button } from '@velodeck/ui/components/button';
 import {
   Dialog,
@@ -15,8 +23,6 @@ import {
 } from '@velodeck/ui/components/dialog';
 import { Input } from '@velodeck/ui/components/input';
 import { getAuthHeaders } from '@/lib/auth-client';
-import { encodeAudioBufferToWav } from '@/lib/audio-recording';
-import { samplerPresetFromAsset, type SoundCatalogPreset } from './sound-catalog';
 
 const MAX_RECORDING_SECONDS = 30;
 const MAX_SAMPLE_BYTES = 8 * 1024 * 1024;
@@ -24,7 +30,7 @@ const MAX_SAMPLE_BYTES = 8 * 1024 * 1024;
 interface RecordSampleDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onUploaded: (preset: SoundCatalogPreset, asset: SampleAsset) => void;
+  onUploaded: (preset: SoundEnginePreset, asset: SampleAsset) => void;
   engineId?: SoundEngineId;
 }
 
@@ -114,7 +120,7 @@ export function RecordSampleDialog({
         throw new Error('Recording is longer than the 120 second sample limit.');
       }
 
-      const wavBlob = encodeAudioBufferToWav(decoded);
+      const wavBlob = encodeWavFromAudioBuffer(decoded);
       if (wavBlob.size > MAX_SAMPLE_BYTES) {
         throw new Error('The recorded sample is larger than 8 MB.');
       }

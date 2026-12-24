@@ -30,7 +30,7 @@ import type { PlayableTrack } from './scheduler';
  * Works universally across all browsers including iOS Safari & GarageBand iOS.
  */
 export function encodeWavFromAudioBuffer(buffer: AudioBuffer): Blob {
-  const numChannels = buffer.numberOfChannels;
+  const numChannels = Math.max(1, Math.min(2, buffer.numberOfChannels));
   const sampleRate = buffer.sampleRate;
   const numFrames = buffer.length;
   const bytesPerSample = 2; // 16-bit PCM

@@ -1,4 +1,10 @@
 import type { TrackEffect } from '@velodeck/shared';
+import {
+  formatDb as db,
+  formatHz as hz,
+  formatMs as ms,
+  formatPercent as percent,
+} from './format';
 
 export type EffectType = TrackEffect['type'];
 
@@ -19,14 +25,6 @@ export interface EffectDefinition {
   defaults: TrackEffect;
   controls: EffectControl[];
 }
-
-const percent = (value: number) => `${Math.round(value * 100)}%`;
-const hz = (value: number) =>
-  value >= 1000 ? `${(value / 1000).toFixed(1)} kHz` : `${Math.round(value)} Hz`;
-const ms = (value: number) =>
-  value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`;
-const db = (value: number) =>
-  `${value > 0 ? '+' : ''}${value.toFixed(1)} dB`;
 
 export const EFFECT_CATEGORIES = [
   'Tone',

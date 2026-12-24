@@ -6,7 +6,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
 import { dawMappings, type TargetDaw } from '@velodeck/shared';
 import { cn } from '@velodeck/ui/lib/utils';
-import { TRACK_COLOR_MAP } from '@/components/studio/track-colors';
+import { TRACK_COLOR_MAP } from '@velodeck/studio-stage';
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
