@@ -87,7 +87,7 @@ import {
 } from '@velodeck/ui/components/select';
 import { useStudioStore } from '@/stores/use-studio-store';
 import { getAuthHeaders } from '@/lib/auth-client';
-import type { ProducerUITools } from '@/lib/agent';
+import type { ProducerUITools } from '@velodeck/ai-services';
 import {
   createStudioSnapshot,
   executeStudioCommand,
@@ -1508,6 +1508,7 @@ export function AiCoProducerPanel({
                           >
                             <Tool
                               title={part.type.slice('tool-'.length).replaceAll('_', ' ')}
+                              language="json"
                               output={
                                 output === undefined
                                   ? undefined

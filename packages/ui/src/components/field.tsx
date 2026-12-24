@@ -2,7 +2,7 @@
 
 import { useMemo } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 
 import { Label } from "@velodeck/ui/components/label"
 import { Separator } from "@velodeck/ui/components/separator"

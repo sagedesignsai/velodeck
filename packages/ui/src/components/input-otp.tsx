@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 import { OTPInput, OTPInputContext } from "input-otp"
 import { IconMinus } from "@tabler/icons-react"
 

@@ -1,4 +1,4 @@
-import { GENERATED_SKILLS, type GeneratedSkillRecord } from '@/generated/skills';
+import { GENERATED_SKILLS, type GeneratedSkillRecord } from './generated/skills';
 
 const skillsByName = new Map<string, GeneratedSkillRecord>(
   GENERATED_SKILLS.map((skill) => [skill.name, skill]),

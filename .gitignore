@@ -5,7 +5,6 @@ dist
 out
 .env
 .env.local
-apps/web/src/generated
 .venv
 __pycache__
 *.pyc

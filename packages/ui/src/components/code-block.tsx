@@ -2,10 +2,11 @@
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 
 import { Button } from "@velodeck/ui/components/button"
 import { IconCheck, IconCopy } from "@tabler/icons-react"
+import { useHighlightedCode } from "../hooks/use-highlighted-code"
 
 const codeBlockVariants = cva(
   "group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-md text-sm has-[>[data-slot=code-block-content]:focus-visible]:ring-1 has-[>[data-slot=code-block-content]:focus-visible]:ring-ring/50 data-[size=sm]:text-xs",
@@ -143,12 +144,17 @@ function CodeBlockContent({
   wrap = false,
   lineNumbers = false,
   startLine = 1,
+  language,
   ...props
 }: React.ComponentProps<"pre"> & {
   wrap?: boolean
   lineNumbers?: boolean
   startLine?: number
+  language?: string
 }) {
+  const code = typeof children === "string" ? children : ""
+  const highlightedLines = useHighlightedCode(code, language ?? "")
+  const highlighted = language && typeof children === "string" ? highlightedLines : null
   return (
     <pre
       data-slot="code-block-content"
@@ -167,14 +173,18 @@ function CodeBlockContent({
         data-slot="code-block-code"
         className="grid min-h-lh min-w-max content-start in-data-numbered:grid-cols-[auto_1fr] in-data-wrap:min-w-0"
       >
-        {lineNumbers && typeof children === "string"
-          ? children
-              .replace(/\n$/, "")
-              .split("\n")
-              .map((line, index) => (
-                <CodeBlockLine key={index}>{line}</CodeBlockLine>
-              ))
-          : children}
+        {highlighted
+          ? highlighted.map((line, index) => (
+              <CodeBlockLine key={index}>{line}</CodeBlockLine>
+            ))
+          : lineNumbers && typeof children === "string"
+            ? children
+                .replace(/\n$/, "")
+                .split("\n")
+                .map((line, index) => (
+                  <CodeBlockLine key={index}>{line}</CodeBlockLine>
+                ))
+            : children}
       </code>
     </pre>
   )

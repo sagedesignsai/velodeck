@@ -1,6 +1,7 @@
 export * from './compiler';
 export * from './drums';
 export * from './sampler';
+export * from './sample-loader';
 export * from './effects';
 export * from './sends';
 export * from './scheduler';

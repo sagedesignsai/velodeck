@@ -14,6 +14,7 @@ import {
   getProviderIdFromModelId,
   isChatCapableModelId,
   isModelProviderConfigured,
+  logChatError,
   type ProviderModelId,
 } from '@velodeck/ai-services';
 import { auth } from '@/lib/auth';
@@ -35,7 +36,6 @@ import {
   persistChatMessages,
   reconcileClientToolOutputs,
 } from '@/lib/ai/sessions';
-import { logChatError } from '@/lib/ai/errors';
 import { createGuestTurnCookie, readGuestTurnCount } from '@/lib/ai/guest-quota';
 
 export const maxDuration = 60;

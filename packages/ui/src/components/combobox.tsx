@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 
 import { Button } from "@velodeck/ui/components/button"
 import {

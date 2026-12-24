@@ -1,5 +1,5 @@
 import * as React from "react"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 import { IconSelector } from "@tabler/icons-react"
 
 type NativeSelectProps = Omit<React.ComponentProps<"select">, "size"> & {

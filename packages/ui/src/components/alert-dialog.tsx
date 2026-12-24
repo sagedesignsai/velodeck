@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 
 import { Button } from "@velodeck/ui/components/button"
 

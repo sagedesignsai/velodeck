@@ -2,9 +2,9 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const WEB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SKILLS_ROOT = join(WEB_ROOT, 'src', 'skills');
-const OUTPUT_FILE = join(WEB_ROOT, 'src', 'generated', 'skills.ts');
+const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const SKILLS_ROOT = join(PACKAGE_ROOT, 'src', 'skills');
+const OUTPUT_FILE = join(PACKAGE_ROOT, 'src', 'generated', 'skills.ts');
 
 const MAX_SKILL_BODY_BYTES = 24_000;
 const MAX_SKILL_BODY_LINES = 500;

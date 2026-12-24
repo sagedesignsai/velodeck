@@ -282,11 +282,13 @@ function Tool({
   output,
   state,
   streaming = false,
+  language,
 }: {
   title: string
   output?: string
   state?: "error" | "denied" | "complete"
   streaming?: boolean
+  language?: string
 }) {
   const failed = state === "error"
   const complete = state === "complete"
@@ -321,7 +323,7 @@ function Tool({
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
         <CodeBlock size="sm" variant={failed ? "destructive" : "default"}>
-          <CodeBlockContent wrap className="max-h-64">
+          <CodeBlockContent wrap language={language} className="max-h-64">
             {output}
           </CodeBlockContent>
         </CodeBlock>

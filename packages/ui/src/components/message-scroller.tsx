@@ -7,7 +7,7 @@ import {
   useMessageScrollerScrollable,
   useMessageScrollerVisibility,
 } from "@shadcn/react/message-scroller"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 
 import { Button } from "@velodeck/ui/components/button"
 import { IconArrowDown } from "@tabler/icons-react"

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 
 import { Button } from "@velodeck/ui/components/button"
 import { IconChevronLeft, IconChevronRight, IconDots } from "@tabler/icons-react"

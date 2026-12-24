@@ -1,6 +1,6 @@
 import { NavigationMenu as NavigationMenuPrimitive } from "@base-ui/react/navigation-menu"
 import { cva } from "class-variance-authority"
-import { cn } from "cn"
+import { cn } from "@velodeck/ui/lib/utils"
 import { IconChevronDown } from "@tabler/icons-react"
 
 function NavigationMenu({
