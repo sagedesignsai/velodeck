@@ -12,10 +12,15 @@ import {
 } from '@velodeck/ui/components/context-menu';
 import { getArrangementClipPatternNotes } from '@velodeck/shared';
 import { subscribePlayhead, useStudioStore } from '@/stores/use-studio-store';
-import { getThemeColor, TRACK_COLOR_MAP } from '@velodeck/studio-stage';
+import {
+  ARRANGE_RULER_HEIGHT,
+  ARRANGE_TRACK_ROW_HEIGHT,
+  getThemeColor,
+  TRACK_COLOR_MAP,
+} from '@velodeck/studio-stage';
 
-const ROW_HEIGHT = 64;
-const HEADER_HEIGHT = 28;
+const ROW_HEIGHT = ARRANGE_TRACK_ROW_HEIGHT;
+const HEADER_HEIGHT = ARRANGE_RULER_HEIGHT;
 
 interface LegacyPlaylistCanvasProps {
   onOpenTrack?: (trackId: string) => void;

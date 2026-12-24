@@ -36,14 +36,20 @@ import {
   DropdownMenuTrigger,
 } from '@velodeck/ui/components/dropdown-menu';
 import { Slider } from '@velodeck/ui/components/slider';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@velodeck/ui/components/popover';
 import { cn } from '@velodeck/ui/lib/utils';
 import { useStudioStore } from '@/stores/use-studio-store';
 import {
+  ARRANGE_RULER_HEIGHT,
+  ARRANGE_TRACK_ROW_HEIGHT,
   getEffectDefinition,
   TRACK_COLOR_MAP,
 } from '@velodeck/studio-stage';
 import { endSoundDrag, getDraggedSound } from './sound-drag';
-import { requestRackSection } from './rack/rack-events';
 
 const ADDABLE_TRACK_ROLES: TrackRole[] = ['drums', 'bass', 'chords', 'melody'];
 
@@ -106,9 +112,10 @@ export function TrackMixerRail({
     >
       <div
         className={cn(
-          'flex items-center justify-between border-b border-studio-border text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted',
-          touch ? 'h-12 gap-2 px-3' : 'h-7 px-2.5',
+          'flex shrink-0 items-center justify-between border-b border-studio-border text-[10px] font-semibold uppercase tracking-[0.12em] text-studio-muted',
+          touch ? 'h-12 gap-2 px-3' : 'gap-2 px-2.5',
         )}
+        style={touch ? undefined : { height: ARRANGE_RULER_HEIGHT }}
       >
         <span>Tracks</span>
         <div className="flex items-center gap-1.5">
@@ -175,14 +182,13 @@ export function TrackMixerRail({
                       applySoundPreset(track.id, sound);
                     }}
                     className={cn(
-                      'relative flex cursor-pointer flex-col justify-between transition-colors',
-                      touch
-                        ? 'min-h-[88px] px-2.5 py-2'
-                        : 'h-[64px] px-2.5 py-1.5',
+                      'relative flex shrink-0 cursor-pointer flex-col justify-between transition-colors',
+                      touch ? 'min-h-[88px] px-2.5 py-2' : 'px-2.5 py-1.5',
                       isSelected ? 'bg-studio-elevated' : 'hover:bg-studio-elevated/50',
                       dragOverTrackId === track.id &&
                         'bg-primary/10 ring-1 ring-inset ring-primary/70',
                     )}
+                    style={touch ? undefined : { height: ARRANGE_TRACK_ROW_HEIGHT }}
                   />
                 }
               >
@@ -354,6 +360,157 @@ export function TrackMixerRail({
                   <span className="w-7 shrink-0 text-right font-mono text-[10px] tabular-nums text-studio-muted">
                     {Math.round(track.volume * 100)}
                   </span>
+                  <Popover>
+                    <PopoverTrigger
+                      aria-label={`Returns and sends for ${track.name}`}
+                      title="Returns & sends"
+                      className={cn(
+                        'grid shrink-0 place-items-center rounded-md border border-studio-border bg-studio-bg transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                        touch ? 'size-9' : 'size-6',
+                        sendA > 0.001 || sendB > 0.001
+                          ? 'text-primary'
+                          : 'text-studio-muted',
+                      )}
+                    >
+                      <SlidersHorizontal className="size-3" aria-hidden="true" />
+                    </PopoverTrigger>
+                    <PopoverContent
+                      side="right"
+                      align="start"
+                      sideOffset={8}
+                      className="w-64 border border-studio-border bg-studio-card p-2.5 text-studio-fg shadow-xl"
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-2 border-b border-studio-border pb-2">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: `var(${color.cssVar})` }}
+                          />
+                          <span className="truncate text-[11px] font-medium">
+                            {track.name}
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[8px] uppercase tracking-[0.08em] text-studio-muted">
+                          Returns / Sends
+                        </span>
+                      </div>
+
+                      <div className="mb-1 flex items-center justify-between text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                        <span>Returns</span>
+                        <span className="font-mono text-[8px] tracking-normal">A / B</span>
+                      </div>
+                      {(['a', 'b'] as const).map((busId) => {
+                        const bus = sendBuses[busId];
+                        const definition = getEffectDefinition(bus.effect.type);
+                        return (
+                          <div key={busId} className="mb-1 flex items-center gap-1.5 last:mb-0">
+                            <span
+                              className="w-3 shrink-0 font-mono text-[9px] font-bold"
+                              style={{
+                                color: bus.enabled ? 'var(--primary)' : 'var(--studio-muted)',
+                              }}
+                            >
+                              {busId.toUpperCase()}
+                            </span>
+                            <span
+                              className={cn(
+                                'shrink-0 truncate text-[9px] text-studio-muted',
+                                touch ? 'w-12' : 'w-11',
+                              )}
+                            >
+                              {definition.name}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <Slider
+                                value={[Math.round(bus.level * 100)]}
+                                max={150}
+                                step={1}
+                                onPointerDown={beginEditHistory}
+                                onPointerUp={endEditHistory}
+                                onPointerCancel={endEditHistory}
+                                onValueChange={(vals) => {
+                                  const value = Array.isArray(vals) ? vals[0] : vals;
+                                  if (typeof value === 'number') {
+                                    updateSendBus(busId, { level: value / 100 });
+                                  }
+                                }}
+                                aria-label={`${definition.name} return level`}
+                              />
+                            </div>
+                            <span className="w-6 shrink-0 text-right font-mono text-[8px] tabular-nums text-studio-muted">
+                              {Math.round(bus.level * 100)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateSendBus(busId, { enabled: !bus.enabled })}
+                              aria-pressed={bus.enabled}
+                              aria-label={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
+                              title={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
+                              className={cn(
+                                'shrink-0 rounded px-1 py-0.5 font-mono font-bold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                                touch ? 'min-h-9 min-w-10 text-[8px]' : 'w-7 text-[7px]',
+                                bus.enabled
+                                  ? 'bg-primary/15 text-primary'
+                                  : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
+                              )}
+                            >
+                              {bus.enabled ? 'On' : 'Off'}
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      <div className="mt-2 border-t border-studio-border/70 pt-2">
+                        <div className="mb-1 flex items-center justify-between gap-2 text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
+                          <span>Sends</span>
+                          <span className="min-w-0 truncate font-mono text-[8px] normal-case tracking-normal">
+                            {track.name}
+                          </span>
+                        </div>
+                        {(['a', 'b'] as const).map((busId) => {
+                          const bus = sendBuses[busId];
+                          const definition = getEffectDefinition(bus.effect.type);
+                          const sendValue = track.sends?.[busId] ?? 0;
+                          return (
+                            <div key={busId} className="mb-1 flex items-center gap-1.5 last:mb-0">
+                              <span className="w-3 shrink-0 font-mono text-[9px] font-bold text-studio-muted">
+                                {busId.toUpperCase()}
+                              </span>
+                              <span
+                                className={cn(
+                                  'shrink-0 truncate text-[9px] text-studio-muted',
+                                  touch ? 'w-12' : 'w-11',
+                                )}
+                              >
+                                {definition.name}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <Slider
+                                  value={[Math.round(sendValue * 100)]}
+                                  max={100}
+                                  step={1}
+                                  onPointerDown={beginEditHistory}
+                                  onPointerUp={endEditHistory}
+                                  onPointerCancel={endEditHistory}
+                                  onValueChange={(vals) => {
+                                    const value = Array.isArray(vals) ? vals[0] : vals;
+                                    if (typeof value === 'number') {
+                                      setTrackSend(track.id, busId, value / 100);
+                                    }
+                                  }}
+                                  aria-label={`${track.name} send to ${definition.name} (${busId.toUpperCase()})`}
+                                />
+                              </div>
+                              <span className="w-6 shrink-0 text-right font-mono text-[8px] tabular-nums text-studio-muted">
+                                {Math.round(sendValue * 100)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
                 </div>
               </ContextMenuTrigger>
               <ContextMenuContent className="w-44 border border-studio-border bg-studio-card p-1 text-studio-fg shadow-xl">
@@ -448,140 +605,6 @@ export function TrackMixerRail({
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-
-      <div className="shrink-0 border-t border-studio-border bg-studio-bg/35 p-2">
-        <div className="mb-1 flex items-center justify-between gap-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
-          <span>Returns</span>
-          <div className="flex items-center gap-1">
-            <span className="font-mono text-[8px] tracking-normal">A / B</span>
-            <button
-              type="button"
-              onClick={() => requestRackSection('sends')}
-              aria-label="Edit sends and returns in rack"
-              title="Edit sends & returns in rack"
-              className={cn(
-                'grid shrink-0 place-items-center rounded border border-studio-border bg-studio-bg text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
-                touch ? 'size-10' : 'size-5',
-              )}
-            >
-              <SlidersHorizontal className="size-3" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-        {(['a', 'b'] as const).map((busId) => {
-          const bus = sendBuses[busId];
-          const definition = getEffectDefinition(bus.effect.type);
-          return (
-            <div key={busId} className="mb-1 flex items-center gap-1.5">
-              <span
-                className="w-3 shrink-0 font-mono text-[9px] font-bold"
-                style={{ color: bus.enabled ? 'var(--primary)' : 'var(--studio-muted)' }}
-              >
-                {busId.toUpperCase()}
-              </span>
-              <button
-                type="button"
-                onClick={() => requestRackSection('sends')}
-                aria-label={`Edit ${definition.name} return in rack`}
-                title={`Edit ${definition.name} return in rack`}
-                className={cn(
-                  'shrink-0 truncate text-left text-[9px] text-studio-muted transition-colors hover:text-studio-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
-                  touch ? 'min-h-9 w-12' : 'w-11',
-                )}
-              >
-                {definition.name}
-              </button>
-              <div className="min-w-0 flex-1">
-                <Slider
-                  value={[Math.round(bus.level * 100)]}
-                  max={150}
-                  step={1}
-                  onPointerDown={beginEditHistory}
-                  onPointerUp={endEditHistory}
-                  onPointerCancel={endEditHistory}
-                  onValueChange={(vals) => {
-                    const value = Array.isArray(vals) ? vals[0] : vals;
-                    if (typeof value === 'number') {
-                      updateSendBus(busId, { level: value / 100 });
-                    }
-                  }}
-                  aria-label={`${definition.name} return level`}
-                />
-              </div>
-              <span className="w-6 shrink-0 text-right font-mono text-[8px] tabular-nums text-studio-muted">
-                {Math.round(bus.level * 100)}
-              </span>
-              <button
-                type="button"
-                onClick={() => updateSendBus(busId, { enabled: !bus.enabled })}
-                aria-pressed={bus.enabled}
-                aria-label={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
-                title={`${bus.enabled ? 'Bypass' : 'Enable'} ${definition.name} return`}
-                className={cn(
-                  'shrink-0 rounded px-1 py-0.5 font-mono font-bold uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
-                  touch ? 'min-h-9 min-w-10 text-[8px]' : 'w-7 text-[7px]',
-                  bus.enabled
-                    ? 'bg-primary/15 text-primary'
-                    : 'bg-studio-bg text-studio-muted hover:text-studio-fg',
-                )}
-              >
-                {bus.enabled ? 'On' : 'Off'}
-              </button>
-            </div>
-          );
-        })}
-
-        <div className="mt-2 border-t border-studio-border/50 pt-1.5">
-          <div className="mb-1 flex items-center justify-between gap-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-studio-muted">
-            <span>Sends</span>
-            <span className="min-w-0 truncate font-mono text-[8px] normal-case tracking-normal">
-              {selectedTrack?.name ?? '—'}
-            </span>
-          </div>
-          {(['a', 'b'] as const).map((busId) => {
-            const bus = sendBuses[busId];
-            const definition = getEffectDefinition(bus.effect.type);
-            const sendValue = selectedTrack?.sends?.[busId] ?? 0;
-            return (
-              <div key={busId} className="mb-1 flex items-center gap-1.5">
-                <span className="w-3 shrink-0 font-mono text-[9px] font-bold text-studio-muted">
-                  {busId.toUpperCase()}
-                </span>
-                <span
-                  className={cn(
-                    'shrink-0 truncate text-[9px] text-studio-muted',
-                    touch ? 'w-12' : 'w-11',
-                  )}
-                >
-                  {definition.name}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <Slider
-                    value={[Math.round(sendValue * 100)]}
-                    max={100}
-                    step={1}
-                    disabled={!selectedTrack}
-                    onPointerDown={beginEditHistory}
-                    onPointerUp={endEditHistory}
-                    onPointerCancel={endEditHistory}
-                    onValueChange={(vals) => {
-                      if (!selectedTrack) return;
-                      const value = Array.isArray(vals) ? vals[0] : vals;
-                      if (typeof value === 'number') {
-                        setTrackSend(selectedTrack.id, busId, value / 100);
-                      }
-                    }}
-                    aria-label={`${selectedTrackName} send to ${definition.name} (${busId.toUpperCase()})`}
-                  />
-                </div>
-                <span className="w-6 shrink-0 text-right font-mono text-[8px] tabular-nums text-studio-muted">
-                  {Math.round(sendValue * 100)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
       </div>
     </aside>
   );

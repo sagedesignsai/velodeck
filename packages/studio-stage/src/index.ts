@@ -1,3 +1,7 @@
+export {
+  ARRANGE_RULER_HEIGHT,
+  ARRANGE_TRACK_ROW_HEIGHT,
+} from './arrange-layout';
 export { PianoRollStage } from './PianoRollStage';
 export type {
   PianoRollStageProps,

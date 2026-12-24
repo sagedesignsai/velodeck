@@ -9,6 +9,10 @@ import {
   type TextStyleOptions,
 } from 'pixi.js';
 import { resolveCssColor, resolveStagePalette, type StagePalette } from './colors';
+import {
+  ARRANGE_RULER_HEIGHT,
+  ARRANGE_TRACK_ROW_HEIGHT,
+} from './arrange-layout';
 import { StageAmbience } from './StageAmbience';
 import { StageFallback } from './StageFallback';
 import { usePixiApp, type StageSize } from './use-pixi-app';
@@ -58,8 +62,8 @@ export interface ArrangeStageProps {
   className?: string;
 }
 
-const RULER_HEIGHT = 32;
-const TRACK_ROW_HEIGHT = 64;
+const RULER_HEIGHT = ARRANGE_RULER_HEIGHT;
+const TRACK_ROW_HEIGHT = ARRANGE_TRACK_ROW_HEIGHT;
 const CLIP_INSET_Y = 0;
 const SNAP = 0.25;
 const MIN_ZOOM = 1;
