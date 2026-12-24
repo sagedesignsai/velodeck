@@ -12,6 +12,7 @@
 
 - Install JS dependencies with `pnpm install` (Node >=22, pnpm 12.x). Python service requires Python >=3.12 and `uv`; from `services/midi-mcp`, run `uv sync` then `uv run python src/server.py`.
 - `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` run workspace-wide. Web-focused checks are `pnpm --filter @velodeck/web lint`, `pnpm --filter @velodeck/web typecheck`, and `pnpm --filter @velodeck/web test`.
+- **Testing the AI co-producer:** run `pnpm agent:run -- "<prompt>"` to exercise the real producer agent, tools, and Studio store headlessly (no browser, HTTP, auth, DB, or R2). Add `--approve` for approval-gated commands, repeated `--prompt` for multi-turn runs, `--state-in <state.json>` to resume saved Studio state, or `--json` for machine-readable events. See `docs/ai-agent-headless-harness.md` and `apps/web/src/lib/ai/headless-agent.test.ts` (deterministic mock-model tests).
 - Database scripts are `pnpm db:generate` and `pnpm db:push` (both target `@velodeck/web`; push applies schema to the configured database). Review environment values in `.env.example` before running the app or database commands.
 
 ## Repository Map

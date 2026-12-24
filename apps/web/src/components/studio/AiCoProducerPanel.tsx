@@ -19,16 +19,12 @@ import {
 } from 'ai';
 import type {
   ActiveStyleProfile,
-  DrumKitPatch,
-  PreviewNote,
   SandboxTrackPreset,
   StudioAudioReviewInput,
   StudioAudioReviewResult,
   StudioCommand,
   StudioCommandResult,
   StyleEvidence,
-  SynthPatch,
-  TrackRole,
 } from '@velodeck/shared';
 import {
   Activity,
@@ -97,9 +93,8 @@ import {
   resolveStudioCommandReceipt,
 } from '@/lib/ai/studio-commands';
 import { executeStudioDeliveryCommand } from '@/lib/ai/studio-delivery';
+import { extractGeneratedTracks } from '@/lib/ai/generated-tracks';
 import {
-  ActiveStyleProfileSchema,
-  StyleEvidenceSchema,
   StudioAudioReviewResultSchema,
   StudioCommandResultSchema,
   StudioNotesInspectionResultSchema,
@@ -668,65 +663,29 @@ export function AiCoProducerPanel({
         const output = part.output as Record<string, unknown> | undefined;
         if (!output) continue;
 
-        if (
-          (partType.startsWith('tool-generate_') ||
-            partType === 'tool-compose_original_beat') &&
-          Array.isArray(output.previewStems)
-        ) {
+        const toolName = partType.slice('tool-'.length);
+        const generated = extractGeneratedTracks(toolName, toolCallId, output);
+        if (generated && generated.tracks.length > 0) {
           appliedToolIdsRef.current.add(toolCallId);
-          const stems = output.previewStems as Array<{
-            trackRole: TrackRole;
-            bars?: number;
-            fileName: string;
-            previewNotes: PreviewNote[];
-            synthPatch?: SynthPatch;
-            drumKit?: DrumKitPatch;
-            effects?: SandboxTrackPreset['effects'];
-            trackName?: string;
-            volume?: number;
-          }>;
-          const mappedTracks: SandboxTrackPreset[] = stems.map((st) => ({
-            id: `ai-trk-${toolCallId}-${st.trackRole}-${st.fileName}`,
-            name: st.trackName ?? st.fileName.replace(/\.mid$/i, ''),
-            role: st.trackRole,
-            fileName: st.fileName,
-            bars: st.bars ?? 4,
-            volume: st.volume ?? 0.85,
-            muted: false,
-            solo: false,
-            notes: st.previewNotes ?? [],
-            synthPatch: st.synthPatch,
-            drumKit: st.drumKit,
-            effects: st.effects ?? [],
-          }));
-          const parsedProfile =
-            partType === 'tool-compose_original_beat'
-              ? ActiveStyleProfileSchema.safeParse(output.styleProfile)
-              : null;
-          const parsedEvidence =
-            partType === 'tool-compose_original_beat'
-              ? StyleEvidenceSchema.safeParse(output.styleEvidence)
-              : null;
+          const mappedTracks = generated.tracks;
           const generatedStyle =
-            parsedProfile?.success && parsedEvidence?.success
-              ? { profile: parsedProfile.data, evidence: parsedEvidence.data }
+            generated.profile && generated.evidence
+              ? { profile: generated.profile, evidence: generated.evidence }
               : null;
-          if (mappedTracks.length > 0) {
-            const studio = useStudioStore.getState();
-            if (
-              partType === 'tool-compose_original_beat' &&
-              studio.tracks.length === 0
-            ) {
-              setPreviousTracks(null);
-              setPreviousStyleProfile(studio.activeStyleProfile);
-              studio.setTracks(mappedTracks);
-              if (generatedStyle) {
-                studio.setActiveStyleProfile(generatedStyle.profile);
-              }
-            } else {
-              setPendingTracks((current) => [...current, ...mappedTracks]);
-              if (generatedStyle) setPendingStyle(generatedStyle);
+          const studio = useStudioStore.getState();
+          if (
+            toolName === 'compose_original_beat' &&
+            studio.tracks.length === 0
+          ) {
+            setPreviousTracks(null);
+            setPreviousStyleProfile(studio.activeStyleProfile);
+            studio.setTracks(mappedTracks);
+            if (generatedStyle) {
+              studio.setActiveStyleProfile(generatedStyle.profile);
             }
+          } else {
+            setPendingTracks((current) => [...current, ...mappedTracks]);
+            if (generatedStyle) setPendingStyle(generatedStyle);
           }
         }
       }

@@ -117,8 +117,16 @@ not a project tool. The nonfunctional DAW folder injection tool stays removed.
   commands only with expected-target guards if a use case demands them.
 - **Track ordering:** not a store capability yet (see Phase 4 notes).
 - **End-to-end verification:** unit tests do not run a browser chat stream, approval
-  card, or actual save/export workflow. Verify those manually or add browser integration
-  tests before calling delivery and project-switch behavior production-safe.
+  card, or actual save/export workflow. The headless agent harness
+  (`pnpm agent:run`, see `docs/ai-agent-headless-harness.md`) runs the real producer
+  agent and Studio store without HTTP/browser and covers tool loops and Studio edits;
+  browser UI, HTTP route, and save/export workflows still need manual or browser
+  integration verification before calling delivery and project-switch behavior
+  production-safe.
+- **Mid-request snapshot staleness:** `inspect_studio` returns the snapshot captured when
+  the request started. A generated beat applied mid-request can therefore be absent from
+  a same-request `inspect_studio` result; use `inspect_studio_notes` or a follow-up turn
+  to confirm live state. This showed up in the live headless compose run.
 - **Save/export edge cases:** test edits made during save and the browser download
   lifecycle. The export acknowledgement means a download was requested, not that a
   file was confirmed on disk.
@@ -152,6 +160,9 @@ not a project tool. The nonfunctional DAW folder injection tool stays removed.
 - `apps/web/src/stores/use-studio-store.ts` — Studio state/actions/undo history
 - `packages/shared/src/schemas/studio-agent.ts` — shared snapshot, command, and result
   schemas plus approval/delivery classification
+- `apps/web/scripts/agent-harness.ts` — headless CLI runner, trace/state artifacts
+- `apps/web/src/lib/ai/headless-agent.ts` — headless agent loop and browser-tool execution
+- `docs/ai-agent-headless-harness.md` — harness usage, flags, parity notes, and limitations
 
 ## Suggested verification commands
 
